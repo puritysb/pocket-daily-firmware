@@ -27,6 +27,7 @@ inline constexpr int ROW_CAP = RECENT_CAP + 2 + PocketDaily::CARD_CAP;
 
 // tr() values for the painters' labels.
 Strings deviceStrings();
+uint32_t localDate(time_t now, int16_t offsetMinutes = INT16_MIN);
 DeskClock readDeskClock(const AppGlance::Snapshot& glance, time_t now, int16_t companionOffset = INT16_MIN);
 // The active theme's metrics.
 Metrics deviceMetrics();

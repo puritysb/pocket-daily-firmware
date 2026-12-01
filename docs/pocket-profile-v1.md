@@ -284,6 +284,29 @@ theme is Lyra (spacing 16), so the "exact" canvas differed on default readers.
 - Unknown keys, unknown IDs, duplicates, wrong types or an empty item list
   reject the whole document (400). Nothing is applied partially.
 
+### Daily message
+
+A reader that advertises `capabilities.dailyMessage: true` accepts
+`home.dailyMessage`. Codes are 0 for off, 1 for Korean proverbs, 2 for English
+proverbs, 3–14 for animal signs (Rat through Pig), and 15–26 for Western zodiac
+signs (Aries through Pisces). An older app that omits the field when saving
+preserves the reader's current selection.
+
+The message is a strip within Home and uses the same local date as the reader
+clock. It needs no network feed. If the clock has no usable date, the strip
+waits for the date to be set. The Korean catalog uses the reader's installed
+UI font, with English translations available when the font lacks coverage.
+The catalog rotates through 16 proverbs per language and 24 fortunes.
+
+The original profile slots keep the v1/v2 encoding so firmware 1.3.0 can
+restore Home and Sleep after a downgrade. An enabled message is staged in a
+separate 32-byte PDP1 v3 record for the target slot before the v1/v2 profile
+is written. At boot the message applies only if its slot, generation and
+other settings match the committed profile. A profile saved by older firmware
+advances the generation and clears the message on upgrade. The reader also
+accepts v3 profiles written directly to the original slots by development
+builds, and writes subsequent saves in the compatible format.
+
 ## Device storage and application
 
 - A fixed binary struct (< 32B) lives in RAM, loaded once at boot

@@ -149,11 +149,14 @@ class PocketDailyActivity final : public Activity {
   static constexpr uint32_t kDecisionCooldownMs = 400;  // debounce a card choice
 
   ViewMode viewMode = ViewMode::Overview;
-  enum class ClockRefresh : uint8_t { Off, Minute, Animated, Dashboard };
+  enum class ClockRefresh : uint8_t { Off, Day, Minute, Animated, Dashboard };
   std::atomic<ClockRefresh> clockRefresh{ClockRefresh::Off};
   bool lastNeedsTime = false;
   ClockRefresh lastClockRefresh = ClockRefresh::Off;  // loop task only
   time_t deskClockTick = 0;
+  std::atomic<int16_t> dailyMessageOffset{INT16_MIN};
+  time_t dailyMessageMinute = 0;
+  uint32_t dailyMessageDate = 0;
   uint16_t lastDeskMinute = 1440;  // render task only
 #ifdef ENABLE_DEV_REMOTE_FLASH
   time_t lastDeskSecondEpoch = 0;  // render task only

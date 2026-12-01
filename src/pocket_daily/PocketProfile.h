@@ -76,6 +76,7 @@ struct Profile {
   HomeItem homeItems[HOME_ITEM_CAP]{};
   uint8_t homeCount = 0;
   bool dailyWord = false;
+  uint8_t dailyMessage = 0;
   WeatherPanel weather = WeatherPanel::Off;
   bool nextEvent = false;
   SleepMode sleepMode = SleepMode::Brief;
@@ -109,7 +110,7 @@ bool valid(const Profile& profile);
 // Strict document parser: any unknown key, unknown ID, duplicate, wrong type or
 // missing field rejects the whole document (no partial application). `error`
 // receives a short static reason on failure.
-bool parseJson(const char* json, size_t length, Profile& out, const char*& error);
+bool parseJson(const char* json, size_t length, Profile& out, const char*& error, bool* hasDailyMessage = nullptr);
 
 // Response document with the stored generation and the accepted IDs, so the
 // companion never guesses capabilities. Returns bytes written, 0 on overflow.

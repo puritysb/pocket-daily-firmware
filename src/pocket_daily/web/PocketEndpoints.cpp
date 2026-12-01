@@ -1,9 +1,9 @@
-#include "pocket_daily/dev/WakeClockTrace.h"
 #include <DevButtonTrace.h>
 
 #include "EmptyArticles.h"
 #include "pocket_daily/PocketAgendaStore.h"
 #include "pocket_daily/PocketReadingShelf.h"
+#include "pocket_daily/dev/WakeClockTrace.h"
 #ifdef ENABLE_RTC_PROBE_ARENA
 #include <esp_heap_caps.h>
 
@@ -407,10 +407,12 @@ void handlePostProfile(WebServer& server, const RouteDeps& d) {
   const String& body = server.arg("plain");
   DailyProfile::Profile profile;
   const char* error = nullptr;
-  if (!DailyProfile::parseJson(body.c_str(), body.length(), profile, error)) {
+  bool hasDailyMessage = false;
+  if (!DailyProfile::parseJson(body.c_str(), body.length(), profile, error, &hasDailyMessage)) {
     server.send(400, "text/plain", error ? error : "Invalid profile");
     return;
   }
+  if (!hasDailyMessage) profile.dailyMessage = DailyProfile::current().dailyMessage;
   switch (DailyProfile::save(profile, static_cast<uint32_t>(generation))) {
     case DailyProfile::SaveResult::Ok:
       sendProfile(server, deviceId);

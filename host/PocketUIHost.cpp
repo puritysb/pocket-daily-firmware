@@ -4,6 +4,7 @@
 #include <GfxRenderer.h>
 #include <SdCardFont.h>
 
+#include <ctime>
 #include <memory>
 #include <mutex>
 #include <new>
@@ -308,13 +309,14 @@ int32_t pdui_set_cards(pdui_context* context, const pdui_card_input* cards, uint
 namespace {
 bool toProfile(const pdui_profile& in, PocketDaily::DailyProfile::Profile& out) {
   using namespace PocketDaily::DailyProfile;
-  if (in.home_count > HOME_ITEM_CAP || in.sleep_count > SLEEP_SECTION_CAP || in.daily_word > 1 || in.next_event > 1 ||
-      in.weather > 2 || in.sleep_mode > 1)
+  if (in.home_count > HOME_ITEM_CAP || in.sleep_count > SLEEP_SECTION_CAP || in.next_event > 1 || in.weather > 2 ||
+      in.sleep_mode > 1)
     return false;
   Profile p;
   p.homeCount = in.home_count;
   for (uint8_t i = 0; i < in.home_count; ++i) p.homeItems[i] = static_cast<HomeItem>(in.home_items[i]);
-  p.dailyWord = in.daily_word != 0;
+  p.dailyWord = (in.daily_word & 1) != 0;
+  p.dailyMessage = in.daily_word >> 1;
   p.weather = static_cast<WeatherPanel>(in.weather);
   p.nextEvent = in.next_event != 0;
   p.sleepMode = static_cast<SleepMode>(in.sleep_mode);
@@ -356,6 +358,12 @@ int32_t pdui_render_home(pdui_context* context, const pdui_profile* profile, uin
     view.glance = &sample.glance;
     view.profile = parsed;
     view.clock.date = 20261110;
+    if (parsed.dailyMessage) {
+      const auto now = std::time(nullptr);
+      std::tm local{};
+      if (localtime_r(&now, &local))
+        view.clock.date = (local.tm_year + 1900) * 10000u + (local.tm_mon + 1) * 100u + local.tm_mday;
+    }
     view.clock.minute = 9 * 60 + 41;
     snprintf(view.clock.line, sizeof(view.clock.line), "Keep one small promise today.");
     auto sampleEnv = PocketUIHost::hostEnv(context->renderer, context->cards);

@@ -133,6 +133,30 @@ TEST_P(HomePreview, DefaultHomeAndBriefDrawDeterministically) {
   EXPECT_EQ(brief(defaults()), sleep);
 }
 
+TEST_P(HomePreview, DailyMessageChangesHomeAndLeavesBriefAlone) {
+  auto profile = defaults();
+  profile.home_items[0] = 14;  // Reading dashboard
+  profile.home_count = 1;
+  const auto empty = home(profile);
+  const auto sleep = brief(profile);
+  profile.daily_word |= 2u << 1;
+  const auto quote = home(profile);
+  EXPECT_NE(quote, empty);
+  EXPECT_EQ(home(profile), quote);
+  EXPECT_EQ(brief(profile), sleep);
+  profile.daily_word = 15u << 1;
+  EXPECT_NE(home(profile), quote);
+
+  for (const auto layout :
+       {PocketDaily::DailyProfile::HomeItem::ClockLine, PocketDaily::DailyProfile::HomeItem::ClockLandscape}) {
+    profile.home_items[0] = static_cast<uint8_t>(layout);
+    profile.daily_word = 0;
+    const auto clock = home(profile);
+    profile.daily_word = 2u << 1;
+    EXPECT_NE(home(profile), clock) << static_cast<int>(layout);
+  }
+}
+
 TEST(WeatherPanel, ConditionShapesRemainDistinctAtCompactSize) {
   HalDisplay panel(792, 528);
   GfxRenderer renderer(panel);

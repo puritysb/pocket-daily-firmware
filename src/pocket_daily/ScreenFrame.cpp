@@ -114,6 +114,7 @@ void composeFirstRow(Frame& frame) {
 
 struct DrawContext {
   const Frame* frame;
+  const GfxRenderer& renderer;
   int font;
   bool refused;
   HeaderPainter::Inputs* header;
@@ -123,9 +124,13 @@ struct DrawContext {
 // FontResolver::pick is a fixed `void*` callback type shared with the host
 // preview; a `const void*` parameter would not convert to it.
 // cppcheck-suppress constParameterPointer
-int pickFont(void* context, const char* text, const int fallback, EpdFontFamily::Style) {
-  const int font = static_cast<const DrawContext*>(context)->font;
-  return font && CjkScript::needsCjkFont(text) ? font : fallback;
+int pickFont(void* context, const char* text, const int fallback, EpdFontFamily::Style style) {
+  const auto& draw = *static_cast<const DrawContext*>(context);
+  if (!draw.font || !CjkScript::needsCjkFont(text)) return fallback;
+  // The Home painter supplies the optional message as a single sample and
+  // uses its English translation if the bounded font lacks any glyph.
+  const uint8_t styles = 1u << (static_cast<uint8_t>(style) & 0x03);
+  return draw.renderer.ensureSdCardFontReady(draw.font, text, styles) == 0 ? draw.font : fallback;
 }
 
 bool visitStrings(void* context, bool (*visit)(void*, const char*), std::initializer_list<const char*> texts) {
@@ -158,7 +163,7 @@ static LoadResult loadFrameInputs(const Surface surface, const DailyProfile::Pro
   frame->glanceStale = HomeDraw::snapshotIsStale(frame->glance.savedEpoch, now);
   if (isDeskClock(profile.clockPage()) || profile.shows(DailyProfile::HomeItem::ClockCompact) ||
       profile.shows(DailyProfile::HomeItem::Calendar) || profile.shows(DailyProfile::HomeItem::ReadingDashboard) ||
-      includeHiddenWord) {
+      profile.dailyMessage || includeHiddenWord) {
     const auto clock = halClock.companionTime(now);
     frame->clock = Home::readDeskClock(frame->glance, clock.epoch, clock.offsetMinutes);
   }
@@ -304,7 +309,7 @@ bool visitFrameText(const Frame& frame, void* context, bool (*visit)(void* conte
 bool drawFrame(GfxRenderer& renderer, const Frame& frame, const int cjkFont, HeaderPainter::Inputs* header,
                bool* headerDrawn) {
   if (headerDrawn) *headerDrawn = false;
-  DrawContext context{&frame, cjkFont, false, header, headerDrawn};
+  DrawContext context{&frame, renderer, cjkFont, false, header, headerDrawn};
   Home::Env env;
   env.metrics = Home::deviceMetrics();
   // Latin text keeps the built-in fonts; CJK text uses the one preflighted

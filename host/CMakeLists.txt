@@ -11,6 +11,7 @@ add_library(pdui_host STATIC
   ${REPO_ROOT}/freeink-sdk/libs/ui/FreeInkUI/src/FreeInkUI.cpp
   ${REPO_ROOT}/src/pocket_daily/home/HomeDrawing.cpp
   ${REPO_ROOT}/src/pocket_daily/home/HomeRenderer.cpp
+  ${REPO_ROOT}/src/pocket_daily/daily_message.cpp
   ${REPO_ROOT}/src/pocket_daily/PocketProfile.cpp
   ${REPO_ROOT}/src/pocket_daily/ContentCard.cpp
   ${REPO_ROOT}/src/pocket_daily/ContentManifest.cpp

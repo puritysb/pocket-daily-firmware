@@ -5,6 +5,7 @@
 #include "HalStorage.h"
 #include "src/pocket_daily/PocketProfile.h"
 #include "src/pocket_daily/PocketProfileStore.h"
+#include "src/pocket_daily/daily_message.h"
 
 using namespace PocketDaily::DailyProfile;
 
@@ -225,6 +226,60 @@ TEST_F(PocketProfileStoreTest, SavedProfileSurvivesRebootAndAlternatesSlots) {
   EXPECT_EQ(generation(), 2u);
 }
 
+TEST_F(PocketProfileStoreTest, DailyMessageKeepsBothOriginalSlotsCompatibleWithRollback) {
+  auto profile = custom();
+  ASSERT_EQ(save(profile, 0), SaveResult::Ok);
+  profile.dailyMessage = 2;
+  ASSERT_EQ(save(profile, 1), SaveResult::Ok);
+  profile.nextEvent = true;
+  ASSERT_EQ(save(profile, 2), SaveResult::Ok);
+
+  auto compatible = profile;
+  compatible.dailyMessage = 0;
+  uint8_t expected[RECORD_BYTES];
+  ASSERT_TRUE(encodeRecord(compatible, 3, expected));
+  const auto& newest = FakeSD::files.at(SLOT_PATHS[0]);
+  ASSERT_EQ(newest.size(), sizeof(expected));
+  EXPECT_EQ(newest[8], 1);
+  EXPECT_EQ(FakeSD::files.at(SLOT_PATHS[1])[8], 1);
+  EXPECT_EQ(memcmp(newest.data(), expected, sizeof(expected)), 0);
+
+  resetForTest();
+  loadAtBoot();
+  EXPECT_EQ(current(), profile);
+  EXPECT_EQ(generation(), 3u);
+
+  // A save from 1.3.0 updates the original slot only.
+  compatible.weather = WeatherPanel::Off;
+  ASSERT_TRUE(encodeRecord(compatible, 4, expected));
+  FakeSD::files[SLOT_PATHS[1]].assign(expected, expected + sizeof(expected));
+  resetForTest();
+  loadAtBoot();
+  EXPECT_EQ(current(), compatible);
+  EXPECT_EQ(generation(), 4u);
+}
+
+TEST_F(PocketProfileStoreTest, InterruptedMessageSaveCannotOverrideExplicitOffOnRetry) {
+  auto profile = custom();
+  profile.dailyMessage = 2;
+  ASSERT_EQ(save(profile, 0), SaveResult::Ok);
+  profile.dailyMessage = 15;
+  FakeSD::writeBudget = RECORD_BYTES;  // Sidecar written, original slot interrupted.
+  EXPECT_EQ(save(profile, 1), SaveResult::StorageError);
+
+  FakeSD::writeBudget = std::numeric_limits<size_t>::max();
+  resetForTest();
+  loadAtBoot();
+  EXPECT_EQ(current().dailyMessage, 2);
+  EXPECT_EQ(generation(), 1u);
+  profile.dailyMessage = 0;
+  ASSERT_EQ(save(profile, 1), SaveResult::Ok);
+  resetForTest();
+  loadAtBoot();
+  EXPECT_EQ(current(), profile);
+  EXPECT_EQ(generation(), 2u);
+}
+
 TEST_F(PocketProfileStoreTest, StaleGenerationIsAConflictAndChangesNothing) {
   loadAtBoot();
   ASSERT_EQ(save(custom(), 0), SaveResult::Ok);
@@ -409,4 +464,60 @@ TEST(PocketProfile, StoredClockAndDateArtworkFallBackWithoutChangingTheRecord) {
   legacy.sleepSections[0] = SleepSection::Rail;
   EXPECT_EQ(legacy.sleepArtworkCount(), 1);
   EXPECT_EQ(legacy.sleepArtworkAt(0), 0);
+}
+
+TEST(DailyMessage, AdvancesAcrossMonthYearAndLeapDay) {
+  using namespace PocketDaily::DailyMessage;
+  EXPECT_EQ(calendarDay(20261231) + 1, calendarDay(20270101));
+  EXPECT_EQ(calendarDay(20240228) + 1, calendarDay(20240229));
+  EXPECT_EQ(calendarDay(20240229) + 1, calendarDay(20240301));
+  EXPECT_EQ(calendarDay(20250229), -1);
+  for (int code = 1; code <= MAX_CODE; ++code) {
+    const auto today = forDay(code, calendarDay(20261130));
+    const auto tomorrow = forDay(code, calendarDay(20261201));
+    ASSERT_NE(today.text, nullptr);
+    ASSERT_NE(tomorrow.text, nullptr);
+    EXPECT_STRNE(today.text, tomorrow.text);
+  }
+}
+
+TEST(DailyMessage, ProfileRecordRetainsPlainAndArtworkSelections) {
+  for (bool artwork : {false, true}) {
+    auto chosen = defaults();
+    if (artwork) {
+      ASSERT_TRUE(chosen.sleepArtwork.insert(79));
+      ASSERT_TRUE(chosen.sleepArtwork.insert(2));
+    }
+    uint8_t bytes[RECORD_BYTES]{};
+    uint32_t generation = 0;
+    Profile restored;
+    ASSERT_TRUE(encodeRecord(chosen, 9, bytes));
+    EXPECT_EQ(bytes[8], artwork ? 2 : 1);
+    ASSERT_TRUE(decodeRecord(bytes, sizeof(bytes), restored, generation));
+    EXPECT_EQ(restored.dailyMessage, 0);
+    chosen.dailyMessage = artwork ? 26 : 3;
+    ASSERT_TRUE(encodeRecord(chosen, 10, bytes));
+    EXPECT_EQ(bytes[8], 3);
+    ASSERT_TRUE(decodeRecord(bytes, sizeof(bytes), restored, generation));
+    EXPECT_EQ(generation, 10U);
+    EXPECT_EQ(chosen, restored);
+  }
+}
+
+TEST(DailyMessage, WireDistinguishesLegacyOmissionExplicitOffAndInvalidCode) {
+  constexpr auto base =
+      R"({"schema":1,"home":{"items":["reading"],"dailyWord":false,"weather":"off","nextEvent":false)";
+  constexpr auto tail = R"(},"sleep":{"mode":"brief","sections":["reading"]}})";
+  const char* error = nullptr;
+  bool present = true;
+  Profile profile;
+  std::string body = std::string(base) + tail;
+  ASSERT_TRUE(parseJson(body.data(), body.size(), profile, error, &present));
+  EXPECT_FALSE(present);
+  body = std::string(base) + R"(,"dailyMessage":0)" + tail;
+  ASSERT_TRUE(parseJson(body.data(), body.size(), profile, error, &present));
+  EXPECT_TRUE(present);
+  EXPECT_EQ(profile.dailyMessage, 0);
+  body = std::string(base) + R"(,"dailyMessage":27)" + tail;
+  EXPECT_FALSE(parseJson(body.data(), body.size(), profile, error, &present));
 }
