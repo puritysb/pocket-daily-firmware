@@ -31,20 +31,31 @@ void copyBookText(char (&out)[N], const char* text) {
   memcpy(out, text, length);
   out[utf8SafeTruncateBuffer(out, static_cast<int>(length))] = '\0';
 }
+bool toLocalTime(time_t now, int16_t offsetMinutes, tm& local) {
+  if (now < AppGlance::MIN_EPOCH) return false;
+  if (offsetMinutes == INT16_MIN) return localtime_r(&now, &local) != nullptr;
+  const time_t adjusted = now + offsetMinutes * 60;
+  return gmtime_r(&adjusted, &local) != nullptr;
+}
+
+uint32_t dateNumber(const tm& local) {
+  return (local.tm_year + 1900) * 10000u + (local.tm_mon + 1) * 100u + local.tm_mday;
+}
 }  // namespace
+
+uint32_t localDate(time_t now, int16_t offsetMinutes) {
+  tm local{};
+  return toLocalTime(now, offsetMinutes, local) ? dateNumber(local) : 0;
+}
 
 DeskClock readDeskClock(const AppGlance::Snapshot& glance, const time_t now, const int16_t companionOffset) {
   DeskClock clock;
-  if (now < AppGlance::MIN_EPOCH) return clock;
-  struct tm local{};
-  if (companionOffset != INT16_MIN || glance.savedEpoch) {
-    const int16_t offset = companionOffset != INT16_MIN ? companionOffset : glance.utcOffsetMinutes;
-    const time_t adjusted = now + offset * 60;
-    if (!gmtime_r(&adjusted, &local)) return clock;
-  } else if (!localtime_r(&now, &local)) {
-    return clock;
-  }
-  clock.date = (local.tm_year + 1900) * 10000u + (local.tm_mon + 1) * 100u + local.tm_mday;
+  tm local{};
+  const int16_t offset = companionOffset != INT16_MIN ? companionOffset
+                         : glance.savedEpoch          ? glance.utcOffsetMinutes
+                                                      : INT16_MIN;
+  if (!toLocalTime(now, offset, local)) return clock;
+  clock.date = dateNumber(local);
   clock.minute = local.tm_hour * 60 + local.tm_min;
   const char* line = tr(STR_POCKET_CLOCK_LINE_PROMISE);
   switch (local.tm_yday % 3) {

@@ -5,6 +5,7 @@
 #include <cstring>
 
 #include "ContentChecksum.h"
+#include "daily_message.h"
 
 namespace PocketDaily::DailyProfile {
 namespace {
@@ -109,8 +110,8 @@ Profile defaults() {
 
 bool operator==(const Profile& a, const Profile& b) {
   if (a.homeCount != b.homeCount || a.sleepCount != b.sleepCount || a.dailyWord != b.dailyWord ||
-      a.weather != b.weather || a.nextEvent != b.nextEvent || a.sleepMode != b.sleepMode ||
-      a.sleepArtwork != b.sleepArtwork)
+      a.dailyMessage != b.dailyMessage || a.weather != b.weather || a.nextEvent != b.nextEvent ||
+      a.sleepMode != b.sleepMode || a.sleepArtwork != b.sleepArtwork)
     return false;
   for (uint8_t i = 0; i < a.homeCount && i < HOME_ITEM_CAP; ++i)
     if (a.homeItems[i] != b.homeItems[i]) return false;
@@ -120,6 +121,7 @@ bool operator==(const Profile& a, const Profile& b) {
 }
 
 bool valid(const Profile& p) {
+  if (!DailyMessage::validCode(p.dailyMessage)) return false;
   if (!distinctKnown(p.homeItems, p.homeCount, HOME_ITEM_CAP, HOME_ITEM_MAX_ID)) return false;
   if (!distinctKnown(p.sleepSections, p.sleepCount, SLEEP_SECTION_CAP, SLEEP_SECTION_MAX_ID)) return false;
   const bool legacyArtwork = p.sleepMode == SleepMode::Brief && isSleepArtwork(p.sleepSections[0]);
@@ -147,10 +149,12 @@ bool encodeRecord(const Profile& p, const uint32_t generation, uint8_t (&bytes)[
   put32(bytes + 4, generation);
   const bool catalogArtwork = p.sleepArtwork.count() > 0;
   // PDP1 version 2 reuses bytes 18..27 for the catalog selection.
-  bytes[8] = catalogArtwork ? 2 : 1;
+  // Version 3 stores the message in flags bits 2–6. A zero sleep count
+  // identifies artwork, as normal profiles always have at least one section.
+  bytes[8] = p.dailyMessage ? 3 : (catalogArtwork ? 2 : 1);
   bytes[9] = p.homeCount;
   for (uint8_t i = 0; i < p.homeCount; ++i) bytes[10 + i] = static_cast<uint8_t>(p.homeItems[i]);
-  bytes[14] = static_cast<uint8_t>((p.dailyWord ? 1 : 0) | (p.nextEvent ? 2 : 0));
+  bytes[14] = static_cast<uint8_t>((p.dailyWord ? 1 : 0) | (p.nextEvent ? 2 : 0) | (p.dailyMessage << 2));
   bytes[15] = static_cast<uint8_t>(p.weather);
   bytes[16] = static_cast<uint8_t>(p.sleepMode);
   if (catalogArtwork) {
@@ -164,19 +168,21 @@ bool encodeRecord(const Profile& p, const uint32_t generation, uint8_t (&bytes)[
 }
 
 bool decodeRecord(const uint8_t* bytes, const size_t size, Profile& profile, uint32_t& generation) {
-  if (!bytes || size != RECORD_BYTES || memcmp(bytes, "PDP1", 4) != 0 || (bytes[8] != 1 && bytes[8] != 2) ||
+  if (!bytes || size != RECORD_BYTES || memcmp(bytes, "PDP1", 4) != 0 || (bytes[8] < 1 || bytes[8] > 3) ||
       u32(bytes + 28) != crc32(bytes, 28))
     return false;
   Profile p;
   p.homeCount = bytes[9];
   p.sleepCount = bytes[17];
-  if (p.homeCount > HOME_ITEM_CAP || p.sleepCount > SLEEP_SECTION_CAP || (bytes[14] & ~3u) != 0) return false;
+  const bool hasMessage = bytes[8] == 3;
+  if (p.homeCount > HOME_ITEM_CAP || p.sleepCount > SLEEP_SECTION_CAP) return false;
+  p.dailyMessage = hasMessage ? bytes[14] >> 2 : 0;
   for (uint8_t i = 0; i < p.homeCount; ++i) p.homeItems[i] = static_cast<HomeItem>(bytes[10 + i]);
   p.dailyWord = (bytes[14] & 1) != 0;
   p.nextEvent = (bytes[14] & 2) != 0;
   p.weather = static_cast<WeatherPanel>(bytes[15]);
   p.sleepMode = static_cast<SleepMode>(bytes[16]);
-  if (bytes[8] == 2) {
+  if (bytes[8] == 2 || (hasMessage && p.sleepCount == 0)) {
     p.sleepCount = 1;
     p.sleepSections[0] = SleepSection::Reading;
     std::copy_n(bytes + 18, p.sleepArtwork.bits.size(), p.sleepArtwork.bits.begin());

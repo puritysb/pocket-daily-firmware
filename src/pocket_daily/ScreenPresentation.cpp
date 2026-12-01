@@ -9,6 +9,7 @@
 #include "ScreenFrame.h"
 #include "SdCardFontSystem.h"
 #include "components/themes/HeaderPainter.h"
+#include "daily_message.h"
 #include "util/CjkScript.h"
 
 namespace PocketDaily::Screen {
@@ -116,10 +117,14 @@ bool ScreenPresentation::prepareFont(GfxRenderer& renderer) {
     *static_cast<bool*>(context) = true;
     return false;
   });
-  if (!needsCjk) return true;
+  const auto message =
+      frame_->surface == Surface::Home
+          ? DailyMessage::forDay(frame_->profile.dailyMessage, DailyMessage::calendarDay(frame_->clock.date))
+          : DailyMessage::Message{};
+  if (!needsCjk && !message.fallbackText) return true;
   font_ = sdFontSystem.ensureUiFamilyLoaded(renderer, kUiFontFamily, SdCardFont::LoadMode::BoundedUI,
                                             HalSystem::feedWatchdogIfRegistered);
-  if (!font_) return false;
+  if (!font_) return !needsCjk;
   // Every drawn string, the header title and the truncation marks, before the
   // framebuffer is cleared.
   CoverageCheck check{renderer, font_};

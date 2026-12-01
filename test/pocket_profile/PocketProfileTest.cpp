@@ -5,6 +5,7 @@
 #include "HalStorage.h"
 #include "src/pocket_daily/PocketProfile.h"
 #include "src/pocket_daily/PocketProfileStore.h"
+#include "src/pocket_daily/daily_message.h"
 
 using namespace PocketDaily::DailyProfile;
 
@@ -409,4 +410,60 @@ TEST(PocketProfile, StoredClockAndDateArtworkFallBackWithoutChangingTheRecord) {
   legacy.sleepSections[0] = SleepSection::Rail;
   EXPECT_EQ(legacy.sleepArtworkCount(), 1);
   EXPECT_EQ(legacy.sleepArtworkAt(0), 0);
+}
+
+TEST(DailyMessage, AdvancesAcrossMonthYearAndLeapDay) {
+  using namespace PocketDaily::DailyMessage;
+  EXPECT_EQ(calendarDay(20261231) + 1, calendarDay(20270101));
+  EXPECT_EQ(calendarDay(20240228) + 1, calendarDay(20240229));
+  EXPECT_EQ(calendarDay(20240229) + 1, calendarDay(20240301));
+  EXPECT_EQ(calendarDay(20250229), -1);
+  for (int code = 1; code <= MAX_CODE; ++code) {
+    const auto today = forDay(code, calendarDay(20261130));
+    const auto tomorrow = forDay(code, calendarDay(20261201));
+    ASSERT_NE(today.text, nullptr);
+    ASSERT_NE(tomorrow.text, nullptr);
+    EXPECT_STRNE(today.text, tomorrow.text);
+  }
+}
+
+TEST(DailyMessage, ProfileRecordRetainsPlainAndArtworkSelections) {
+  for (bool artwork : {false, true}) {
+    auto chosen = defaults();
+    if (artwork) {
+      ASSERT_TRUE(chosen.sleepArtwork.insert(79));
+      ASSERT_TRUE(chosen.sleepArtwork.insert(2));
+    }
+    uint8_t bytes[RECORD_BYTES]{};
+    uint32_t generation = 0;
+    Profile restored;
+    ASSERT_TRUE(encodeRecord(chosen, 9, bytes));
+    EXPECT_EQ(bytes[8], artwork ? 2 : 1);
+    ASSERT_TRUE(decodeRecord(bytes, sizeof(bytes), restored, generation));
+    EXPECT_EQ(restored.dailyMessage, 0);
+    chosen.dailyMessage = artwork ? 26 : 3;
+    ASSERT_TRUE(encodeRecord(chosen, 10, bytes));
+    EXPECT_EQ(bytes[8], 3);
+    ASSERT_TRUE(decodeRecord(bytes, sizeof(bytes), restored, generation));
+    EXPECT_EQ(generation, 10U);
+    EXPECT_EQ(chosen, restored);
+  }
+}
+
+TEST(DailyMessage, WireDistinguishesLegacyOmissionExplicitOffAndInvalidCode) {
+  constexpr auto base =
+      R"({"schema":1,"home":{"items":["reading"],"dailyWord":false,"weather":"off","nextEvent":false)";
+  constexpr auto tail = R"(},"sleep":{"mode":"brief","sections":["reading"]}})";
+  const char* error = nullptr;
+  bool present = true;
+  Profile profile;
+  std::string body = std::string(base) + tail;
+  ASSERT_TRUE(parseJson(body.data(), body.size(), profile, error, &present));
+  EXPECT_FALSE(present);
+  body = std::string(base) + R"(,"dailyMessage":0)" + tail;
+  ASSERT_TRUE(parseJson(body.data(), body.size(), profile, error, &present));
+  EXPECT_TRUE(present);
+  EXPECT_EQ(profile.dailyMessage, 0);
+  body = std::string(base) + R"(,"dailyMessage":27)" + tail;
+  EXPECT_FALSE(parseJson(body.data(), body.size(), profile, error, &present));
 }

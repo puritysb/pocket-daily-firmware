@@ -158,7 +158,7 @@ static LoadResult loadFrameInputs(const Surface surface, const DailyProfile::Pro
   frame->glanceStale = HomeDraw::snapshotIsStale(frame->glance.savedEpoch, now);
   if (isDeskClock(profile.clockPage()) || profile.shows(DailyProfile::HomeItem::ClockCompact) ||
       profile.shows(DailyProfile::HomeItem::Calendar) || profile.shows(DailyProfile::HomeItem::ReadingDashboard) ||
-      includeHiddenWord) {
+      profile.dailyMessage || includeHiddenWord) {
     const auto clock = halClock.companionTime(now);
     frame->clock = Home::readDeskClock(frame->glance, clock.epoch, clock.offsetMinutes);
   }

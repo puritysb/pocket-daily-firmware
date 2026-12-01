@@ -70,7 +70,7 @@ typedef struct {
   uint8_t home_items[4];  // 1 reading, 2 my cards, 3 provider*, 4 monitor*, 5 daily word, 6–8 desk clock variants
   // 9 compact clock, 10 landscape clock, 11 shelf, 12 list, 13 calendar, 14 reading dashboard.
   uint8_t home_count;         // 1..4, distinct
-  uint8_t daily_word;         // 0/1
+  uint8_t daily_word;         // bit 0: daily word; bits 1..5: daily message code
   uint8_t weather;            // 0 bottom, 1 top, 2 off
   uint8_t next_event;         // 0/1
   uint8_t sleep_mode;         // 0 Daily Brief, 1 reader's sleep screen

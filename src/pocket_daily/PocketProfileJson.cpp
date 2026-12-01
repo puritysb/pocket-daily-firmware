@@ -3,6 +3,7 @@
 #include <cstring>
 
 #include "PocketProfile.h"
+#include "daily_message.h"
 
 // JSON codec for the profile endpoints (device and host tests). The renderer
 // and the host preview need only PocketProfile.cpp, not ArduinoJson.
@@ -75,7 +76,7 @@ bool readIds(JsonVariantConst value, const Name (&names)[N], T* out, uint8_t cap
 
 }  // namespace
 
-bool parseJson(const char* json, const size_t length, Profile& out, const char*& error) {
+bool parseJson(const char* json, const size_t length, Profile& out, const char*& error, bool* hasDailyMessage) {
   error = "invalid profile";
   if (!json || length == 0 || length > 1024) {
     error = "profile must be 1..1024 bytes";
@@ -88,6 +89,7 @@ bool parseJson(const char* json, const size_t length, Profile& out, const char*&
   }
   static constexpr const char* rootKeys[] = {"schema", "home", "sleep"};
   static constexpr const char* homeKeys[] = {"items", "dailyWord", "weather", "nextEvent"};
+  static constexpr const char* messageKeys[] = {"items", "dailyWord", "weather", "nextEvent", "dailyMessage"};
   static constexpr const char* sleepKeys[] = {"mode", "sections"};
   static constexpr const char* artKeys[] = {"mode", "sections", "artwork"};
   const auto root = doc.as<JsonObjectConst>();
@@ -101,7 +103,9 @@ bool parseJson(const char* json, const size_t length, Profile& out, const char*&
   const auto home = homeValue.as<JsonObjectConst>();
   const auto sleep = sleepValue.as<JsonObjectConst>();
   const bool catalogArtwork = sleep.size() == std::size(artKeys);
-  if (!exactKeys(home, homeKeys) || !(catalogArtwork ? exactKeys(sleep, artKeys) : exactKeys(sleep, sleepKeys))) {
+  const bool messagePresent = home.size() == std::size(messageKeys);
+  if (!(messagePresent ? exactKeys(home, messageKeys) : exactKeys(home, homeKeys)) ||
+      !(catalogArtwork ? exactKeys(sleep, artKeys) : exactKeys(sleep, sleepKeys))) {
     error = "unknown or missing home/sleep field";
     return false;
   }
@@ -112,6 +116,14 @@ bool parseJson(const char* json, const size_t length, Profile& out, const char*&
       !lookup(kWeather, home["weather"].as<const char*>(), id)) {
     error = "invalid home settings";
     return false;
+  }
+  if (messagePresent) {
+    const auto message = home["dailyMessage"];
+    if (!message.is<uint8_t>() || !DailyMessage::validCode(message.as<uint8_t>())) {
+      error = "invalid daily message";
+      return false;
+    }
+    parsed.dailyMessage = message.as<uint8_t>();
   }
   parsed.dailyWord = home["dailyWord"].as<bool>();
   parsed.nextEvent = home["nextEvent"].as<bool>();
@@ -134,6 +146,7 @@ bool parseJson(const char* json, const size_t length, Profile& out, const char*&
     error = "items and sections must be distinct and non-empty";
     return false;
   }
+  if (hasDailyMessage) *hasDailyMessage = messagePresent;
   out = parsed;
   return true;
 }
@@ -148,6 +161,7 @@ size_t writeJson(const Profile& p, const uint32_t generation, const char* device
   auto items = home["items"].to<JsonArray>();
   for (uint8_t i = 0; i < p.homeCount; ++i) items.add(nameOf(kHomeItems, static_cast<uint8_t>(p.homeItems[i])));
   home["dailyWord"] = p.dailyWord;
+  home["dailyMessage"] = p.dailyMessage;
   home["weather"] = nameOf(kWeather, static_cast<uint8_t>(p.weather));
   home["nextEvent"] = p.nextEvent;
   auto sleep = doc["sleep"].to<JsonObject>();
@@ -161,6 +175,7 @@ size_t writeJson(const Profile& p, const uint32_t generation, const char* device
       if (p.sleepArtwork.contains(id)) artwork.add(id);
   }
   auto caps = doc["capabilities"].to<JsonObject>();
+  caps["dailyMessage"] = true;
   caps["sleepArtwork"] = SLEEP_ARTWORK_COUNT;
   auto homeIds = caps["homeItems"].to<JsonArray>();
   for (const auto& name : kHomeItems)

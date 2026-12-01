@@ -11,6 +11,7 @@
 
 #include "components/themes/HeaderPainter.h"
 #include "fontIds.h"
+#include "pocket_daily/daily_message.h"
 #include "pocket_daily/home/GlanceFormat.h"
 #include "util/PowerWakeCue.h"
 
@@ -246,6 +247,34 @@ int drawFlipClock(const GfxRenderer& r, const HomeView& view, const Env& env, in
   return 11 * unit;
 }
 
+// Draws the strip before allocating the remaining height to the Home layout.
+int drawDailyMessage(const GfxRenderer& renderer, const HomeView& view, const Env& env, int x, int bottom, int width,
+                     int minTop) {
+  if (!view.profile.dailyMessage) return bottom;
+  auto line = DailyMessage::forDay(view.profile.dailyMessage, DailyMessage::calendarDay(view.clock.date));
+  if (!line.text) return bottom;
+
+  int font = UI_10_FONT_ID;
+  if (line.fallbackText) {
+    char sample[192];
+    snprintf(sample, sizeof(sample), "%s %s", line.title, line.text);
+    font = env.text.resolve(sample, UI_10_FONT_ID);
+    if (font == UI_10_FONT_ID) {
+      line.title = line.fallbackTitle;
+      line.text = line.fallbackText;
+    }
+  }
+  const int gap = env.metrics.verticalSpacing;
+  const int advance = renderer.getLineHeight(font) + 2;
+  const int lines = renderer.getTextWidth(font, line.text) <= width ? 1 : 2;
+  const int top = bottom - (1 + lines) * advance - gap;
+  if (top < minTop) return bottom;
+  renderer.drawLine(x, top, x + width, top);
+  renderer.drawText(font, x, top + gap, line.title);
+  HomeDraw::drawWrappedFixed(renderer, font, x, top + gap + advance, line.text, width, lines, advance);
+  return top - gap;
+}
+
 void drawDeskClock(GfxRenderer& r, const HomeView& view, const Env& env, const int headerHeight,
                    const char* leftAction) {
   const int w = r.getScreenWidth();
@@ -274,14 +303,17 @@ void drawDeskClock(GfxRenderer& r, const HomeView& view, const Env& env, const i
   const int dividerY = dateY + r.getLineHeight(UI_12_FONT_ID) + 2 * unit;
   r.drawLine(pad, dividerY, w - pad, dividerY);
   const int labelY = dividerY + unit;
+  const int hintTop = h - r.getLineHeight(SMALL_FONT_ID) - 18;
+  const int detailsBottom =
+      drawDailyMessage(r, view, env, pad, hintTop, w - 2 * pad, labelY + 2 * r.getLineHeight(UI_12_FONT_ID) + unit);
   const auto& weather = view.glance->weather;
   if (env.weatherPanelV2 && view.profile.clockPage() == DailyProfile::HomeItem::ClockWeather && weather.valid) {
     const char* place = weather.place[0] ? weather.place : view.strings.weather;
     const int font = env.text.resolve(place, SMALL_FONT_ID);
     r.drawCenteredText(font, labelY, place);
     const int weatherY = labelY + r.getLineHeight(font) + 4;
-    HomeDraw::drawWeatherPanel(r, weather, pad, weatherY, w - 2 * pad,
-                               std::min(120, h - weatherY - r.getLineHeight(SMALL_FONT_ID) - 18), env.text);
+    HomeDraw::drawWeatherPanel(r, weather, pad, weatherY, w - 2 * pad, std::min(120, detailsBottom - weatherY),
+                               env.text);
   } else {
     const auto detail = clockDetail(view.profile, view.clock, *view.glance, view.strings);
     r.drawCenteredText(env.text.resolve(detail.label, SMALL_FONT_ID), labelY, detail.label);
@@ -630,8 +662,10 @@ void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& env) {
     renderer.drawCenteredText(font, contentTop, view.clockWarning, true, EpdFontFamily::BOLD);
     contentTop += renderer.getLineHeight(font) + m.verticalSpacing;
   }
-  const int hintTop = pageH - std::max(renderer.getLineHeight(SMALL_FONT_ID) + 16, hardwareMargin);
+  const int actionsTop = pageH - std::max(renderer.getLineHeight(SMALL_FONT_ID) + 16, hardwareMargin);
   const bool portrait = pageH > w;
+  const int hintTop =
+      drawDailyMessage(renderer, view, env, pad, actionsTop, w - 2 * pad, contentTop + (portrait ? 420 : 180));
 
   // The row list is also the visible carousel: the current book and carried
   // study items use the same large content area instead of competing cards.

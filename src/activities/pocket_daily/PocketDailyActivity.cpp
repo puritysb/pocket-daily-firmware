@@ -204,7 +204,18 @@ void PocketDailyActivity::loop() {
     requestUpdate();
   }
   const auto refresh = clockRefresh.load();
-  if (refresh != ClockRefresh::Off) {
+  if (refresh == ClockRefresh::Day) {
+    const auto clock = halClock.companionTime(time(nullptr));
+    if (lastClockRefresh != refresh || clock.epoch / 60 != dailyMessageMinute) {
+      dailyMessageMinute = clock.epoch / 60;
+      const int16_t offset = clock.offsetMinutes != INT16_MIN ? clock.offsetMinutes : dailyMessageOffset.load();
+      const uint32_t date = PocketDaily::Home::localDate(clock.epoch, offset);
+      if (date != dailyMessageDate) {
+        dailyMessageDate = date;
+        requestUpdate();
+      }
+    }
+  } else if (refresh != ClockRefresh::Off) {
     const time_t interval = refresh == ClockRefresh::Minute      ? 60
                             : refresh == ClockRefresh::Dashboard ? kDashboardClockInterval
                                                                  : kDeskClockInterval;
@@ -732,11 +743,7 @@ void PocketDailyActivity::renderOverview(const OverviewRow* rows, int n) {
   const bool compactClock = dashboard || (n > 0 && (rows[selected].reading || rows[selected].shelfPage) &&
                                           profile.shows(HomeItem::ClockCompact));
   const bool calendarPage = n > 0 && rows[selected].calendarPage;
-  clockRefresh.store(fullClock                        ? ClockRefresh::Animated
-                     : dashboard                      ? ClockRefresh::Dashboard
-                     : (compactClock || calendarPage) ? ClockRefresh::Minute
-                                                      : ClockRefresh::Off);
-  const auto clock = fullClock || compactClock || calendarPage
+  const auto clock = fullClock || compactClock || calendarPage || profile.dailyMessage
                          ? halClock.companionTime(systemTime)
                          : HalClock::CompanionTime{systemTime, HalClock::UNSPECIFIED_OFFSET};
   const time_t now = clock.epoch;
@@ -746,6 +753,13 @@ void PocketDailyActivity::renderOverview(const OverviewRow* rows, int n) {
   } else {
     preparePersonalSnapshot();
   }
+  if (profile.dailyMessage)
+    dailyMessageOffset.store(glanceSnapshot.savedEpoch ? glanceSnapshot.utcOffsetMinutes : INT16_MIN);
+  clockRefresh.store(fullClock                        ? ClockRefresh::Animated
+                     : dashboard                      ? ClockRefresh::Dashboard
+                     : (compactClock || calendarPage) ? ClockRefresh::Minute
+                     : profile.dailyMessage           ? ClockRefresh::Day
+                                                      : ClockRefresh::Off);
 #ifdef ENABLE_DEV_REMOTE_FLASH
   Pocket::NearbySync::Window::noteHomeDetail(Pocket::NearbySync::Stats::PaintDetail::Snapshot, millis() - composeStart);
 #endif
@@ -782,7 +796,7 @@ void PocketDailyActivity::renderOverview(const OverviewRow* rows, int n) {
     view.clockWarning = tr(STR_CLOCK_CHECK_REQUIRED);
     if (!choosingView) view.strings.sync = tr(STR_CLOCK_FIX_NOW);
   }
-  if (!needsTime && (fullClock || compactClock || calendarPage))
+  if (!needsTime && (fullClock || compactClock || calendarPage || profile.dailyMessage))
     view.clock = PocketDaily::Home::readDeskClock(glanceSnapshot, now, clock.offsetMinutes);
   if (dashboard && view.clock.minute < 1440) view.clock.hideColon = (now / kDashboardClockInterval) % 2 != 0;
   if (fullClock) {
