@@ -2,13 +2,16 @@
 
 #include <GfxRenderer.h>
 #include <HalClock.h>
+#include <HalMemory.h>
 #include <I18n.h>
 #include <Logging.h>
+#include <Memory.h>
 #include <TrustedTime.h>
 #include <WiFi.h>
 #include <esp_mac.h>
 
 #include <algorithm>
+#include <cstring>
 
 #include "CrossPointSettings.h"
 #include "MappedInputManager.h"
@@ -35,7 +38,7 @@ WifiSelectionActivity::WifiSelectionActivity(GfxRenderer& renderer, MappedInputM
 void WifiSelectionActivity::onRowEvent(const fui::ActionEvent& event, void* user) {
   auto* self = static_cast<WifiSelectionActivity*>(user);
   if (self->state != WifiSelectionState::NETWORK_LIST) return;
-  if (event.value < 0 || event.value >= static_cast<int16_t>(self->networks.size())) return;
+  if (event.value < 0 || static_cast<size_t>(event.value) >= self->networks.size()) return;
   self->selectedNetworkIndex = static_cast<size_t>(event.value);
   // Long-press a saved network to forget it (mirrors the Left-button hold in loop()).
   if (event.longPress) {
@@ -101,10 +104,7 @@ void WifiSelectionActivity::onEnter() {
 
   // Reset state
   selectedNetworkIndex = 0;
-  networks.clear();
-  networkStatuses.clear();
-  networkRowItems.clear();
-  realNetworkCount = 0;
+  clearNetworkList();
   state = WifiSelectionState::SCANNING;
   selectedSSID.clear();
   connectedIP.clear();
@@ -197,12 +197,13 @@ void WifiSelectionActivity::onExit() {
 void WifiSelectionActivity::startWifiScan(const bool autoScan) {
   autoConnecting = autoScan;
   manualNetworkListRequested = false;
-  listNav.reset();
-  state = WifiSelectionState::SCANNING;
-  networks.clear();
-  // The cached rows point into the cleared networks' strings; drop them too.
-  networkStatuses.clear();
-  networkRowItems.clear();
+  {
+    RenderLock lock(*this);
+    closeRouting();
+    listNav.reset();
+    state = WifiSelectionState::SCANNING;
+    clearNetworkList();
+  }
   requestUpdate();
 
   // Set WiFi mode to station
@@ -216,70 +217,91 @@ void WifiSelectionActivity::startWifiScan(const bool autoScan) {
 
 void WifiSelectionActivity::processWifiScanResults() {
   const int16_t scanResult = WiFi.scanComplete();
+  if (scanResult == WIFI_SCAN_RUNNING) return;
 
-  if (scanResult == WIFI_SCAN_RUNNING) {
-    // Scan still in progress
+  // One fallible allocation for the variable number of discovered networks
+  // plus the hidden entry. Fixed per-entry SSID/status storage avoids further
+  // allocations during deduplication and keeps the text stable for the rows.
+  const size_t scanCount = scanResult > 0 ? static_cast<size_t>(scanResult) : 0;
+  const size_t networkCapacity = scanCount + 1;
+  auto storage = makeUniqueNoThrow<WifiNetworkInfo[]>(networkCapacity);
+  if (!storage) {
+    WiFi.scanDelete();
+    cancelScanForMemory("networks", networkCapacity * sizeof(WifiNetworkInfo));
     return;
   }
 
-  if (scanResult == WIFI_SCAN_FAILED) {
-    networks.clear();
-    realNetworkCount = 0;
-    appendHiddenNetworkEntry();
-    rebuildNetworkRowItems();
-    autoConnecting = false;
-    state = WifiSelectionState::NETWORK_LIST;
-    selectedNetworkIndex = 0;
-    requestUpdate();
-    return;
-  }
-
-  // Scan complete, process results — deduplicate in-place, keeping strongest signal
-  networks.clear();
-  networks.reserve(scanResult);
-
-  for (int i = 0; i < scanResult; i++) {
-    char ssid[33];
-    strlcpy(ssid, WiFi.SSID(i).c_str(), sizeof(ssid));
-    const int32_t rssi = WiFi.RSSI(i);
-
-    // Skip hidden networks (empty SSID)
-    if (ssid[0] == '\0') {
+  size_t count = 0;
+  for (size_t i = 0; i < scanCount; ++i) {
+    const auto* ap = static_cast<const wifi_ap_record_t*>(WiFi.getScanInfoByIndex(static_cast<int>(i)));
+    if (!ap || ap->ssid[0] == 0) continue;
+    const auto* ssid = reinterpret_cast<const char*>(ap->ssid);
+    auto* end = storage.get() + count;
+    auto* network = std::find_if(storage.get(), end, [ssid](const WifiNetworkInfo& entry) {
+      return std::strncmp(entry.ssid, ssid, sizeof(entry.ssid) - 1) == 0;
+    });
+    if (network == end) {
+      std::memcpy(network->ssid, ssid, sizeof(network->ssid) - 1);
+      network->hasSavedPassword = WIFI_STORE.hasSavedCredential(network->ssid);
+      ++count;
+    } else if (ap->rssi <= network->rssi) {
       continue;
     }
-
-    auto it =
-        std::find_if(networks.begin(), networks.end(), [&ssid](const WifiNetworkInfo& n) { return n.ssid == ssid; });
-    if (it == networks.end()) {
-      WifiNetworkInfo network;
-      network.ssid = ssid;
-      network.rssi = rssi;
-      network.isEncrypted = (WiFi.encryptionType(i) != WIFI_AUTH_OPEN);
-      network.hasSavedPassword = WIFI_STORE.hasSavedCredential(network.ssid);
-      networks.push_back(std::move(network));
-    } else if (rssi > it->rssi) {
-      it->rssi = rssi;
-      it->isEncrypted = (WiFi.encryptionType(i) != WIFI_AUTH_OPEN);
-    }
+    network->rssi = ap->rssi;
+    network->isEncrypted = ap->authmode != WIFI_AUTH_OPEN;
   }
 
-  // Sort: saved-password networks first, then by signal strength (strongest first)
-  std::sort(networks.begin(), networks.end(), [](const WifiNetworkInfo& a, const WifiNetworkInfo& b) {
-    if (a.hasSavedPassword != b.hasSavedPassword) {
-      return a.hasSavedPassword;
-    }
+#if LOG_LEVEL >= 2
+  const auto beforeRelease = HalMemory::getInternalHeap();
+#endif
+  WiFi.scanDelete();
+#if LOG_LEVEL >= 2
+  const auto afterRelease = HalMemory::getInternalHeap();
+  LOG_DBG("WIFI", "scan released: APs=%u rows=%u heap=%zu->%zu block=%zu->%zu", static_cast<unsigned>(scanCount),
+          static_cast<unsigned>(count + 1), beforeRelease.freeBytes, afterRelease.freeBytes,
+          beforeRelease.largestBlockBytes, afterRelease.largestBlockBytes);
+#endif
+
+  std::sort(storage.get(), storage.get() + count, [](const WifiNetworkInfo& a, const WifiNetworkInfo& b) {
+    if (a.hasSavedPassword != b.hasSavedPassword) return a.hasSavedPassword;
     return a.rssi > b.rssi;
   });
-
-  realNetworkCount = networks.size();
-  appendHiddenNetworkEntry();
-  rebuildNetworkRowItems();
-
-  WiFi.scanDelete();
-
-  if (autoConnecting && !manualNetworkListRequested && tryNextSavedNetworkFromScan()) {
+  storage[count].isHiddenPlaceholder = true;
+  storage[count].isEncrypted = true;
+  // The themed list needs contiguous rows, one per deduplicated network plus
+  // the hidden entry. Allocate only after freeing the driver's scan buffer.
+  auto rows = makeUniqueNoThrow<fui::ListItem[]>(count + 1);
+  if (!rows) {
+    storage.reset();
+    cancelScanForMemory("rows", (count + 1) * sizeof(fui::ListItem));
     return;
   }
+
+  for (size_t i = 0; i <= count; ++i) {
+    auto& network = storage[i];
+    auto& item = rows[i];
+    if (!network.isHiddenPlaceholder) {
+      snprintf(network.status, sizeof(network.status), "%s%s%s", network.hasSavedPassword ? "+ " : "",
+               network.isEncrypted ? "* " : "", getSignalStrengthIndicator(network.rssi));
+      item.value = network.status;
+    }
+    item.label = network.isHiddenPlaceholder ? tr(STR_ADD_HIDDEN_NETWORK) : network.ssid;
+    item.actionValue = static_cast<int16_t>(i);
+  }
+
+  {
+    RenderLock lock(*this);
+    networkStorage = std::move(storage);
+    networks = {networkStorage.get(), count + 1};
+    networkRowItems = std::move(rows);
+    realNetworkCount = count;
+  }
+#if LOG_LEVEL >= 2
+  const auto afterRows = HalMemory::getInternalHeap();
+  LOG_DBG("WIFI", "scan rows ready: heap=%zu block=%zu", afterRows.freeBytes, afterRows.largestBlockBytes);
+#endif
+
+  if (autoConnecting && !manualNetworkListRequested && tryNextSavedNetworkFromScan()) return;
 
   autoConnecting = false;
   state = WifiSelectionState::NETWORK_LIST;
@@ -287,37 +309,18 @@ void WifiSelectionActivity::processWifiScanResults() {
   requestUpdate();
 }
 
-void WifiSelectionActivity::appendHiddenNetworkEntry() {
-  // Synthetic list entry that lets the user type an SSID that is not broadcast.
-  // ESP32 can join hidden APs as long as the SSID is supplied to WiFi.begin().
-  WifiNetworkInfo placeholder;
-  placeholder.rssi = 0;
-  placeholder.isEncrypted = true;  // Treated as encrypted; an empty password still connects open APs
-  placeholder.hasSavedPassword = false;
-  placeholder.isHiddenPlaceholder = true;
-  networks.push_back(std::move(placeholder));
+void WifiSelectionActivity::clearNetworkList() {
+  networkRowItems.reset();
+  networks = {};
+  networkStorage.reset();
+  realNetworkCount = 0;
 }
 
-// Derives networkStatuses/networkRowItems from `networks`. Called whenever
-// `networks` changes (both branches of processWifiScanResults()) so
-// buildListScreen() reuses the cached rows on every repaint instead of
-// re-deriving a "+ * ||||" status string per network each time.
-void WifiSelectionActivity::rebuildNetworkRowItems() {
-  networkStatuses.assign(networks.size(), std::string());
-  networkRowItems.clear();
-  networkRowItems.reserve(networks.size());
-  for (size_t i = 0; i < networks.size(); i++) {
-    const auto& network = networks[i];
-    if (!network.isHiddenPlaceholder) {
-      networkStatuses[i] = std::string(network.hasSavedPassword ? "+ " : "") + (network.isEncrypted ? "* " : "") +
-                           getSignalStrengthIndicator(network.rssi);
-    }
-    fui::ListItem item;
-    item.label = network.isHiddenPlaceholder ? tr(STR_ADD_HIDDEN_NETWORK) : network.ssid.c_str();
-    if (!networkStatuses[i].empty()) item.value = networkStatuses[i].c_str();
-    item.actionValue = static_cast<int16_t>(i);
-    networkRowItems.push_back(item);
-  }
+void WifiSelectionActivity::cancelScanForMemory(const char* buffer, const size_t bytes) {
+  const auto heap = HalMemory::getInternalHeap();
+  LOG_ERR("WIFI", "scan allocation failed: %s bytes=%zu heap=%zu block=%zu", buffer, bytes, heap.freeBytes,
+          heap.largestBlockBytes);
+  onComplete(false);
 }
 
 void WifiSelectionActivity::selectNetwork(const int index) {
@@ -878,7 +881,7 @@ void WifiSelectionActivity::loop() {
   }
 }
 
-std::string WifiSelectionActivity::getSignalStrengthIndicator(const int32_t rssi) {
+const char* WifiSelectionActivity::getSignalStrengthIndicator(const int32_t rssi) {
   // Convert RSSI to signal bars representation
   if (rssi >= -50) {
     return "||||";  // Excellent
@@ -996,11 +999,10 @@ void WifiSelectionActivity::buildListScreen(UiScreen& screen) {
     return;
   }
 
-  // networkStatuses/networkRowItems are built once per processWifiScanResults()
-  // call (see rebuildNetworkRowItems()) and reused here on every repaint.
+  // Reuse the rows and their labels across repaints.
   fui::ListProps props;
-  props.items = networkRowItems.data();
-  props.count = static_cast<uint16_t>(networkRowItems.size());
+  props.items = networkRowItems.get();
+  props.count = static_cast<uint16_t>(networks.size());
   props.action = ACTION_ROW;
   // Tap opens; long-press a saved network forgets it (physical buttons stay in loop()).
   props.inputMask = fui::InputTouch | fui::InputLongPress;

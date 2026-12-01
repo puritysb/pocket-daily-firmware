@@ -4,6 +4,7 @@
 
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 struct WifiCredential {
@@ -59,7 +60,7 @@ class WifiCredentialStore : public PersistableStore<WifiCredentialStore> {
   std::vector<WifiCredentialSummary> getCredentialSummaries() const;
 
   // Check if a network is saved
-  bool hasSavedCredential(const std::string& ssid) const;
+  bool hasSavedCredential(std::string_view ssid) const;
 
   // Last connected network
   void setLastConnectedSsid(const std::string& ssid);

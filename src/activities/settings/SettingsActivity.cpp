@@ -396,15 +396,17 @@ void SettingsActivity::toggleCurrentSetting() {
           LOG_ERR("SETTINGS", "OOM: WifiSelectionActivity");
           return;
         }
+        // Home can leave a cached SD font resident after drawing CJK text.
+        // Release it before Wi-Fi claims the heap; the chooser uses UI fonts.
+        {
+          RenderLock lock(*this);
+          sdFontSystem.releaseLoaded(renderer);
+        }
         startActivityForResult(std::move(activity), [](const ActivityResult&) {
-          SETTINGS.saveToFile();
-          // Every other WiFi consumer hands the radio to a session it owns;
-          // these rows only save credentials, so nothing here would ever
-          // release the driver's heap. The scan alone brings it up, so tear
-          // down whether or not the user joined a network.
+          // The child saves credentials and any clock change when they happen.
+          // Avoid serializing general settings on the Wi-Fi driver's heap.
           if (WiFi.getMode() == WIFI_MODE_NULL) return;
-          WiFi.disconnect(false);
-          delay(30);
+          WiFi.mode(WIFI_OFF);
           // Unlike the onExit() teardowns, this runs from the loop task with
           // no lock held; the restart popup paints straight to the panel.
           RenderLock lock;
