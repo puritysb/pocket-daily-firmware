@@ -226,6 +226,60 @@ TEST_F(PocketProfileStoreTest, SavedProfileSurvivesRebootAndAlternatesSlots) {
   EXPECT_EQ(generation(), 2u);
 }
 
+TEST_F(PocketProfileStoreTest, DailyMessageKeepsBothOriginalSlotsCompatibleWithRollback) {
+  auto profile = custom();
+  ASSERT_EQ(save(profile, 0), SaveResult::Ok);
+  profile.dailyMessage = 2;
+  ASSERT_EQ(save(profile, 1), SaveResult::Ok);
+  profile.nextEvent = true;
+  ASSERT_EQ(save(profile, 2), SaveResult::Ok);
+
+  auto compatible = profile;
+  compatible.dailyMessage = 0;
+  uint8_t expected[RECORD_BYTES];
+  ASSERT_TRUE(encodeRecord(compatible, 3, expected));
+  const auto& newest = FakeSD::files.at(SLOT_PATHS[0]);
+  ASSERT_EQ(newest.size(), sizeof(expected));
+  EXPECT_EQ(newest[8], 1);
+  EXPECT_EQ(FakeSD::files.at(SLOT_PATHS[1])[8], 1);
+  EXPECT_EQ(memcmp(newest.data(), expected, sizeof(expected)), 0);
+
+  resetForTest();
+  loadAtBoot();
+  EXPECT_EQ(current(), profile);
+  EXPECT_EQ(generation(), 3u);
+
+  // A save from 1.3.0 updates the original slot only.
+  compatible.weather = WeatherPanel::Off;
+  ASSERT_TRUE(encodeRecord(compatible, 4, expected));
+  FakeSD::files[SLOT_PATHS[1]].assign(expected, expected + sizeof(expected));
+  resetForTest();
+  loadAtBoot();
+  EXPECT_EQ(current(), compatible);
+  EXPECT_EQ(generation(), 4u);
+}
+
+TEST_F(PocketProfileStoreTest, InterruptedMessageSaveCannotOverrideExplicitOffOnRetry) {
+  auto profile = custom();
+  profile.dailyMessage = 2;
+  ASSERT_EQ(save(profile, 0), SaveResult::Ok);
+  profile.dailyMessage = 15;
+  FakeSD::writeBudget = RECORD_BYTES;  // Sidecar written, original slot interrupted.
+  EXPECT_EQ(save(profile, 1), SaveResult::StorageError);
+
+  FakeSD::writeBudget = std::numeric_limits<size_t>::max();
+  resetForTest();
+  loadAtBoot();
+  EXPECT_EQ(current().dailyMessage, 2);
+  EXPECT_EQ(generation(), 1u);
+  profile.dailyMessage = 0;
+  ASSERT_EQ(save(profile, 1), SaveResult::Ok);
+  resetForTest();
+  loadAtBoot();
+  EXPECT_EQ(current(), profile);
+  EXPECT_EQ(generation(), 2u);
+}
+
 TEST_F(PocketProfileStoreTest, StaleGenerationIsAConflictAndChangesNothing) {
   loadAtBoot();
   ASSERT_EQ(save(custom(), 0), SaveResult::Ok);

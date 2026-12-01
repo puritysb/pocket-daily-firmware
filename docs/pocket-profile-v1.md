@@ -298,11 +298,14 @@ waits for the date to be set. The Korean catalog uses the reader's installed
 UI font, with English translations available when the font lacks coverage.
 The catalog rotates through 16 proverbs per language and 24 fortunes.
 
-An enabled message uses PDP1 record version 3 with the same 32-byte size and
-CRC. Byte 14 bits 2–6 encode the selection. A zero at byte 17 marks the artwork
-variant. Turning the message off restores normal v1/v2 encoding. This reader
-still decodes previous slots. Older firmware may use its most recent v1/v2
-slot on downgrade, if one is still present.
+The original profile slots keep the v1/v2 encoding so firmware 1.3.0 can
+restore Home and Sleep after a downgrade. An enabled message is staged in a
+separate 32-byte PDP1 v3 record for the target slot before the v1/v2 profile
+is written. At boot the message applies only if its slot, generation and
+other settings match the committed profile. A profile saved by older firmware
+advances the generation and clears the message on upgrade. The reader also
+accepts v3 profiles written directly to the original slots by development
+builds, and writes subsequent saves in the compatible format.
 
 ## Device storage and application
 
