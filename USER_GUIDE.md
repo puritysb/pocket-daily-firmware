@@ -101,10 +101,15 @@ To reboot the device (for example after a firmware update or if it's frozen), pr
 Upon turning the device on for the first time, you will be placed on the **[Home](#31-home-screen)** screen.
 
 > [!NOTE]
-> Like stock CrossPoint, this build opens **Home** when it starts from off. To open **Pocket Daily** instead, choose it under **Settings → System → Start on power-on**.
+> New installs open **CrossPoint**. Choose **CrossPoint** or **Pocket Daily** under **Settings → System → Default Home**. This controls cold boot and the reader menu's **Go Home** action.
 > Waking from sleep returns to where you were: the open book, Pocket Daily or Home.
 > Waking from a **Quick Resume** sleep page reopens that book. Hold **OK** while powering on to reopen the last book,
-> or **Back** to open the Home screen.
+> or **Back** to open CrossPoint Home once. The **CrossPoint** button on the Pocket Daily screen does the same while the reader is on.
+
+For official CrossPoint firmware, back up the SD card and use the
+[official CrossPoint installation guide](https://github.com/crosspoint-reader/crosspoint-reader#install-firmware)
+if your reader supports USB flashing. For USB-locked units, check the model's
+recovery options before proceeding.
 
 ---
 

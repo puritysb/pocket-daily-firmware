@@ -66,8 +66,8 @@ class SyncRoutesTest(unittest.TestCase):
         self.assertIn("readerReturn = ReaderReturn::Home;", go_home[:go_home.index("\n}")])
         # A plain open returns to the shell the user is in (2026-11-01): books from
         # Library or the file browser entered from Pocket Daily return there, and
-        # both screens' Back and the reader menu's Home go there too. Only the
-        # reader's own re-opens keep the origin.
+        # both screens' Back go there too. The explicit reader menu Home uses
+        # the saved Default Home choice. Reader re-opens keep the origin.
         navigation = (root / "src/pocket_daily/ReaderNavigation.cpp").read_text()
         self.assertIn("launchReader(shell, std::move(path), fast)", navigation)
         launch = navigation[navigation.index("void ActivityManager::launchReader("):]
@@ -77,7 +77,10 @@ class SyncRoutesTest(unittest.TestCase):
         self.assertIn("activityManager.goToShell();", browser)
         epub = (root / "src/activities/reader/EpubReaderActivity.cpp").read_text()
         go_home_menu = epub[epub.index("MenuAction::GO_HOME: {"):]
-        self.assertIn("activityManager.leaveReader();", go_home_menu[:go_home_menu.index("return;")])
+        self.assertIn("activityManager.goToDefaultHome();", go_home_menu[:go_home_menu.index("return;")])
+        preferred = manager[manager.index("void ActivityManager::goToDefaultHome("):]
+        self.assertIn("SETTINGS.startupApp == CrossPointSettings::STARTUP_POCKET_DAILY && goToPocketDaily()", preferred)
+        self.assertIn("goHome();", preferred[:preferred.index("\n}")])
         self.assertIn("shell = ReaderReturn::Home;", go_home[:go_home.index("\n}")])
         library = (root / "src/activities/library/LibraryListActivity.cpp").read_text()
         self.assertIn("activityManager.goToShell();", library)
@@ -97,6 +100,7 @@ class SyncRoutesTest(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in callers),
                          ["KOReaderSyncActivity.cpp", "ReaderActivity.cpp", "ReaderNavigation.cpp"])
         # The first front button leads to CrossPoint Home and says so.
+        self.assertIn("if (gpio.wasReleased(HalGPIO::BTN_BACK) && backPressMs != 0) activityManager.goHome();", pocket)
         self.assertIn("GUI.drawButtonHints(renderer, tr(STR_POCKET_HOME)", pocket)
         self.assertNotIn("mapLabels(tr(STR_POCKET_HOME)", pocket)
         self.assertNotIn("STR_POCKET_LIBRARY", pocket)

@@ -224,10 +224,8 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
     QUICK_RESUME_SLEEP_SCREEN_COUNT
   };
 
-  // What the device boots into on a normal (non-silent, non-recovery) power-on.
-  // STARTUP_AGENTDECK makes the AgentDeck card face the device's home; the
-  // reader home stays reachable by exiting the dashboard or holding Back at boot.
-  enum STARTUP_APP { STARTUP_HOME = 0, STARTUP_AGENTDECK = 1, STARTUP_APP_COUNT };
+  // Cold boot and explicit Home actions share this choice.
+  enum STARTUP_APP { STARTUP_HOME = 0, STARTUP_POCKET_DAILY = 1, STARTUP_APP_COUNT };
 
   // Sleep screen settings
   // Pocket Daily default: the book's cover (or its typeset title) while asleep.
@@ -307,7 +305,7 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   uint8_t paragraphAlignment = JUSTIFIED;
   // Auto-sleep timeout setting (default 10 minutes). Legacy sleepTimeout enum values are migration-only.
   uint8_t sleepTimeoutMinutes = 10;
-  // Boot destination (STARTUP_APP). Persisted via SettingsList key "startupApp".
+  // Default Home (STARTUP_APP). Persisted via SettingsList key "startupApp".
   // New installs start on Home, as in stock; Pocket Daily is an opt-in
   // (Settings → System). Saved files keep their value.
   uint8_t startupApp = STARTUP_HOME;

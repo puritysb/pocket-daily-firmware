@@ -222,8 +222,9 @@ packs and live frame capture leave the firmware and the themes return to stock.
   congestion while retaining the RTC record. No driver/global SDK edits,
   allocation or timeout reduction. Generic robustness candidate, not an
   upstream submission; hardware evidence is in the sibling X4 acceptance doc.
-- **Boot and wake routing** (`main.cpp`): Home is the default shell as in stock
-  since 2026-10-31; Pocket Daily is opt-in (`startupApp`); Back held opens Home; OK held or waking from a book's Quick
+- **Boot and wake routing** (`main.cpp`): CrossPoint is the Default Home on new installs.
+  The `startupApp` setting also controls the explicit Go Home action.
+  Back held opens CrossPoint Home once; OK held or waking from a book's Quick
   Resume page reopens the book with stock's boot-loop guard. Documented in
   `USER_GUIDE.md`.
 - **Sleep screen** (`SleepActivity.cpp`): restored to stock for the default page

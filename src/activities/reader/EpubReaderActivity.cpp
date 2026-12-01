@@ -1088,8 +1088,7 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction 
       break;
     }
     case EpubReaderMenuActivity::MenuAction::GO_HOME: {
-      // Leave to the shell that opened the book (Pocket Daily or Home).
-      activityManager.leaveReader();
+      activityManager.goToDefaultHome();
       return;
     }
     case EpubReaderMenuActivity::MenuAction::DELETE_CACHE: {

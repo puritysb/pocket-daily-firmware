@@ -95,9 +95,9 @@ menu selection positions or serialized activity callbacks.
 - Root File Browser uses the parent-shell label; firmware-picker cancellation
   says Cancel. Non-root directory navigation keeps Back.
 - Articles Back returns to Pocket Daily and no longer advertises stock Home.
-- Reader More and end-of-book exit rows identify Home, Pocket Daily or Articles
-  according to the saved reader origin. The generic menu Back still cancels
-  the menu and returns to reading.
-- Pocket Daily's ambient/no-carousel footer uses fixed physical Home/Sync/
-  Articles/Sync slots, matching its physical input handlers. It does not apply
+- The reader menu's Go Home uses Default Home. The end-of-book exit still
+  identifies Home, Pocket Daily or Articles according to the saved reader
+  origin. Menu Back cancels the menu and returns to reading.
+- Pocket Daily's ambient/no-carousel footer uses fixed physical CrossPoint/Sync/
+  Library/Sync slots, matching its physical input handlers. It does not apply
   reader button remapping to those fixed actions; Confirm there routes to Sync.

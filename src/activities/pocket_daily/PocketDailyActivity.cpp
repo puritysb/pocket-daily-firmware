@@ -568,9 +568,9 @@ void PocketDailyActivity::handleButtons() {
     return;
   }
 
-  // Back (labelled Home) exits to CrossPoint Home; the guard ignores a stale
+  // The CrossPoint button opens that home once; the guard ignores a stale
   // release from a prior activity.
-  if (gpio.wasReleased(HalGPIO::BTN_BACK) && backPressMs != 0) finish();
+  if (gpio.wasReleased(HalGPIO::BTN_BACK) && backPressMs != 0) activityManager.goHome();
 }
 
 bool PocketDailyActivity::closePocketCard(const PocketDaily::Card& card) {

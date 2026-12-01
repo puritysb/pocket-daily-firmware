@@ -724,7 +724,7 @@ void setup() {
   const ReaderNavigation restoredNavigation =
       (wokeFromSavedSleep || restoringReader)
           ? APP_STATE.savedReaderNavigation.value_or(legacyReaderNavigation(APP_STATE.lastSleepInPocketDaily))
-          : legacyReaderNavigation(SETTINGS.startupApp != CrossPointSettings::STARTUP_HOME);
+          : legacyReaderNavigation(SETTINGS.startupApp == CrossPointSettings::STARTUP_POCKET_DAILY);
   activityManager.restoreReaderNavigation(restoredNavigation);
   const bool startInPocketDaily = restoredNavigation.shell == ReaderReturn::PocketDaily;
   if (APP_STATE.sleptCleanly) {
@@ -1037,10 +1037,8 @@ void setup() {
     APP_STATE.saveToFile();
     activityManager.goToReaderFrom(wakeReaderOrigin(restoredNavigation, APP_STATE.lastSleepFromReader), path,
                                    allowFastInitialReaderRefresh);
-  } else if (!startInPocketDaily) {
+  } else if (!startInPocketDaily || !activityManager.goToPocketDaily()) {
     activityManager.goHome(HomeMenuItem::NONE, needsWakeRefresh);
-  } else {
-    activityManager.goToPocketDaily();
   }
 
   // Consumed on every boot (one-shot). A firmware image the companion

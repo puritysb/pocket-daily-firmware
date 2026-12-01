@@ -632,7 +632,10 @@ Host render tests do not sign off panel or radio behavior.
       and button hints (two-line labels), Korean labels render, and an
       OPDS-configured Home pages with page marks instead of covering the hints.
 - [ ] Home exposes one Pocket Daily entry; Articles opens from Pocket Daily.
-- [ ] Pocket Daily's first button reads Home and opens CrossPoint Home.
+- [ ] Pocket Daily's first button reads CrossPoint and opens CrossPoint Home
+      without changing Default Home. Boot with Back held does the same.
+- [ ] Both Default Home choices survive reboot and route the reader's explicit
+      Go Home. Sleep/wake keeps the previous shell or Quick Resume book.
 - [ ] A book opened from Pocket Daily returns there on Back; an article returns to
       Articles; a book opened from Home returns to Home.
 - [ ] With "Back goes to the file browser" on: Pocket Daily book → Back to the file

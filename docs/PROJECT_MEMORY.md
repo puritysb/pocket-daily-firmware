@@ -84,8 +84,10 @@ to that patch.
   headers for Home and Pocket Daily sleep frames. Revision 6 adds solid weather
   icons and adaptive forecasts. Earlier revisions keep
   their original connected preview path. See `docs/pocket-profile-v1.md`.
-- Owner decision 2026-10-31: stock defaults for new installs — power-on opens
-  Home (Pocket Daily via `startupApp`) and Long-press Menu is Disabled. Saved
+- Owner decision 2026-12-01: CrossPoint is the Default Home for new installs.
+  The existing `startupApp` chooses cold boot and explicit Go Home.
+  Pocket Daily's CrossPoint button and boot Back open CrossPoint once.
+  The 2026-10-31 Long-press Menu default remains Disabled. Saved
   settings keep their values. The bilingual view mode was removed the same day:
   translated books ship as one standard EPUB per language.
 - Removed features (do not resurrect without a product decision): AgentDeck
