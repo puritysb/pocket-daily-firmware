@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -16,7 +17,8 @@ struct WifiCredential;
 
 // Structure to hold WiFi network information
 struct WifiNetworkInfo {
-  std::string ssid;
+  char ssid[33]{};   // IEEE 802.11 SSID plus NUL
+  char status[9]{};  // Saved and encrypted prefixes, four bars and NUL
   int32_t rssi;
   bool isEncrypted;
   bool hasSavedPassword;             // Whether we have saved credentials for this network
@@ -53,17 +55,15 @@ class WifiSelectionActivity final : public Activity, private UiAppHost {
 
   WifiSelectionState state = WifiSelectionState::SCANNING;
   size_t selectedNetworkIndex = 0;
-  std::vector<WifiNetworkInfo> networks;
+  std::unique_ptr<WifiNetworkInfo[]> networkStorage;
+  std::span<WifiNetworkInfo> networks;
   // Number of real (scanned) networks, excluding the synthetic hidden-network entry
   size_t realNetworkCount = 0;
 
-  // Row buffers derived from `networks`, rebuilt only when it changes
-  // (processWifiScanResults()) instead of on every repaint — buildListScreen()
-  // used to re-derive a "+ * ||||" status string per network on every render
-  // (cursor move, tap flash, ...).
-  std::vector<std::string> networkStatuses;
-  std::vector<freeink::ui::ListItem> networkRowItems;
-  void rebuildNetworkRowItems();
+  // Rows borrow labels and status text from networkStorage.
+  std::unique_ptr<freeink::ui::ListItem[]> networkRowItems;
+  void clearNetworkList();
+  void cancelScanForMemory(const char* buffer, size_t bytes);
 
   // Selected network for connection
   std::string selectedSSID;
@@ -127,7 +127,6 @@ class WifiSelectionActivity final : public Activity, private UiAppHost {
 
   void startWifiScan(bool autoScan = false);
   void processWifiScanResults();
-  void appendHiddenNetworkEntry();
   void selectNetwork(int index);
   void promptHiddenSsid();
   void promptPasswordEntry();
@@ -138,7 +137,7 @@ class WifiSelectionActivity final : public Activity, private UiAppHost {
   void handleAutoConnectFailure();
   void showNetworkListFromAutoConnect();
   bool hasAttemptedAutoSsid(const std::string& ssid) const;
-  static std::string getSignalStrengthIndicator(int32_t rssi);
+  static const char* getSignalStrengthIndicator(int32_t rssi);
 
   void onComplete(bool connected);
 
