@@ -316,6 +316,14 @@ bool HalGPIO::hasEdgeSideButtons() const {
          BoardConfig::ACTIVE.board == BoardConfig::Board::XteinkX4Classic;
 }
 
+const char* HalGPIO::deviceModel() const {
+#if FREEINK_MCU_C3
+  return deviceIsX3() ? "X3" : "X4";
+#else
+  return BoardConfig::ACTIVE.name;
+#endif
+}
+
 bool HalGPIO::isXteinkDevice() const {
   return BoardConfig::ACTIVE.board == BoardConfig::Board::XteinkX3 ||
          BoardConfig::ACTIVE.board == BoardConfig::Board::XteinkX3Uc8279 ||

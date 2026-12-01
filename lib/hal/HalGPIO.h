@@ -67,6 +67,7 @@ class HalGPIO {
   inline bool deviceIsX3() const { return _deviceType == DeviceType::X3; }
   inline bool deviceIsX4() const { return _deviceType == DeviceType::X4; }
   bool isXteinkDevice() const;
+  const char* deviceModel() const;
   // X3 fuel gauge: signed mA, negative means discharging. X4 has no such gauge.
   bool readBatteryCurrentMA(int16_t& current);
 

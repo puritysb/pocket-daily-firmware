@@ -170,7 +170,7 @@ def define_for_users(env, define, project_dir):
 def inject_version(env):
     # Only applies to developer environments; release envs set the
     # version via build_flags in platformio.ini and are unaffected.
-    if env['PIOENV'] not in ('default', 'network_diagnostics', 'sta_recovery', 'ble_standby', 'rtc_probe_bridge'):
+    if env['PIOENV'] not in ('default', 'network_diagnostics', 'sta_recovery', 'ble_standby', 'rtc_probe_bridge', 'eego_a4'):
         return
 
     project_dir = env['PROJECT_DIR']

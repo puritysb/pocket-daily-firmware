@@ -977,14 +977,16 @@ namespace {
 bool drawSleepArtwork(const GfxRenderer& renderer, const uint8_t id) {
   const int width = renderer.getScreenWidth();
   const int height = renderer.getScreenHeight();
-  const auto& panel = width == SleepArtwork::x3.width ? SleepArtwork::x3 : SleepArtwork::x4;
-  if (width != panel.width || height != panel.height || id >= DailyProfile::SLEEP_ARTWORK_COUNT) return false;
+  const bool isA4 = width == 552 && height == 768;
+  const auto& panel = isA4 || width == SleepArtwork::x3.width ? SleepArtwork::x3 : SleepArtwork::x4;
+  const bool nativeSize = width == panel.width && height == panel.height;
+  if ((!nativeSize && !isA4) || id >= DailyProfile::SLEEP_ARTWORK_COUNT) return false;
 
   static_assert(std::size(SleepArtwork::x3.artwork) + std::size(SleepArtwork::Gallery) ==
                 DailyProfile::SLEEP_ARTWORK_COUNT);
   const bool legacy = id < std::size(panel.artwork);
-  const int sourceWidth = legacy ? width : SleepArtwork::GalleryWidth;
-  const int sourceHeight = legacy ? height : SleepArtwork::GalleryHeight;
+  const int sourceWidth = legacy ? panel.width : SleepArtwork::GalleryWidth;
+  const int sourceHeight = legacy ? panel.height : SleepArtwork::GalleryHeight;
   const auto packed = legacy ? panel.artwork[id] : SleepArtwork::Gallery[id - std::size(panel.artwork)];
   const auto scale = [](int position, int target, int source) { return (position * target + source - 1) / source; };
 

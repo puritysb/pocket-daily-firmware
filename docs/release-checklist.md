@@ -4,6 +4,40 @@ Current 1.0.0 preparation and exact-image results are in
 [the candidate record](release-1.0.0-candidate.md). Historical 0.1.0 results below
 keep their original image scope.
 
+## EEGOREAD A4 release preparation
+
+Build the development image with `./scripts/pio.sh run -e eego_a4`.
+Build the release image with `./scripts/pio.sh run -e eego_a4_release`.
+Both target the ESP32-S3 with 16 MB flash and 8 MB PSRAM. The image carries
+the `eego_a4` board tag and stays in its own PlatformIO output directory.
+Pocket Daily reports `device: eego_a4` over HTTP and `MODEL=eego_a4`
+over Bluetooth.
+
+On 2026-12-01, both targets built locally from `50df0d88` with the A4
+working-tree changes. The 1.3.1 app image is 6,311,920 bytes
+(SHA-256 `56976e0d4cf274f3b92c57370476324ce9df0e70d042e5659ef11e45085011b2`).
+It fits the 6,553,600-byte OTA slot. The image header, board tag, embedded
+version and validation hash were checked locally. The build and image
+receipts are under `build/eego-a4-20261201/`. The factory image packages
+the bootloader and partition table with the same app image.
+
+The production A4 OTA asset name is `firmware-eego-a4.bin`. The current
+companion firmware installer accepts the universal X3/X4 image only.
+The existing stable release workflow verifies the X3/X4 image hash. Add
+the A4 image and its tested hash to the release workflow when the exact
+A4 artifact passes hardware checks.
+
+- [ ] Back up the A4 and verify the manufacturer recovery path.
+- [ ] Confirm cold boot, touch, page buttons, frontlight, grayscale refresh,
+  sleep and wake on battery, and SD read/write on the A4.
+- [ ] Check the app reports the A4 model and identity. Send a Korean EPUB and
+  a prepared article over Same Wi-Fi. Open both and exchange a reading
+  position. Check interruption and retry before testing Direct connection.
+  Apply a Korean .cpfont family and a 552 × 768 sleep picture.
+- [ ] Validate SD or OTA installation of the A4 release image and recovery.
+  Record the board, build version, commit, and SHA-256 of the tested image.
+- [ ] Run the checks on A4 Lite before listing that model as supported.
+
 ## X3 and X4 wake-clock hardware results — 2026-11-21
 
 On X3, a cold wake reset the system clock to zero. The external real-time

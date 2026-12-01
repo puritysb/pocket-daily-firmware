@@ -5,6 +5,7 @@
 // ip4_addr.h unless seen first. Pin this order; clang-format would otherwise sort
 // the local header last and break the build.
 #include "HttpDownloader.h"
+#include <BoardConfig.h>
 #include <Logging.h>
 #include <ReleaseJsonParser.h>
 #include <esp_ota_ops.h>
@@ -21,6 +22,11 @@
 #include "pocket_daily/boot/TrialLease.h"
 
 namespace {
+#if FREEINK_DEVICE_EEGO_A4
+constexpr char firmwareAssetName[] = "firmware-eego-a4.bin";
+#else
+constexpr char firmwareAssetName[] = "firmware.bin";
+#endif
 constexpr char latestReleaseUrl[] = "https://api.github.com/repos/puritysb/pocket-daily-firmware/releases/latest";
 
 }  // namespace
@@ -34,8 +40,7 @@ OtaUpdater::OtaUpdaterError OtaUpdater::checkForUpdate() {
   // OOM there aborts. fetchUrl handles the verified-https GET, redirects, and
   // User-Agent (see HttpDownloader).
   ReleaseJsonParser releaseParser;
-  // Product releases publish the single X3/X4 image as firmware.bin.
-  releaseParser.setFirmwareAssetName("firmware.bin");
+  releaseParser.setFirmwareAssetName(firmwareAssetName);
   const bool ok = HttpDownloader::fetchUrl(latestReleaseUrl, [&](const uint8_t* data, size_t len) {
     releaseParser.feed(reinterpret_cast<const char*>(data), len);
     return true;
@@ -54,7 +59,7 @@ OtaUpdater::OtaUpdaterError OtaUpdater::checkForUpdate() {
   }
 
   if (!releaseParser.foundFirmware()) {
-    LOG_INF("OTA", "No firmware.bin asset in latest release");
+    LOG_INF("OTA", "No %s asset in latest release", firmwareAssetName);
     return NO_UPDATE;
   }
 

@@ -113,7 +113,7 @@ String buildStatusJson(const StatusInputs& in) {
   // (docs/reader-fonts-v1.md), Same Wi-Fi companion only.
   if (in.profile == Profile::COMPANION) doc["readerFonts"] = 1;
   doc["uptime"] = millis() / 1000;
-  doc["device"] = gpio.deviceIsX3() ? "X3" : "X4";
+  doc["device"] = gpio.deviceModel();
   // Diagnoses a silent reboot during private-AP startup: the last runtime
   // checkpoint from the boot that just ended, readable over the LAN even when
   // no crash report was written (clean returnToLaunchOrigin).

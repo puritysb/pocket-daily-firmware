@@ -127,6 +127,10 @@ def stage(source, target, env):
     """PlatformIO post-action callback: copy the built .bin to the staging dir."""
     project_dir = env["PROJECT_DIR"]
     env_name = env["PIOENV"]
+    # The shared update.bin and optional SD copy target the universal X3/X4 image.
+    # Keep other chips’ builds under their own PlatformIO build directories.
+    if env.BoardConfig().get("build.mcu") != "esp32c3":
+        return
     firmware_bin = str(target[0])
 
     if not os.path.isfile(firmware_bin):

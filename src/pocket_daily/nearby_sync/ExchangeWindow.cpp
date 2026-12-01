@@ -152,7 +152,7 @@ void start(const GfxRenderer& renderer) {
     controller.started(false, millis());
     return;
   }
-  runtime->model = gpio.deviceIsX3() ? "X3" : "X4";
+  runtime->model = gpio.deviceModel();
   // The generic wake window can be preempted by Home before advertising starts.
   // Give the single clock offer to the Home listener that owns the full deadline.
   if (controller.trigger() == Trigger::HOME_CONNECT && !clockWindowAttempted && halClock.needsTimeCheck()) {

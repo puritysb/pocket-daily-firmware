@@ -168,12 +168,14 @@ EpdFont ui12RegularFont(&ubuntu_12_regular);
 EpdFont ui12BoldFont(&ubuntu_12_bold);
 EpdFontFamily ui12FontFamily(&ui12RegularFont, &ui12BoldFont);
 
+#if FREEINK_DEVICE_X3 || FREEINK_DEVICE_X4
 // Compatibility shim for SD updaters built before the aligned-body checksum
 // edge case was fixed. Keep twelve bytes in the app image so this build's final
 // segment table does not end exactly on the checksum's 16-byte boundary. The
 // value has no runtime role; `retain` prevents section GC from removing it.
 __attribute__((used, retain))
 const uint32_t sdUpdaterAlignmentCompat[3] = {0x58334431, 0x58334432, 0x58334433};  // X3D1/X3D2/X3D3
+#endif
 
 // Definitions for SilentRestart.h. RTC_NOINIT survives ESP.restart() but not power loss.
 RTC_NOINIT_ATTR uint32_t silentRebootMagic;

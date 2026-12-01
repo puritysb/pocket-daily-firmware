@@ -93,8 +93,7 @@ bool bonded() {
 
 void startTask(void* context) {
   auto* work = static_cast<Runtime*>(context);
-  const bool ok =
-      work->service.begin(gpio.deviceIsX3() ? "X3" : "X4", CROSSPOINT_VERSION, Mode::REMOTE, 0, false, work->session);
+  const bool ok = work->service.begin(gpio.deviceModel(), CROSSPOINT_VERSION, Mode::REMOTE, 0, false, work->session);
   startup.store(ok ? Startup::READY : Startup::FAILED, std::memory_order_release);
   vTaskDelete(nullptr);
 }

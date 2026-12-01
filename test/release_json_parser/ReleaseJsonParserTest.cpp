@@ -597,6 +597,28 @@ TEST(ReleaseJsonParser, ConfiguredFirmwareNameRejectsDifferentVersion) {
   EXPECT_FALSE(p.foundFirmware());
 }
 
+TEST(ReleaseJsonParser, PocketA4UpdateRequiresItsOwnAsset) {
+  ReleaseJsonParser parser;
+  parser.setFirmwareAssetName("firmware-eego-a4.bin");
+  const char* universalOnly =
+      R"({"tag_name":"pocket-v1.3.1","assets":[{"name":"firmware.bin","browser_download_url":"https://universal","size":123}]})";
+  parser.feed(universalOnly, strlen(universalOnly));
+  EXPECT_FALSE(parser.foundFirmware());
+
+  parser.reset();
+  const char* bothAssets = R"({
+    "tag_name": "pocket-v1.3.1",
+    "assets": [
+      {"name": "firmware-eego-a4.bin", "browser_download_url": "https://a4", "size": 456},
+      {"name": "firmware.bin", "browser_download_url": "https://universal", "size": 123}
+    ]
+  })";
+  parser.feed(bothAssets, strlen(bothAssets));
+  ASSERT_TRUE(parser.foundFirmware());
+  EXPECT_STREQ(parser.getFirmwareUrl(), "https://a4");
+  EXPECT_EQ(parser.getFirmwareSize(), 456u);
+}
+
 TEST(ReleaseJsonParser, LargeSize) {
   // 16MB firmware (maximum flash size)
   const char* json =

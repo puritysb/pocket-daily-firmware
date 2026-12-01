@@ -130,7 +130,7 @@ void LiveStudioService::pushStatusIfChanged() {
   char deviceId[9];
   snprintf(deviceId, sizeof(deviceId), "%08lX", static_cast<unsigned long>(ESP.getEfuseMac() & 0xFFFFFFFFUL));
   snprintf(signature, sizeof(signature), "%s|%s|%s|%s|%d", CROSSPOINT_VERSION, apMode_ ? "AP" : "STA",
-           gpio.deviceIsX3() ? "X3" : "X4", deviceId, stream_ && stream_->listening() ? 1 : 0);
+           gpio.deviceModel(), deviceId, stream_ && stream_->listening() ? 1 : 0);
   const bool changed = strcmp(signature, liveStudioSignature) != 0;
   // No periodic keepalive re-send: a dead WS peer turns every queued send
   // into a multi-second TCP retransmit stall on this no-PSRAM loop (see

@@ -412,7 +412,7 @@ void CrossPointWebServerActivity::startNearbySync() {
     return;
   }
 
-  nearbyModel = gpio.deviceIsX3() ? "X3" : "X4";
+  nearbyModel = gpio.deviceModel();
   nearbyCancelRequested.store(false, std::memory_order_release);
   nearbyStartResult.store(NearbyStartResult::RUNNING, std::memory_order_release);
   if (xTaskCreate(nearbyStartTaskTrampoline, "PocketBLEStart", 6144, this, 1, &nearbyStartTask) != pdPASS) {
