@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include "src/agentdeck/endpoint_candidates.h"
+#include "src/pocket_daily/PocketScreenPreview.h"
 #include "src/pocket_daily/font_pack_sync.h"
 #include "src/pocket_daily/product_identity.h"
 
@@ -8,6 +9,12 @@ TEST(PocketDailyIdentity, PublishesCanonicalSurfaceIdentity) {
   EXPECT_STREQ(PocketDaily::PRODUCT_ID, "io.pocketdaily.reader");
   EXPECT_STREQ(PocketDaily::SURFACE_PROFILE, "portable-reader/v1");
   EXPECT_STREQ(PocketDaily::UPDATE_CHANNEL, "stable");
+}
+
+TEST(PocketDailyIdentity, ReadingShareKeepsTheDashboardPathAndUsesAHiddenSeparateFile) {
+  EXPECT_STREQ(PocketDaily::screenPreviewPath(false), "/.crosspoint/pocket-screen-preview.bmp");
+  EXPECT_STREQ(PocketDaily::screenPreviewPath(true), "/.crosspoint/.pocket-reading-share.bmp");
+  EXPECT_STREQ(PocketDaily::READING_SHARE_KIND, "reading");
 }
 
 TEST(PocketDailyIdentity, AcceptsOnlyCompleteExactOtaTuple) {

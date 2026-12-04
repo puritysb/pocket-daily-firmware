@@ -4,7 +4,7 @@
 // skips the boot splash and routes straight to a destination. Used to clear
 // heap fragmentation accumulated during a wifi session.
 
-void silentRestart();          // home screen
-void silentRestartToReader();  // currently-open EPUB (APP_STATE.openEpubPath)
-void silentRestartToPocketDaily();  // Pocket Daily product shell
-void silentRestartToPocketNearbySync();  // clean-heap Pocket Nearby Sync
+void silentRestart();                                                // home screen
+void silentRestartToReader();                                        // currently-open EPUB (APP_STATE.openEpubPath)
+void silentRestartFromPocketNearbySync();                            // return to the shell or the book
+void silentRestartToPocketNearbySync(bool fromReadingPage = false);  // clean-heap Pocket Nearby Sync

@@ -938,11 +938,13 @@ void CrossPointWebServer::handleStatus() const {
   }
   const bool affordable = diagnosticsAffordable();
   doc["diagnosticsAffordable"] = affordable;
-  if (profile == CrossPointWebServerProfile::POCKET_SYNC && affordable &&
-      Storage.exists(PocketDaily::SCREEN_PREVIEW_PATH)) {
-    HalFile preview = Storage.open(PocketDaily::SCREEN_PREVIEW_PATH);
+  const bool readingShare = PocketDaily::isReadingShareSession();
+  const char* previewPath = PocketDaily::screenPreviewPath(readingShare);
+  if (profile == CrossPointWebServerProfile::POCKET_SYNC && affordable && Storage.exists(previewPath)) {
+    HalFile preview = Storage.open(previewPath);
     doc["screenPreviewAvailable"] = static_cast<bool>(preview) && !preview.isDirectory();
     doc["screenPreviewBytes"] = preview ? preview.size() : 0;
+    if (readingShare && preview && !preview.isDirectory()) doc["screenPreviewKind"] = PocketDaily::READING_SHARE_KIND;
     if (preview) preview.close();
   } else {
     doc["screenPreviewAvailable"] = false;
@@ -1031,7 +1033,8 @@ void CrossPointWebServer::handlePocketScreenPreview() const {
     server->send(503, "text/plain", "Reader memory is too low for diagnostics right now");
     return;
   }
-  HalFile preview = Storage.open(PocketDaily::SCREEN_PREVIEW_PATH);
+  HalFile preview = Storage.open(PocketDaily::isReadingShareSession() ? PocketDaily::READING_SHARE_PATH
+                                                                      : PocketDaily::SCREEN_PREVIEW_PATH);
   if (!preview || preview.isDirectory()) {
     if (preview) preview.close();
     server->send(404, "text/plain", "No Pocket Daily screen preview available");

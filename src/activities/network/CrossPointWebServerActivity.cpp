@@ -156,7 +156,7 @@ void CrossPointWebServerActivity::returnToLaunchOrigin() {
     // directly while retaining the e-ink frame, as Nearby onExit already does.
     state = WebServerActivityState::SHUTTING_DOWN;
     HalSystem::setCrashBreadcrumb("nearby:return-restart");
-    silentRestartToPocketDaily();
+    silentRestartFromPocketNearbySync();
     return;  // ESP.restart() does not return.
   }
   onGoHome();
@@ -177,7 +177,7 @@ void CrossPointWebServerActivity::onExit() {
   // before any driver shutdown keeps this user action bounded.
   if (launchMode == WebServerLaunchMode::POCKET_NEARBY_SYNC) {
     HalSystem::setCrashBreadcrumb("nearby:exit-restart");
-    silentRestartToPocketDaily();
+    silentRestartFromPocketNearbySync();
     return;  // ESP.restart() does not return.
   }
 

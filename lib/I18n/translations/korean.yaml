@@ -8,6 +8,8 @@ STR_AGENTDECK: "AgentDeck"
 STR_COMPATIBLE_SURFACE: "호환 기기"
 
 STR_NEARBY_SYNC: "근거리 동기화"
+STR_SHARE_READING_PAGE: "Pocket Daily로 페이지 공유"
+STR_SHARE_READING_PAGE_FAILED: "페이지를 캡처할 수 없습니다"
 STR_NEARBY_SYNC_DESC: "Pocket 앱과 직접 연결"
 STR_NEARBY_STARTING: "안전한 근거리 연결 시작 중…"
 STR_NEARBY_CANCELLING: "근거리 연결 취소 중…"

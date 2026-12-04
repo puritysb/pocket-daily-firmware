@@ -33,8 +33,10 @@
 #include "ReaderUtils.h"
 #include "RecentBooksStore.h"
 #include "SdCardFontSystem.h"
+#include "SilentRestart.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "pocket_daily/PocketScreenPreview.h"
 #include "util/BookmarkUtil.h"
 #include "util/ScreenshotUtil.h"
 
@@ -715,6 +717,25 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction 
       requestUpdate();
       break;
     }
+    case EpubReaderMenuActivity::MenuAction::SHARE_READING_PAGE: {
+      {
+        RenderLock lock(*this);
+        pendingReadingShare = true;
+        readingShareSaved = false;
+      }
+      // The menu has replaced the framebuffer. Wait for a fresh, successful
+      // page render before starting the private connection.
+      requestUpdateAndWait();
+      RenderLock lock(*this);
+      pendingReadingShare = false;
+      if (readingShareSaved) {
+        silentRestartToPocketNearbySync(/*fromReadingPage=*/true);
+      } else {
+        GUI.drawPopup(renderer, tr(STR_SHARE_READING_PAGE_FAILED));
+        delay(1200);
+      }
+      break;
+    }
     case EpubReaderMenuActivity::MenuAction::SYNC: {
       launchKOReaderSync();
       break;
@@ -1237,6 +1258,12 @@ void EpubReaderActivity::render(RenderLock&& lock) {
       lastSavedPage = section->currentPage;
       lastSavedPageCount = estimatedPageCount;
     }
+  }
+
+  if (pendingReadingShare) {
+    pendingReadingShare = false;
+    readingShareSaved = ScreenshotUtil::saveFramebufferAsBmp(PocketDaily::READING_SHARE_PATH, renderer.getFrameBuffer(),
+                                                             renderer.getDisplayWidth(), renderer.getDisplayHeight());
   }
 
   showPendingSyncSaveError();

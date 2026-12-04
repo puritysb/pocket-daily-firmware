@@ -20,6 +20,7 @@ class EpubReaderMenuActivity final : public Activity {
     BOOKMARKS,
     TOGGLE_BOOKMARK,
     SCREENSHOT,
+    SHARE_READING_PAGE,
     DISPLAY_QR,
     GO_HOME,
     SYNC,

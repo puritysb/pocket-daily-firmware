@@ -205,6 +205,14 @@ socket write could trip the X3 task watchdog. The app independently persists its
 last 80 CoreBluetooth transitions so discovery and pairing failures remain
 inspectable even when the reader reboots before the HTTP handoff.
 
+When Nearby Sync was started by **Share page to Pocket Daily** in the EPUB
+menu, `/api/status` adds `screenPreviewKind: "reading"` alongside the existing
+availability and byte count. The same screen-preview endpoint serves the
+captured 1-bit page BMP in that private session. The page is held in a hidden
+temporary file and is removed when the reader resumes the book or boots into
+another mode. If the kind is absent, the companion treats the preview as a
+device screen and does not offer it as a captured reading page.
+
 ## Memory and responsiveness gates
 
 Nearby Sync is not ready for release until measurements on both X3 and X4 demonstrate:

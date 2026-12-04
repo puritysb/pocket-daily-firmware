@@ -170,6 +170,10 @@ constexpr uint32_t SILENT_REBOOT_TARGET_HOME = 0;
 constexpr uint32_t SILENT_REBOOT_TARGET_READER = 1;
 constexpr uint32_t SILENT_REBOOT_TARGET_POCKET_DAILY = 2;
 constexpr uint32_t SILENT_REBOOT_TARGET_POCKET_NEARBY_SYNC = 3;
+constexpr uint32_t SILENT_REBOOT_TARGET_READING_SHARE = 4;
+static bool readingShareSession = false;
+
+bool PocketDaily::isReadingShareSession() { return readingShareSession; }
 
 // How the device is coming back to life, resolved once at boot. Both resume
 // flows suppress the splash and leave the panel holding its pre-boot frame; a
@@ -212,9 +216,17 @@ void silentRestartToReader() {
   ESP.restart();
 }
 
-void silentRestartToPocketDaily() {
+void silentRestartFromPocketNearbySync() {
   if (deepSleepInProgress) return;  // sleeping supersedes the heap-defrag reboot
-  if (Storage.exists(PocketDaily::SCREEN_PREVIEW_PATH)) Storage.remove(PocketDaily::SCREEN_PREVIEW_PATH);
+  if (readingShareSession) {
+    Storage.remove(PocketDaily::READING_SHARE_PATH);
+    if (!APP_STATE.openEpubPath.empty()) {
+      silentRestartToReader();
+      return;
+    }
+  } else if (Storage.exists(PocketDaily::SCREEN_PREVIEW_PATH)) {
+    Storage.remove(PocketDaily::SCREEN_PREVIEW_PATH);
+  }
   silentRebootTarget = SILENT_REBOOT_TARGET_POCKET_DAILY;
   silentRebootMagic = SILENT_REBOOT_MAGIC;
   LOG_DBG("MAIN", "Silent restart (target=Pocket Daily)");
@@ -223,16 +235,16 @@ void silentRestartToPocketDaily() {
   ESP.restart();
 }
 
-void silentRestartToPocketNearbySync() {
+void silentRestartToPocketNearbySync(const bool fromReadingPage) {
   if (deepSleepInProgress) return;  // sleeping supersedes the heap-defrag reboot
-  // Preserve the exact Pocket Daily surface before the loading popup replaces
-  // it. Writing the BMP row-by-row costs no framebuffer-sized allocation and
-  // gives the Apple companion a pixel-identical preview after the clean reboot.
-  const bool previewSaved =
-      ScreenshotUtil::saveFramebufferAsBmp(PocketDaily::SCREEN_PREVIEW_PATH, renderer.getFrameBuffer(),
-                                           renderer.getDisplayWidth(), renderer.getDisplayHeight());
-  LOG_DBG("MAIN", "Pocket screen preview %s", previewSaved ? "saved" : "unavailable");
-  silentRebootTarget = SILENT_REBOOT_TARGET_POCKET_NEARBY_SYNC;
+  if (!fromReadingPage) {
+    // The EPUB share path already captured its frame during page rendering.
+    const bool previewSaved =
+        ScreenshotUtil::saveFramebufferAsBmp(PocketDaily::SCREEN_PREVIEW_PATH, renderer.getFrameBuffer(),
+                                             renderer.getDisplayWidth(), renderer.getDisplayHeight());
+    LOG_DBG("MAIN", "Pocket screen preview %s", previewSaved ? "saved" : "unavailable");
+  }
+  silentRebootTarget = fromReadingPage ? SILENT_REBOOT_TARGET_READING_SHARE : SILENT_REBOOT_TARGET_POCKET_NEARBY_SYNC;
   silentRebootMagic = SILENT_REBOOT_MAGIC;
   LOG_DBG("MAIN", "Silent restart (target=Pocket Nearby Sync)");
   GUI.drawPopup(renderer, tr(STR_LOADING_POPUP));
@@ -517,7 +529,7 @@ void setup() {
   // Bound the target range too — RTC_NOINIT memory is uninitialized on cold boot.
   const bool isSilentReboot = (silentRebootMagic == SILENT_REBOOT_MAGIC);
   const uint32_t snapshotTarget =
-      (isSilentReboot && silentRebootTarget <= SILENT_REBOOT_TARGET_POCKET_NEARBY_SYNC) ? silentRebootTarget : 0;
+      (isSilentReboot && silentRebootTarget <= SILENT_REBOOT_TARGET_READING_SHARE) ? silentRebootTarget : 0;
   silentRebootMagic = 0;
   silentRebootTarget = 0;
 
@@ -538,6 +550,11 @@ void setup() {
     setupDisplayAndFonts(isSilentReboot);
     activityManager.goToFullScreenMessage("SD card error", EpdFontFamily::BOLD);
     return;
+  }
+
+  readingShareSession = snapshotTarget == SILENT_REBOOT_TARGET_READING_SHARE;
+  if (!readingShareSession && Storage.exists(PocketDaily::READING_SHARE_PATH)) {
+    Storage.remove(PocketDaily::READING_SHARE_PATH);
   }
 
   installPocketJapaneseFont();
@@ -660,7 +677,8 @@ void setup() {
     activityManager.goToReader(APP_STATE.openEpubPath);
   } else if (resume == BootResume::Silent && snapshotTarget == SILENT_REBOOT_TARGET_POCKET_DAILY) {
     activityManager.goToPocketDaily();
-  } else if (resume == BootResume::Silent && snapshotTarget == SILENT_REBOOT_TARGET_POCKET_NEARBY_SYNC) {
+  } else if (resume == BootResume::Silent &&
+             (snapshotTarget == SILENT_REBOOT_TARGET_POCKET_NEARBY_SYNC || readingShareSession)) {
     activityManager.goToPocketNearbySync();
   } else if (resume == BootResume::Silent) {
     // target == home (or reader with no open book): land on home — don't fall
