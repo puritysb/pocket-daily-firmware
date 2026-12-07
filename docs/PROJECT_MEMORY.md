@@ -106,8 +106,11 @@ to that patch.
   both X3 and X4 ran the matching image. X4's update check against the
   published release is still unverified. See the sibling app's
   `docs/CURRENT_HANDOFF.md` for release evidence.
-- GitHub releases are the production OTA source; the asset name must be exactly
-  `firmware.bin`. Stable release requires exact-artifact X3/X4 sign-off in
+- GitHub releases are the production OTA source. X3 and original X4 use
+  `firmware.bin`. Classic, Pro and Sticky have
+  [board-specific CI assets](release-checklist.md#x4-classic-x4-pro-and-reterminal-sticky-release-preparation)
+  that require their own signed-off digest in the stable tag. Stable release also
+  requires exact-artifact X3/X4 sign-off in
   `docs/release-checklist.md`. `firmware/LATEST_BUILD.txt` names the locally
   staged (ignored) artifact; take artifact identity from it.
 - Dev images report `<version>-dev-<branch>-<sha>[-<env>]-w<fingerprint>`.

@@ -130,6 +130,19 @@ jobs:
           printf '%s  %s\n' "$EXPECTED" release-assets/firmware.bin | sha256sum -c -
           strings release-assets/firmware.bin | grep -Fx "CrossPoint version: $VERSION" >/dev/null
           (cd release-assets && sha256sum firmware.bin > firmware.bin.sha256)
+
+          # Optional board builds require their own hardware-approved digest in
+          # the annotated tag. Download them from the same validated CI run.
+          git for-each-ref --format='%(contents)' "refs/tags/$TAG" > tag-annotation.txt
+          python scripts/package_s3_release.py approvals tag-annotation.txt > approved-boards.txt
+          while read -r BOARD BOARD_SHA; do
+            gh run download "$RUN" --name "production-release-assets-$BOARD" --dir "board-assets/$BOARD"
+            ASSET="firmware-$BOARD.bin"
+            python scripts/package_s3_release.py verify "$BOARD" "$VERSION" "board-assets/$BOARD/$ASSET" "$BOARD_SHA"
+            cp "board-assets/$BOARD/$ASSET" release-assets/
+            (cd release-assets && sha256sum "$ASSET" > "$ASSET.sha256")
+          done < approved-boards.txt
+
           gh release create "$TAG" release-assets/* LICENSE licenses/NimBLE-Arduino-LICENSE.txt \
             licenses/NimBLE-Arduino-NOTICE.txt --verify-tag --latest --generate-notes \
             --title "Pocket Daily Firmware $TAG"

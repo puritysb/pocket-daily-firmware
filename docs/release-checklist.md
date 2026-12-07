@@ -4,6 +4,50 @@ Current 1.0.0 preparation and exact-image results are in
 [the candidate record](release-1.0.0-candidate.md). Historical 0.1.0 results below
 keep their original image scope.
 
+## X4 Classic, X4 Pro and reTerminal Sticky release preparation
+
+| Model | Development | Production | Public OTA asset | Board tag |
+| --- | --- | --- | --- | --- |
+| Xteink X4 Classic | `x4c` | `x4c_release` | `firmware-x4c.bin` | `x4c` |
+| Xteink X4 Pro | `x4pro` | `x4pro_release` | `firmware-x4pro.bin` | `x4pro` |
+| Seeed reTerminal Sticky | `sticky` | `sticky_release` | `firmware-sticky.bin` | `sticky` |
+
+Use `./scripts/pio.sh run -e <environment>`. Each target selects a single
+ESP32-S3 board with 16 MB flash and 8 MB octal PSRAM. Classic and Pro use
+1-bit SDMMC. Sticky uses SPI SD. The firmware keeps these images under their
+own PlatformIO build directories. The shared SD staging path is for X3 and
+original X4.
+
+CI packages the three production images as separate board artifacts. It checks
+the ESP32-S3 image header, board tag, embedded version and size against both OTA
+slots. It also stores the bootloader, partition table, ELF and map as separate
+CI artifacts. A stable annotated tag keeps `Firmware-SHA256: <digest>` as its
+subject for X3/X4. After testing the exact CI image on a new board, record its
+digest on a separate line in the tag body using `Firmware-x4c-SHA256: <digest>`,
+`Firmware-x4pro-SHA256: <digest>`, or `Firmware-sticky-SHA256: <digest>`.
+The workflow fetches each selected asset from the same successful main-branch
+CI run, validates the board, version and digest, and publishes its checksum
+alongside it. The companion's built-in updater serves only the universal C3
+image.
+
+For each model, record the hardware revision, exact CI commit and artifact
+SHA-256 before signing off.
+
+- [ ] Confirm backup and the device-specific factory recovery path, then test
+  first installation and OTA. Check that it rejects the other boards' images.
+- [ ] Confirm boot, sleep and wake on battery, full and partial refresh, SD
+  read/write, EPUB open and page turns. Test the supported buttons on all
+  three, touch on Pro and Sticky, frontlight on Pro, and USB Drive on the X4
+  Classic and Pro.
+- [ ] Verify HTTP and Bluetooth model/identity in the app, Same Wi-Fi transfer,
+  Direct transfer and retry, reading-position exchange and a sleep image.
+
+Run the three native board simulations with the
+[companion simulator launcher](../../pocket-daily/docs/READER_CAPABILITIES.md#local-simulation).
+It uses upstream CrossPoint for UI and input checks. The firmware repository's
+host tests cover Pocket Daily rendering, protocols and update logic. Hardware
+sign-off covers the device firmware build and model-specific behavior.
+
 ## EEGOREAD A4 release preparation
 
 Build the development image with `./scripts/pio.sh run -e eego_a4`.

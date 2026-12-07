@@ -110,6 +110,13 @@ jobs:
       fail-fast: false
       matrix:
         environment: [default, gh_release]
+        include:
+          - environment: x4c_release
+            board: x4c
+          - environment: x4pro_release
+            board: x4pro
+          - environment: sticky_release
+            board: sticky
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -161,6 +168,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload firmware.bin artifact
+        if: matrix.board == ''
         uses: actions/upload-artifact@v6
         with:
           name: firmware-${{ matrix.environment }}.bin
@@ -179,6 +187,37 @@ jobs:
             .pio/build/gh_release/firmware.elf
             .pio/build/gh_release/firmware.map
             .pio/build/gh_release/partitions.bin
+
+      - name: Package board-specific OTA asset
+        if: matrix.board != ''
+        env:
+          BOARD: ${{ matrix.board }}
+          PIO_ENV: ${{ matrix.environment }}
+        run: |
+          VERSION=$(sed -n 's/^version = //p' platformio.ini | head -1)
+          python scripts/package_s3_release.py package "$BOARD" "$VERSION" \
+            ".pio/build/$PIO_ENV/firmware.bin" ".pio/build/$PIO_ENV/partitions.bin" board-release
+
+      - name: Upload board-specific release assets
+        if: matrix.board != ''
+        uses: actions/upload-artifact@v6
+        with:
+          name: production-release-assets-${{ matrix.board }}
+          if-no-files-found: error
+          path: board-release/
+
+      - name: Upload board build diagnostics
+        if: matrix.board != ''
+        uses: actions/upload-artifact@v6
+        with:
+          name: board-build-${{ matrix.board }}
+          if-no-files-found: error
+          include-hidden-files: true
+          path: |
+            .pio/build/${{ matrix.environment }}/bootloader.bin
+            .pio/build/${{ matrix.environment }}/partitions.bin
+            .pio/build/${{ matrix.environment }}/firmware.elf
+            .pio/build/${{ matrix.environment }}/firmware.map
 
   unit-tests:
     runs-on: ubuntu-latest
@@ -210,6 +249,7 @@ jobs:
           python3 -m unittest discover -s scripts -p test_sync_routes.py
           python3 -m unittest discover -s scripts -p test_heap_log_summary.py
           python3 -m unittest discover -s scripts -p test_build_host_apple.py
+          python3 -m unittest discover -s scripts -p test_package_s3_release.py
 
       - name: Configure
         run: cmake -S test -B build/test -G Ninja -DCMAKE_BUILD_TYPE=Release
