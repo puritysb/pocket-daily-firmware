@@ -30,6 +30,17 @@ CI run, validates the board, version and digest, and publishes its checksum
 alongside it. The companion's built-in updater serves only the universal C3
 image.
 
+On 2026-12-08, all six development and production targets built locally.
+The 1.3.1 production OTA images measured 6,313,872 bytes for Classic,
+6,326,064 for Pro and 6,227,136 for Sticky. Both slots allow 6,553,600 bytes
+on all three boards. Checksums and ESP image validation hashes passed locally.
+The receipts are in `build/s3-targets-20261208/`. The recorded dry run is for
+software verification. The three OTA artifacts from
+[main CI 47865040884](https://github.com/puritysb/pocket-daily-firmware/actions/runs/47865040884)
+were also downloaded and checked. Their digests are in the local
+`ci-ota-verification.txt` receipt. Record the digest of the exact CI image that
+passes physical testing.
+
 For each model, record the hardware revision, exact CI commit and artifact
 SHA-256 before signing off.
 
@@ -52,10 +63,10 @@ sign-off covers the device firmware build and model-specific behavior.
 
 Build the development image with `./scripts/pio.sh run -e eego_a4`.
 Build the release image with `./scripts/pio.sh run -e eego_a4_release`.
-Both target the ESP32-S3 with 16 MB flash and 8 MB PSRAM. The image carries
-the `eego_a4` board tag and stays in its own PlatformIO output directory.
-Pocket Daily reports `device: eego_a4` over HTTP and `MODEL=eego_a4`
-over Bluetooth.
+Both target the ESP32-S3 with 16 MB flash and 8 MB PSRAM. A4 Frontlight and
+A4 Lite use the same release image. It carries the `eego_a4` board tag and
+reports `device: eego_a4` over HTTP and `MODEL=eego_a4` over Bluetooth.
+Firmware checks for usable frontlight hardware at runtime.
 
 On 2026-12-01, both targets built locally from `50df0d88` with the A4
 working-tree changes. The 1.3.1 app image is 6,311,920 bytes
@@ -65,22 +76,39 @@ version and validation hash were checked locally. The build and image
 receipts are under `build/eego-a4-20261201/`. The factory image packages
 the bootloader and partition table with the same app image.
 
-The production A4 OTA asset name is `firmware-eego-a4.bin`. The current
-companion firmware installer accepts the universal X3/X4 image only.
-The existing stable release workflow verifies the X3/X4 image hash. Add
-the A4 image and its tested hash to the release workflow when the exact
-A4 artifact passes hardware checks.
+CI builds `eego_a4_release` once and packages it as `firmware-eego-a4.bin`
+in `production-release-assets-eego-a4`. It checks the chip, internal
+board tag, version and both OTA slot sizes. After both variants pass
+physical testing with the **same** CI image, add one line,
+`Firmware-eego-a4-SHA256: <digest>`, to the stable annotated tag body.
+The workflow checks the board, version and digest against the asset from
+the successful CI run for that commit. The companion firmware installer
+accepts the universal X3/X4 image only.
 
-- [ ] Back up the A4 and verify the manufacturer recovery path.
-- [ ] Confirm cold boot, touch, page buttons, frontlight, grayscale refresh,
-  sleep and wake on battery, and SD read/write on the A4.
-- [ ] Check the app reports the A4 model and identity. Send a Korean EPUB and
-  a prepared article over Same Wi-Fi. Open both and exchange a reading
-  position. Check interruption and retry before testing Direct connection.
+On 2026-12-08, both A4 environments built locally. The shared 1.3.1 OTA
+image was 6,319,296 bytes, within both 6,553,600-byte slots. The local
+workflow rehearsal verified the packaged image with its approved digest,
+omitted it when there was no approval, and rejected an incorrect digest.
+The build, workflow and per-variant simulation receipts are under
+`build/a4-ci-20261208/`.
+
+- [ ] Back up both readers and verify their manufacturer recovery path.
+- [ ] Confirm cold boot, touch, page buttons, grayscale refresh, sleep and
+  wake on battery, and SD read/write on both readers. Check brightness and
+  warmth on Frontlight and confirm the lighting controls stay hidden on Lite.
+- [ ] Check the app reports the A4 family and a distinct identity for each
+  reader. Send a Korean EPUB and a prepared article over Same Wi-Fi. Open
+  both and exchange a reading position. Check interruption and retry before
+  testing Direct connection.
   Apply a Korean .cpfont family and a 552 × 768 sleep picture.
-- [ ] Validate SD or OTA installation of the A4 release image and recovery.
-  Record the board, build version, commit, and SHA-256 of the tested image.
-- [ ] Run the checks on A4 Lite before listing that model as supported.
+- [ ] Validate installation and recovery on both variants. Record each
+  hardware revision and the shared build version, CI commit and image SHA-256.
+
+Use `a4-frontlight` and `a4-lite` with the
+[companion simulator launcher](../../pocket-daily/docs/READER_CAPABILITIES.md#local-simulation)
+to check the two sets of controls independently. The simulator uses the
+upstream CrossPoint implementation. Physical QA verifies the hardware probe
+and installation on both variants.
 
 ## X3 and X4 wake-clock hardware results — 2026-11-21
 

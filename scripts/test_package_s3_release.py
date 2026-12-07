@@ -23,6 +23,26 @@ class S3ReleaseTests(unittest.TestCase):
             with self.subTest(annotation=annotation), self.assertRaises(ValueError):
                 approved_hashes(annotation)
 
+    def test_a4_variants_share_one_release_approval_and_image_tag(self):
+        digest = "b" * 64
+        line = f"Firmware-eego-a4-SHA256: {digest}"
+        self.assertEqual(approved_hashes(line), {"eego-a4": digest})
+        for board in ("eego_a4", "eego-a4-lite", "eego-a4-frontlight"):
+            with self.subTest(board=board), self.assertRaises(ValueError):
+                approved_hashes(line.replace("eego-a4", board))
+
+        data = bytearray(24)
+        data[0] = 0xE9
+        struct.pack_into("<H", data, 12, 9)
+        data += b"CROSSPOINT-BOARD-V1:eego_a4;\x00CrossPoint version: 1.3.1\x00"
+        with tempfile.TemporaryDirectory() as folder:
+            image = Path(folder) / "firmware-eego-a4.bin"
+            image.write_bytes(data)
+            self.assertEqual(validate_image(image, "eego-a4", "1.3.1"),
+                             (len(data), hashlib.sha256(data).hexdigest()))
+            with self.assertRaisesRegex(ValueError, "expected board tag sticky"):
+                validate_image(image, "sticky", "1.3.1")
+
     def test_two_ota_slots_constrain_the_image(self):
         def slot(subtype, start, size):
             return struct.pack("<HBBII16sI", 0x50AA, 0, subtype, start, size, b"app", 0)
