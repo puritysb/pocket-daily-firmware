@@ -4,7 +4,7 @@
 #include <WiFi.h>
 #include <esp_sntp.h>
 #include <time.h>
-#if CONFIG_IDF_TARGET_ESP32C3
+#if CONFIG_IDF_TARGET_ESP32C3 || CONFIG_IDF_TARGET_ESP32S3
 #include <Preferences.h>
 #include <esp_attr.h>
 #include <esp_private/esp_clk.h>
@@ -14,7 +14,7 @@
 
 HalClock halClock;  // Singleton instance
 
-#if CONFIG_IDF_TARGET_ESP32C3
+#if CONFIG_IDF_TARGET_ESP32C3 || CONFIG_IDF_TARGET_ESP32S3
 namespace {
 constexpr uint32_t kDeskClockMagic = 0x50444331;
 constexpr uint64_t kMaxElapsedSeconds = 31ULL * 86400;
@@ -38,7 +38,7 @@ bool validOffset(int16_t offset) { return offset >= -720 && offset <= 840; }
 #endif
 
 void HalClock::begin() {
-#if CONFIG_IDF_TARGET_ESP32C3
+#if CONFIG_IDF_TARGET_ESP32C3 || CONFIG_IDF_TARGET_ESP32S3
   // Software return from Sync and deep sleep keep the hardware counter.
   // Power loss and other reset causes must not reuse a stale anchor.
   const auto reset = esp_reset_reason();
@@ -59,7 +59,7 @@ void HalClock::begin() {
 }
 
 bool HalClock::needsTimeCheck() const {
-#if CONFIG_IDF_TARGET_ESP32C3
+#if CONFIG_IDF_TARGET_ESP32C3 || CONFIG_IDF_TARGET_ESP32S3
   portENTER_CRITICAL(&companionTimeLock);
   const bool missing = unverifiedClock == kUnverifiedClock;
   portEXIT_CRITICAL(&companionTimeLock);
@@ -70,7 +70,7 @@ bool HalClock::needsTimeCheck() const {
 }
 
 void HalClock::confirmSystemTime() {
-#if CONFIG_IDF_TARGET_ESP32C3
+#if CONFIG_IDF_TARGET_ESP32C3 || CONFIG_IDF_TARGET_ESP32S3
   portENTER_CRITICAL(&companionTimeLock);
   unverifiedClock = 0;
   portEXIT_CRITICAL(&companionTimeLock);
@@ -78,7 +78,7 @@ void HalClock::confirmSystemTime() {
 }
 
 bool HalClock::setCompanionTime(const uint32_t epoch, const int16_t offsetMinutes) {
-#if CONFIG_IDF_TARGET_ESP32C3
+#if CONFIG_IDF_TARGET_ESP32C3 || CONFIG_IDF_TARGET_ESP32S3
   if (epoch < COMPANION_MIN_EPOCH || epoch >= COMPANION_MAX_EPOCH || !validOffset(offsetMinutes)) return false;
   const uint32_t calibration = esp_clk_slowclk_cal_get();
   if (!calibration) return false;
@@ -102,7 +102,7 @@ bool HalClock::setCompanionTime(const uint32_t epoch, const int16_t offsetMinute
 }
 
 HalClock::CompanionTime HalClock::companionTime(const time_t systemTime) const {
-#if CONFIG_IDF_TARGET_ESP32C3
+#if CONFIG_IDF_TARGET_ESP32C3 || CONFIG_IDF_TARGET_ESP32S3
   portENTER_CRITICAL(&companionTimeLock);
   const auto anchor = companionAnchor;
   const auto offset = companionOffset;

@@ -304,8 +304,8 @@ Fork-resident product patches (no upstream intent):
   CrossPoint file migration through `pocket_daily/SettingsMigration.h`
   (long-press order, stock 2.0 `lineHeight` and `NotoSerif`, and the
   non-persisted `loadedStockCrossPointFile` flag).
-- `src/main.cpp` — `SET_LOOP_TASK_STACK_SIZE`; RTC_NOINIT
-  `silentRebootMagic`/`silentRebootTarget` words; the `SilentRestart.h`
+- `src/main.cpp` — `SET_LOOP_TASK_STACK_SIZE`; the shared RTC_NOINIT
+  restart record (magic, target and live frontlight state); the `SilentRestart.h`
   declaration set (Pocket implementations attach from `ProductBoot.cpp` via
   free-function definitions — see include rules).
 - `lib/hal/` (`HalSystem`, `HalPowerManager`, `HalGPIO`, `HalStorage`) —
@@ -371,8 +371,8 @@ in the same commit:
    heartbeat on a starved private AP). An
    upstream field addition must be mirrored here (this is why `/api/status`
    byte-comparison is part of the hardware verification bundle).
-2. **Silent-reboot magic.** `ProductBoot.cpp`'s `kSilentRebootMagic`
-   (0xC1EAB007) mirrors the constant on the RTC_NOINIT words in `main.cpp`.
+2. **Silent-reboot state.** The Pocket boot routes use `armSilentReboot()`
+   in `main.cpp`, which saves the target and live frontlight state together.
 3. **Reboot target values.** Upstream owns HOME=0 and READER=1; Pocket owns
    PocketDaily=2 and PocketNearbySync=3, with `kRebootTargetMax` as the
    read-and-clear bound. Renumbering breaks boot routing across the seam.

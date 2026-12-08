@@ -25,12 +25,6 @@
 extern const uint8_t pocketJpFontStart[] asm("_binary_assets_fonts_PocketJP_PocketSansJP_12_cpfont_start");
 extern const uint8_t pocketJpFontEnd[] asm("_binary_assets_fonts_PocketJP_PocketSansJP_12_cpfont_end");
 
-// RTC_NOINIT words defined in main.cpp next to upstream's silent-reboot state.
-extern uint32_t silentRebootMagic;
-extern uint32_t silentRebootTarget;
-// Mirror of main.cpp's SILENT_REBOOT_MAGIC (SEAM.md base-field obligation).
-constexpr uint32_t kSilentRebootMagic = 0xC1EAB007;
-
 namespace {
 GfxRenderer* bootRenderer = nullptr;
 const bool* deepSleepLatch = nullptr;
@@ -192,12 +186,10 @@ void installJapaneseFont() {
 
 }  // namespace PocketDaily::Boot
 
-// Definitions for upstream SilentRestart.h: identical call sites, bodies moved
-// verbatim from main.cpp (deepSleepInProgress read through the wired latch).
+// Pocket destinations use the shared restart record to preserve the live frontlight.
 void silentRestartToPocketDaily() {
   if (deepSleepLatch && *deepSleepLatch) return;  // sleeping supersedes the heap-defrag reboot
-  silentRebootTarget = PocketDaily::Boot::kRebootTargetPocketDaily;
-  silentRebootMagic = kSilentRebootMagic;
+  armSilentReboot(PocketDaily::Boot::kRebootTargetPocketDaily);
   LOG_DBG("MAIN", "Silent restart (target=Pocket Daily)");
   GUI.drawPopup(*bootRenderer, tr(STR_LOADING_POPUP));
   delay(50);
@@ -208,8 +200,7 @@ void silentRestartToPocketNearbySync() {
   if (deepSleepLatch && *deepSleepLatch) return;  // sleeping supersedes the heap-defrag reboot
   // The Nearby Sync screen owns BLE: end any Reading Sync window first.
   Pocket::NearbySync::Window::close(Pocket::NearbySync::Window::CloseReason::RADIO_OWNER);
-  silentRebootTarget = PocketDaily::Boot::kRebootTargetPocketNearbySync;
-  silentRebootMagic = kSilentRebootMagic;
+  armSilentReboot(PocketDaily::Boot::kRebootTargetPocketNearbySync);
   LOG_DBG("MAIN", "Silent restart (target=Pocket Nearby Sync)");
   GUI.drawPopup(*bootRenderer, tr(STR_LOADING_POPUP));
   delay(50);

@@ -25,6 +25,7 @@
 #include "activities/settings/OtaUpdateActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "pocket_daily/home/HomeDrawing.h"
 #include "pocket_daily/live_studio/NetHealth.h"
 #include "pocket_daily/nearby_sync/WifiSetup.h"
 #include "pocket_daily/preview/LayoutInputsDevice.h"
@@ -752,8 +753,13 @@ void CrossPointWebServerActivity::loop() {
     return;
   }
 
+  int tapX = 0;
+  int tapY = 0;
+  const bool syncExitTapped = launchMode == WebServerLaunchMode::POCKET_NEARBY_SYNC && gpio.hasTouchPanel() &&
+                              !presentation.visible() && mappedInput.wasScreenTapped(tapX, tapY) &&
+                              PocketDaily::HomeDraw::touchActionAt(renderer, tapX, tapY) == 0;
   if (state == WebServerActivityState::NEARBY_READY || state == WebServerActivityState::NEARBY_HANDOFF) {
-    if (mappedInput.wasPressed(MappedInputManager::Button::Back)) {
+    if (syncExitTapped || mappedInput.wasPressed(MappedInputManager::Button::Back)) {
       returnToLaunchOrigin();
       return;
     }
@@ -770,7 +776,7 @@ void CrossPointWebServerActivity::loop() {
     const auto contentAction =
         contentInput.update(presentation.visible(), presentation.busy(),
                             presentation.navigationAvailable() && webServer && webServer->contentPresentationAllowed(),
-                            mappedInput.wasPressed(MappedInputManager::Button::Back),
+                            syncExitTapped || mappedInput.wasPressed(MappedInputManager::Button::Back),
                             mappedInput.wasPressed(MappedInputManager::Button::Right) ||
                                 mappedInput.wasPressed(MappedInputManager::Button::PageForward),
                             mappedInput.wasPressed(MappedInputManager::Button::Left) ||
@@ -1013,8 +1019,7 @@ void CrossPointWebServerActivity::renderTransfer() const {
   UITheme::drawCenteredText(renderer, safe,
                             UiCjkFont::fontForText(renderer, tr(STR_TRANSFER_APP_CONTROLS), SMALL_FONT_ID), y,
                             tr(STR_TRANSFER_APP_CONTROLS));
-  const auto labels = mappedInput.mapLabels(tr(STR_BACK), "", "", "");
-  GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
+  renderSessionExit(tr(STR_BACK));
 }
 
 void CrossPointWebServerActivity::renderServerRunning() const {
@@ -1122,8 +1127,7 @@ void CrossPointWebServerActivity::renderServerRunning() const {
     }
   }
 
-  const auto labels = mappedInput.mapLabels(firstSetup ? tr(STR_POCKET_READ_OFFLINE) : tr(STR_EXIT), "", "", "");
-  GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
+  renderSessionExit(firstSetup ? tr(STR_POCKET_READ_OFFLINE) : tr(STR_EXIT));
 }
 
 void CrossPointWebServerActivity::renderNearbySync() const {
@@ -1163,7 +1167,19 @@ void CrossPointWebServerActivity::renderNearbySync() const {
     }
   }
 
-  const auto labels = mappedInput.mapLabels(firstSetup ? tr(STR_POCKET_READ_OFFLINE) : tr(STR_EXIT), "", "", "");
+  renderSessionExit(firstSetup ? tr(STR_POCKET_READ_OFFLINE) : tr(STR_EXIT));
+}
+
+void CrossPointWebServerActivity::renderSessionExit(const char* label) const {
+  if (launchMode == WebServerLaunchMode::POCKET_NEARBY_SYNC && gpio.hasTouchPanel()) {
+    const PocketDaily::HomeDraw::FontResolver fonts{
+        &renderer, [](void* context, const char* text, int fallback, EpdFontFamily::Style style) {
+          return UiCjkFont::fontForText(*static_cast<GfxRenderer*>(context), text, fallback, style);
+        }};
+    PocketDaily::HomeDraw::drawTouchActions(renderer, fonts, label, nullptr, nullptr, nullptr);
+    return;
+  }
+  const auto labels = mappedInput.mapLabels(label, "", "", "");
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
 }
 

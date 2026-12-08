@@ -167,6 +167,7 @@ ClockDetail clockDetail(const DailyProfile::Profile& profile, const DeskClock& c
 
 struct HomeView {
   bool isX3 = true;
+  bool touchControls = false;
   const Row* rows = nullptr;
   int count = 0;
   int selected = 0;
@@ -185,6 +186,8 @@ struct HomeView {
   Strings strings;
   DeskClock clock;
   const char* clockWarning = nullptr;
+  // Runtime only. The rendered picker writes each row's vertical extent for tap routing.
+  int (*viewTargets)[2] = nullptr;
 };
 
 // Clears the framebuffer and draws the whole Home face.

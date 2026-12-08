@@ -149,6 +149,7 @@ class PocketDailyActivity final : public Activity {
   static constexpr uint32_t kDecisionCooldownMs = 400;  // debounce a card choice
 
   ViewMode viewMode = ViewMode::Overview;
+  int touchViewTargets[4][2]{};
   enum class ClockRefresh : uint8_t { Off, Day, Minute, Animated, Dashboard };
   std::atomic<ClockRefresh> clockRefresh{ClockRefresh::Off};
   bool lastNeedsTime = false;

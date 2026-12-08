@@ -639,6 +639,54 @@ bool snapshotIsStale(uint32_t savedEpoch, const time_t now) {
   return savedEpoch != 0 && now >= 1700000000 && (uint32_t)now > savedEpoch && (uint32_t)now - savedEpoch > 36 * 3600UL;
 }
 
+int touchActionsTop(const GfxRenderer& renderer) {
+  return renderer.getScreenHeight() - std::max(52, renderer.getLineHeight(UI_12_FONT_ID) + 28);
+}
+
+namespace {
+constexpr int kTouchActionCount = 4;
+constexpr int kTouchActionInset = 6;
+constexpr int kTouchActionTopInset = 4;
+constexpr int kTouchActionBottomInset = 10;
+}  // namespace
+
+int touchActionAt(const GfxRenderer& renderer, const int x, const int y) {
+  const int width = renderer.getScreenWidth();
+  if (x < 0 || x >= width || y < touchActionsTop(renderer) + kTouchActionTopInset ||
+      y >= renderer.getScreenHeight() - kTouchActionBottomInset)
+    return -1;
+  const int action = ((x + 1) * kTouchActionCount - 1) / width;
+  if (x < width * action / kTouchActionCount + kTouchActionInset ||
+      x >= width * (action + 1) / kTouchActionCount - kTouchActionInset)
+    return -1;
+  return action;
+}
+
+void drawTouchActions(GfxRenderer& renderer, const FontResolver& fonts, const char* first, const char* second,
+                      const char* third, const char* fourth) {
+  const auto orientation = renderer.getOrientation();
+  renderer.setOrientation(GfxRenderer::Orientation::Portrait);
+  const int top = touchActionsTop(renderer);
+  const int width = renderer.getScreenWidth();
+  const int height = renderer.getScreenHeight() - top;
+  const char* labels[] = {first, second, third, fourth};
+  renderer.fillRect(0, top, width, height, false);
+  for (int i = 0; i < kTouchActionCount; ++i) {
+    if (!labels[i] || !labels[i][0]) continue;
+    const int left = width * i / kTouchActionCount;
+    const int right = width * (i + 1) / kTouchActionCount;
+    const int buttonWidth = right - left;
+    const int font = fonts.resolve(labels[i], UI_12_FONT_ID, EpdFontFamily::BOLD);
+    const auto text = renderer.truncatedText(font, labels[i], buttonWidth - 24, EpdFontFamily::BOLD);
+    const int textWidth = renderer.getTextWidth(font, text.c_str(), EpdFontFamily::BOLD);
+    renderer.drawRoundedRect(left + kTouchActionInset, top + kTouchActionTopInset, buttonWidth - 2 * kTouchActionInset,
+                             height - kTouchActionTopInset - kTouchActionBottomInset, 1, 6, true);
+    renderer.drawText(font, left + (buttonWidth - textWidth) / 2, top + (height - 6 - renderer.getLineHeight(font)) / 2,
+                      text.c_str(), true, EpdFontFamily::BOLD);
+  }
+  renderer.setOrientation(orientation);
+}
+
 void drawPocketActionStrip(GfxRenderer& renderer, const bool isX3, const FontResolver& fonts, const char* first,
                            const char* second, const char* third, const char* fourth) {
   // Pocket's front controls are physical objects, not virtual rounded buttons.

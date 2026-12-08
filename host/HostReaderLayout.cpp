@@ -173,6 +173,7 @@ bool renderReaderLayout(GfxRenderer& renderer, const PocketDaily::Preview::Layou
     }
     Home::HomeView view;
     view.isX3 = in.isX3;
+    view.touchControls = interfaceRevision >= 8;
     view.rows = rows;
     view.count = n;
     if (selected >= static_cast<uint32_t>(std::max(1, n))) return false;

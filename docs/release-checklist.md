@@ -27,8 +27,8 @@ digest on a separate line in the tag body using `Firmware-x4c-SHA256: <digest>`,
 `Firmware-x4pro-SHA256: <digest>`, or `Firmware-sticky-SHA256: <digest>`.
 The workflow fetches each selected asset from the same successful main-branch
 CI run, validates the board, version and digest, and publishes its checksum
-alongside it. The companion's built-in updater serves only the universal C3
-image.
+alongside it. The companion selects the published image for the board reported
+by the connected reader.
 
 On 2026-12-08, all six development and production targets built locally.
 The 1.3.1 production OTA images measured 6,313,872 bytes for Classic,
@@ -39,7 +39,66 @@ software verification. The three OTA artifacts from
 [main CI 47865040884](https://github.com/puritysb/pocket-daily-firmware/actions/runs/47865040884)
 were also downloaded and checked. Their digests are in the local
 `ci-ota-verification.txt` receipt. Record the digest of the exact CI image that
-passes physical testing.
+passes physical testing. On 2026-12-09, X4 Pro Wi-Fi staging and read-back
+passed for CI run 47869826210, and the owner confirmed installation. The owner
+reported unusable Home action hints and an incorrect clock. Keep that image
+out of the signed-off set.
+
+### X4 Pro touch and clock verification (2026-12-09)
+
+The owner installed the corrected local `x4pro_release` image, version 1.3.1.
+The SD read-back matched SHA-256
+`a3013b890508de4ad5f9cb2a75cade7562f13eed7bd346d6af5d7049dc0a14a9`.
+
+- Touch passed for the tested path. The owner tapped **Exit** in Sync and
+  returned to Home.
+- A physical page-button hold opened Sync. The owner identified the button as
+  Previous. The Home implementation assigns **Down** to Sync and **Up** to
+  CrossPoint. The reader reported the default Previous/Next layout and
+  portrait orientation. This run did not identify the physical side. The
+  frontlight build trial below verified both sides separately.
+- The same X4 Pro returned on Same Wi-Fi with `homeInterfaces: 8` and
+  `deskClockSync: 1`. After reconnecting, the reader reported 02:08 KST, in
+  agreement with the Mac, without another clock write. Connection and clock
+  evidence is in the local `build/x4pro-physical-20261209/receipt.json`.
+
+With the X4 Pro upright and facing the reader, the SDK maps the physical left
+key (GPIO0) to Up and the physical right key (GPIO7) to Down. In the main
+Pocket Daily Home view, a hold of at least 800 ms opens CrossPoint on the left
+and Sync on the right. These Home shortcuts use the wired keys. Reading
+Previous/Next can change with the page-button setting and reading orientation.
+
+This result covers the tested Home-to-Sync path on the local image. The
+release checklist below still applies to the exact CI artifact.
+
+### X4 Pro side-key image and Sync frontlight (2026-12-09)
+
+The owner installed the local `firmware-x4pro-sidekeys.bin` image. It was
+staged with CRC32 `AB70D2B0` and has SHA-256
+`c92aaddb224eda0027a25ca66bcc5c48e6bd36068ad4c11ce3f2122edce240a4`.
+The X4 Pro returned to Same Wi-Fi with uptime 37 seconds and Home interface
+revision 8.
+
+The owner reported that the frontlight appeared to switch off on entering
+Sync. The reader reported frontlight enabled at 78% brightness. Both Pocket
+restart routes set the reboot target and magic without saving the live lamp
+state. On boot, the firmware used the missing light bit and restored the lamp
+as off. The corrected build writes the shared restart record on both routes.
+
+The owner installed and tested local `firmware-x4pro-frontlight.bin` (1.3.1),
+staged with CRC32 `D16CA423` and SHA-256
+`d34d996cf2327ce3b800bb5c02c369aa6b3183bee80a166bc0ce67e2f4331750`.
+
+- The owner observed the frontlight recover after entering Sync and again
+  after exiting Sync. The duration of any brief interruption was not measured.
+- The owner tested each physical side key in Pocket Daily Home. Holding the
+  left key opened CrossPoint. Holding the right key opened Sync.
+- Same Wi-Fi reconnected at 02:39 KST with Home interface revision 8.
+  The reader reported frontlight enabled at 78% brightness and 53% warmth.
+  The local receipt is `build/x4pro-frontlight-20261209/receipt.json`.
+
+The frontlight and side-key checks pass for this local image. Release
+acceptance still applies to the exact CI artifact and the checklist below.
 
 For each model, record the hardware revision, exact CI commit and artifact
 SHA-256 before signing off.
@@ -82,8 +141,8 @@ board tag, version and both OTA slot sizes. After both variants pass
 physical testing with the **same** CI image, add one line,
 `Firmware-eego-a4-SHA256: <digest>`, to the stable annotated tag body.
 The workflow checks the board, version and digest against the asset from
-the successful CI run for that commit. The companion firmware installer
-accepts the universal X3/X4 image only.
+the successful CI run for that commit. The companion uses that same published
+asset for Frontlight and Lite.
 
 On 2026-12-08, both A4 environments built locally. The shared 1.3.1 OTA
 image was 6,319,296 bytes, within both 6,553,600-byte slots. The local

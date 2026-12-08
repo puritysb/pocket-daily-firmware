@@ -107,6 +107,7 @@ class CrossPointWebServerActivity final : public Activity {
   static void nearbyStartTaskTrampoline(void* context);
   void handleNearbySync();
   void renderNearbySync() const;
+  void renderSessionExit(const char* label) const;
   void returnToLaunchOrigin();
 
  public:

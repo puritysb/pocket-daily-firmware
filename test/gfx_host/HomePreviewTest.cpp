@@ -539,6 +539,45 @@ TEST(HomeCoverLayout, PortraitCoverUsesSpaceReleasedByShortMetadataAndCompactHea
   EXPECT_TRUE(panel.guardsIntact());
 }
 
+TEST(HomeTouchControls, FooterHitAreasAndPickerRowsFitBothPortraitPanelSizes) {
+  namespace Home = PocketDaily::Home;
+  namespace Drawing = PocketDaily::HomeDraw;
+  for (const auto width : {480, 552}) {
+    HalDisplay panel(width == 480 ? 800 : 768, width);
+    GfxRenderer renderer(panel);
+    renderer.begin();
+    PocketUIHost::registerUiFonts(renderer);
+    renderer.setOrientation(GfxRenderer::Portrait);
+    const int top = Drawing::touchActionsTop(renderer);
+    EXPECT_EQ(Drawing::touchActionAt(renderer, width / 8, top - 1), -1);
+    EXPECT_EQ(Drawing::touchActionAt(renderer, width / 4, top + 20), -1);
+    EXPECT_EQ(Drawing::touchActionAt(renderer, width - 1, top + 20), -1);
+    for (int slot = 0; slot < 4; ++slot)
+      EXPECT_EQ(Drawing::touchActionAt(renderer, (2 * slot + 1) * width / 8, top + 20), slot);
+
+    PocketDaily::Glance glance{};
+    Home::Row rows[2]{};
+    rows[0].reading = true;
+    rows[1].calendarPage = true;
+    int targets[4][2]{};
+    Home::HomeView view;
+    view.isX3 = false;
+    view.touchControls = true;
+    view.choosingView = true;
+    view.rows = rows;
+    view.count = 2;
+    view.glance = &glance;
+    view.viewTargets = targets;
+    Home::Env env;
+    env.metrics = {5, 84, 10, 20, 30};
+    Home::renderHome(renderer, view, env);
+    EXPECT_GT(targets[0][1] - targets[0][0], 32);
+    EXPECT_LT(targets[0][1], targets[1][0]);
+    EXPECT_LT(targets[1][1], top);
+    EXPECT_TRUE(panel.guardsIntact());
+  }
+}
+
 TEST(HomeCoverLayout, FixedWrapMeasurementMatchesDrawingWithoutPaintingTheMeasurement) {
   HalDisplay panel(792, 528);
   GfxRenderer renderer(panel);

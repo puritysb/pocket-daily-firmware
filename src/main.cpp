@@ -218,7 +218,7 @@ static bool devHomeWakePending = false;
 // off leaves the light off while the saved "was on" preference is kept), so
 // carry the live state across the reboot instead of re-deriving it from
 // settings. Cleared with the magic in setup().
-static void armSilentReboot(const uint32_t target) {
+void armSilentReboot(const uint32_t target) {
   silentRebootTarget = target;
   silentRebootPayload = Frontlight.isOn() ? SILENT_REBOOT_LIGHT_ON : 0;
   silentRebootMagic = SILENT_REBOOT_MAGIC;

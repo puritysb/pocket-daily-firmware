@@ -269,6 +269,10 @@ void HalGPIO::clearPowerHoldLatch() {
 
 bool HalGPIO::hasTouch() const { return inputMgr.hasTouch(); }
 
+bool HalGPIO::hasTouchPanel() const {
+  return BoardConfig::ACTIVE.touch.controller != BoardConfig::TouchController::None;
+}
+
 bool HalGPIO::hasHomeKey() const { return BoardConfig::hasHomeKey(); }
 
 bool HalGPIO::wasHomeKeyPressed() const { return inputMgr.wasHomeKeyPressed(); }

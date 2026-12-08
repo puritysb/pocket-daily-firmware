@@ -413,7 +413,13 @@ void PocketDailyActivity::buildLocalStudyCard() {
 void PocketDailyActivity::handleButtons() {
   using Btn = MappedInputManager::Button;
 
-  // Pocket Home uses the four physical front positions directly.
+  const bool touchControls = gpio.hasTouchPanel();
+  int tapX = 0;
+  int tapY = 0;
+  const bool tapped = touchControls && mappedInput.wasScreenTapped(tapX, tapY);
+  const int footer = tapped ? PocketDaily::HomeDraw::touchActionAt(renderer, tapX, tapY) : -1;
+
+  // On button-only readers the Home labels follow the physical front positions.
   if (gpio.wasPressed(HalGPIO::BTN_BACK)) backPressMs = millis();
 
   // Cards are local: a press answers the daily word or closes the card.
@@ -424,6 +430,13 @@ void PocketDailyActivity::handleButtons() {
       cardSid[0] = '\0';
       viewMode = ViewMode::Overview;
       requestUpdate();
+      return;
+    }
+    if (touchControls) {
+      if (footer == 0 || mappedInput.wasReleased(Btn::Back) || mappedInput.wasHomeGesture())
+        closePocketCard(pocket);
+      else if (footer > 0 && footer <= pocket.choiceCount)
+        applyPocketChoice(pocket, footer - 1);
       return;
     }
     const int raw = mappedInput.getPressedFrontButton();
@@ -442,8 +455,50 @@ void PocketDailyActivity::handleButtons() {
     return;
   }
 
+  // A reader with interrupted touch still has a way out using its page keys.
+  constexpr unsigned long homeShortcutHoldMs = 800;
+  if (touchControls) {
+    // Up/Down identify the wired keys (left/right on X4 Pro). PageBack and
+    // PageForward are reading actions that can change with settings and rotation.
+    constexpr auto crossPointKey = Btn::Up;
+    constexpr auto syncKey = Btn::Down;
+    const bool crossPointPressed = mappedInput.isPressed(crossPointKey);
+    const bool syncPressed = mappedInput.isPressed(syncKey);
+    const bool back = footer == 0 || mappedInput.wasReleased(Btn::Back) || mappedInput.wasHomeGesture();
+    const bool crossPointHold =
+        !back && crossPointPressed && !syncPressed && mappedInput.wasLongPressed(crossPointKey, homeShortcutHoldMs);
+    if (back || crossPointHold) {
+      if (crossPointHold) LOG_DBG("POCKET", "Home shortcut: BTN_UP");
+      if (choosingView) {
+        choosingView = false;
+        requestUpdate();
+      } else if (browsingCalendar) {
+        RenderLock lock(*this);
+        browsingCalendar = false;
+        calendarOffset = 0;
+        calendarSelection = 0;
+        requestUpdate();
+      } else {
+        activityManager.goHome();
+      }
+      return;
+    }
+    const bool syncHold =
+        footer != 3 && syncPressed && !crossPointPressed && mappedInput.wasLongPressed(syncKey, homeShortcutHoldMs);
+    if (footer == 3 || syncHold) {
+      if (syncHold) LOG_DBG("POCKET", "Home shortcut: BTN_DOWN opens Sync");
+      exitToNearbySync = true;
+      activityManager.goToPocketNearbySync();
+      return;
+    }
+    if (footer == 1 && !choosingView) {
+      activityManager.goToLibrary();
+      return;
+    }
+  }
+
   // ── OVERVIEW: one Reading/Study carousel + explicit Library/Sync ──
-  if (halClock.needsTimeCheck() && !choosingView && gpio.wasReleased(HalGPIO::BTN_RIGHT)) {
+  if (!touchControls && halClock.needsTimeCheck() && !choosingView && gpio.wasReleased(HalGPIO::BTN_RIGHT)) {
     silentRestartToClockWifi();
     return;
   }
@@ -459,13 +514,27 @@ void PocketDailyActivity::handleButtons() {
   const int sections = PocketDaily::Home::homeSectionStarts(groups, n, starts, 4);
   if (n > 0 && groups[selected] == static_cast<uint8_t>(PocketDaily::Home::Section::Reading)) readingCursor = selected;
   if (choosingView && sections < 2) choosingView = false;
+  const auto swipe = touchControls ? mappedInput.wasSwipe() : MappedInputManager::SwipeDir::None;
+  const bool previous = mappedInput.wasReleased(Btn::Up) || swipe == MappedInputManager::SwipeDir::Right;
+  const bool next = mappedInput.wasReleased(Btn::Down) || swipe == MappedInputManager::SwipeDir::Left;
+  const bool confirm = touchControls ? mappedInput.wasReleased(Btn::Confirm) : gpio.wasReleased(HalGPIO::BTN_CONFIRM);
+  const bool tapContent = tapped && tapY < PocketDaily::HomeDraw::touchActionsTop(renderer) &&
+                          tapY >= UITheme::getInstance().getMetrics().topPadding;
   if (choosingView) {
-    if (mappedInput.wasReleased(Btn::Up) || mappedInput.wasReleased(Btn::Down)) {
-      viewChoice = (viewChoice + (mappedInput.wasReleased(Btn::Up) ? sections - 1 : 1)) % sections;
+    if (previous || next) {
+      viewChoice = (viewChoice + (previous ? sections - 1 : 1)) % sections;
       requestUpdate();
       return;
     }
-    if (gpio.wasReleased(HalGPIO::BTN_CONFIRM)) {
+    int tappedView = -1;
+    if (tapContent) {
+      RenderLock lock(*this);
+      for (int i = 0; i < sections; ++i) {
+        if (tapY >= touchViewTargets[i][0] && tapY < touchViewTargets[i][1]) tappedView = i;
+      }
+    }
+    if (confirm || footer == 2 || tappedView >= 0) {
+      if (tappedView >= 0) viewChoice = tappedView;
       choosingView = false;
       browsingCalendar = false;
       calendarSelection = 0;
@@ -482,7 +551,7 @@ void PocketDailyActivity::handleButtons() {
       return;
     }
   }
-  if (gpio.wasReleased(HalGPIO::BTN_LEFT)) {
+  if ((!touchControls && gpio.wasReleased(HalGPIO::BTN_LEFT)) || (footer == 2 && sections > 1)) {
     if (sections < 2) {
       activityManager.goToLibrary();
       return;
@@ -495,15 +564,13 @@ void PocketDailyActivity::handleButtons() {
     return;
   }
   if (n > 0 && rows[selected].calendarPage && browsingCalendar) {
-    const bool previous = mappedInput.wasReleased(Btn::Up);
-    const bool next = mappedInput.wasReleased(Btn::Down);
     if (previous || next) {
       RenderLock lock(*this);
       calendarSelection = PocketDaily::Agenda::shiftDate(calendarSelection, next ? 1 : -1);
       requestUpdate();
       return;
     }
-    if ((gpio.wasReleased(HalGPIO::BTN_BACK) && backPressMs != 0) || gpio.wasReleased(HalGPIO::BTN_CONFIRM)) {
+    if ((gpio.wasReleased(HalGPIO::BTN_BACK) && backPressMs != 0) || confirm || tapContent) {
       RenderLock lock(*this);
       browsingCalendar = false;
       calendarOffset = 0;
@@ -514,7 +581,7 @@ void PocketDailyActivity::handleButtons() {
   }
   // Reading and Study are one content carousel. The side keys move through
   // it; Confirm always opens exactly what the panel currently shows.
-  if (mappedInput.wasReleased(Btn::Up) && n > 1) {
+  if (previous && n > 1) {
 #ifdef ENABLE_DEV_REMOTE_FLASH
     DevButtonTrace::action(DevButtonTrace::HomePrev);
 #endif
@@ -522,7 +589,7 @@ void PocketDailyActivity::handleButtons() {
     requestUpdate();
     return;
   }
-  if (mappedInput.wasReleased(Btn::Down) && n > 1) {
+  if (next && n > 1) {
 #ifdef ENABLE_DEV_REMOTE_FLASH
     DevButtonTrace::action(DevButtonTrace::HomeNext);
 #endif
@@ -530,7 +597,7 @@ void PocketDailyActivity::handleButtons() {
     requestUpdate();
     return;
   }
-  if (gpio.wasReleased(HalGPIO::BTN_CONFIRM) && n > 0) {
+  if ((confirm || tapContent) && n > 0) {
 #ifdef ENABLE_DEV_REMOTE_FLASH
     DevButtonTrace::action(DevButtonTrace::HomeSelect);
 #endif
@@ -567,14 +634,14 @@ void PocketDailyActivity::handleButtons() {
   }
   // Sync opens Pocket Nearby Sync, where the companion sends cards, the
   // profile and the weather/events glance.
-  if (gpio.wasReleased(HalGPIO::BTN_RIGHT) || (gpio.wasReleased(HalGPIO::BTN_CONFIRM) && n == 0)) {
+  if ((!touchControls && gpio.wasReleased(HalGPIO::BTN_RIGHT)) || (confirm && n == 0)) {
     exitToNearbySync = true;
     activityManager.goToPocketNearbySync();
     return;
   }
   // With neither a book nor a card row the ambient Daily Brief is the face;
   // Confirm there resumes the open book.
-  if (ambientGlanceShown && gpio.wasReleased(HalGPIO::BTN_CONFIRM) && !continuePath.empty()) {
+  if (ambientGlanceShown && (confirm || tapContent) && !continuePath.empty()) {
     resumeReading();
     return;
   }
@@ -774,6 +841,8 @@ void PocketDailyActivity::renderOverview(const OverviewRow* rows, int n) {
                    rows[i].calendarPage};
   PocketDaily::Home::HomeView view;
   view.isX3 = gpio.deviceIsX3();
+  view.touchControls = gpio.hasTouchPanel();
+  if (view.touchControls && choosingView) view.viewTargets = touchViewTargets;
   view.rows = homeRows;
   view.count = std::min(n, kOverviewCap);
   view.selected = overviewCursor;
@@ -794,7 +863,7 @@ void PocketDailyActivity::renderOverview(const OverviewRow* rows, int n) {
   const bool needsTime = halClock.needsTimeCheck();
   if (needsTime) {
     view.clockWarning = tr(STR_CLOCK_CHECK_REQUIRED);
-    if (!choosingView) view.strings.sync = tr(STR_CLOCK_FIX_NOW);
+    if (!choosingView && !view.touchControls) view.strings.sync = tr(STR_CLOCK_FIX_NOW);
   }
   if (!needsTime && (fullClock || compactClock || calendarPage || profile.dailyMessage))
     view.clock = PocketDaily::Home::readDeskClock(glanceSnapshot, now, clock.offsetMinutes);
@@ -860,7 +929,8 @@ void PocketDailyActivity::renderPocketCard(const PocketDaily::Card& card) {
   const int qFont = fontForText(UI_12_FONT_ID, card.question);
   const int qAdvance = renderer.getLineHeight(qFont) + 5;
   const int optionAdvance = renderer.getLineHeight(UI_10_FONT_ID) + 7;
-  const int hintTop = pageH - m.buttonHintsHeight - 6;
+  const int hintTop =
+      gpio.hasTouchPanel() ? PocketDaily::HomeDraw::touchActionsTop(renderer) : pageH - m.buttonHintsHeight - 6;
   const int optionsTop = hintTop - card.choiceCount * optionAdvance - 6;
   auto qLines = renderer.wrappedText(qFont, card.question, w - pad * 2, 6);
   for (const auto& line : qLines) {
@@ -900,8 +970,11 @@ void PocketDailyActivity::renderPocketCard(const PocketDaily::Card& card) {
       snprintf(hints[i], sizeof(hints[i]), "%s", renderer.truncatedText(UI_10_FONT_ID, label, 96).c_str());
     y += renderer.getLineHeight(font) + 7;
   }
-  GUI.drawButtonHints(renderer, card.choiceCount == 0 ? tr(STR_POCKET_DONE) : tr(STR_POCKET_LATER), hints[0], hints[1],
-                      hints[2]);
+  const auto* dismiss = card.choiceCount == 0 ? tr(STR_POCKET_DONE) : tr(STR_POCKET_LATER);
+  if (gpio.hasTouchPanel())
+    PocketDaily::HomeDraw::drawTouchActions(renderer, homeEnv().labels, dismiss, hints[0], hints[1], hints[2]);
+  else
+    GUI.drawButtonHints(renderer, dismiss, hints[0], hints[1], hints[2]);
   renderer.displayBuffer();
 }
 
@@ -975,7 +1048,11 @@ void PocketDailyActivity::renderGlance(GlanceReason reason) {
   } else {
     // The empty carousel routes physical Confirm to Sync. These four actions
     // use physical buttons, so applying the logical reader remap mislabels them.
-    GUI.drawButtonHints(renderer, tr(STR_POCKET_HOME), tr(STR_POCKET_SYNC), tr(STR_LIBRARY), tr(STR_POCKET_SYNC));
+    if (gpio.hasTouchPanel())
+      PocketDaily::HomeDraw::drawTouchActions(renderer, homeEnv().labels, tr(STR_POCKET_HOME), tr(STR_LIBRARY), nullptr,
+                                              tr(STR_POCKET_SYNC));
+    else
+      GUI.drawButtonHints(renderer, tr(STR_POCKET_HOME), tr(STR_POCKET_SYNC), tr(STR_LIBRARY), tr(STR_POCKET_SYNC));
     renderer.displayBuffer();
   }
 }

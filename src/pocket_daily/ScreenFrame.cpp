@@ -369,6 +369,7 @@ bool drawFrame(GfxRenderer& renderer, const Frame& frame, const int cjkFont, Hea
     case Surface::Home: {
       Home::HomeView view;
       view.isX3 = gpio.deviceIsX3();
+      view.touchControls = gpio.hasTouchPanel();
       view.rows = frame.rows;
       view.count = frame.rowCount;
       view.recentBooks = frame.recentBooks;

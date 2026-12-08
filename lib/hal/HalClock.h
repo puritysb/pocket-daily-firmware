@@ -32,7 +32,7 @@ class HalClock {
   static constexpr uint32_t COMPANION_MIN_EPOCH = 1735689600;
   static constexpr uint32_t COMPANION_MAX_EPOCH = 4102444800;
   static constexpr bool supportsCompanionTime() {
-#if CONFIG_IDF_TARGET_ESP32C3
+#if CONFIG_IDF_TARGET_ESP32C3 || CONFIG_IDF_TARGET_ESP32S3
     return true;
 #else
     return false;

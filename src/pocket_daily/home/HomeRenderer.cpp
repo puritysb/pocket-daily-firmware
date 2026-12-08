@@ -275,8 +275,8 @@ int drawDailyMessage(const GfxRenderer& renderer, const HomeView& view, const En
   return top - gap;
 }
 
-void drawDeskClock(GfxRenderer& r, const HomeView& view, const Env& env, const int headerHeight,
-                   const char* leftAction) {
+void drawDeskClock(GfxRenderer& r, const HomeView& view, const Env& env, const int headerHeight, const char* leftAction,
+                   const bool hasViews) {
   const int w = r.getScreenWidth();
   const int h = r.getScreenHeight();
   const int pad = env.metrics.contentSidePadding;
@@ -323,8 +323,11 @@ void drawDeskClock(GfxRenderer& r, const HomeView& view, const Env& env, const i
   }
   const auto& s = view.strings;
 
-  HomeDraw::drawPocketActionStrip(r, view.isX3, env.labels, s.home, view.reading.valid ? s.select : s.library,
-                                  leftAction, s.sync);
+  if (view.touchControls)
+    HomeDraw::drawTouchActions(r, env.labels, s.home, s.library, hasViews ? s.views : nullptr, s.sync);
+  else
+    HomeDraw::drawPocketActionStrip(r, view.isX3, env.labels, s.home, view.reading.valid ? s.select : s.library,
+                                    leftAction, s.sync);
 }
 }  // namespace
 
@@ -583,8 +586,9 @@ void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& env) {
   const int hardwareMargin = rotatedNew ? renderer.getLineHeight(SMALL_FONT_ID) + 20 : 0;
   // X3 gets borderless edge chevrons instead of the old 30px PREV/NEXT rails.
   // X4 has enough width to retain its hardware-aligned side hints.
-  const int originalPad =
-      sidePaging && !view.isX3 ? std::max(m.contentSidePadding, m.sideButtonHintsWidth + 6) : m.contentSidePadding;
+  const int originalPad = sidePaging && !view.isX3 && !view.touchControls
+                              ? std::max(m.contentSidePadding, m.sideButtonHintsWidth + 6)
+                              : m.contentSidePadding;
   const int pad = std::max(originalPad, hardwareMargin);
   const int headerY =
       m.topPadding +
@@ -628,13 +632,21 @@ void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& env) {
                           : section == Section::Clock    ? s.clock
                                                          : s.study;
       const int font = env.labels.resolve(label, UI_12_FONT_ID);
-      const int h = renderer.getLineHeight(font) + 18;
+      const int h = renderer.getLineHeight(font) + (view.touchControls ? 32 : 18);
+      if (view.viewTargets) {
+        view.viewTargets[i][0] = y - 7;
+        view.viewTargets[i][1] = y - 7 + h;
+      }
       if (i == view.viewChoice) renderer.drawRect(pad - 4, y - 7, w - pad * 2 + 8, h, 2, true);
       renderer.drawText(font, pad + 10, y, label, true, EpdFontFamily::BOLD);
       y += h + 6;
     }
-    HomeDraw::drawPocketActionStrip(renderer, view.isX3, env.labels, s.back, s.select, s.views, s.sync);
-    HomeDraw::drawPocketSideChevrons(renderer, view.isX3);
+    if (view.touchControls) {
+      HomeDraw::drawTouchActions(renderer, env.labels, s.back, nullptr, s.select, s.sync);
+    } else {
+      HomeDraw::drawPocketActionStrip(renderer, view.isX3, env.labels, s.back, s.select, s.views, s.sync);
+      HomeDraw::drawPocketSideChevrons(renderer, view.isX3);
+    }
     return;
   }
   const bool readingPage = n > 0 && (rows[cursor].reading || selectedShelf >= 0);
@@ -647,7 +659,7 @@ void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& env) {
     const auto orientation = renderer.getOrientation();
     if (view.profile.clockPage() == DailyProfile::HomeItem::ClockLandscape)
       renderer.setOrientation(GfxRenderer::Orientation::LandscapeClockwise);
-    drawDeskClock(renderer, view, env, headerHeight, leftAction);
+    drawDeskClock(renderer, view, env, headerHeight, leftAction, sections > 1);
     renderer.setOrientation(orientation);
     return;
   }
@@ -662,7 +674,9 @@ void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& env) {
     renderer.drawCenteredText(font, contentTop, view.clockWarning, true, EpdFontFamily::BOLD);
     contentTop += renderer.getLineHeight(font) + m.verticalSpacing;
   }
-  const int actionsTop = pageH - std::max(renderer.getLineHeight(SMALL_FONT_ID) + 16, hardwareMargin);
+  const int actionsTop = view.touchControls
+                             ? HomeDraw::touchActionsTop(renderer)
+                             : pageH - std::max(renderer.getLineHeight(SMALL_FONT_ID) + 16, hardwareMargin);
   const bool portrait = pageH > w;
   const int hintTop =
       drawDailyMessage(renderer, view, env, pad, actionsTop, w - 2 * pad, contentTop + (portrait ? 420 : 180));
@@ -902,8 +916,11 @@ void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& env) {
       drawReading(bookX, bookY, bookW, hintTop - bookY);
     }
     if (sidePaging) HomeDraw::drawPocketSideChevrons(renderer, view.isX3);
-    HomeDraw::drawPocketActionStrip(renderer, view.isX3, env.labels, s.home,
-                                    renderReadingSnapshot.valid ? s.select : s.library, leftAction, s.sync);
+    if (view.touchControls)
+      HomeDraw::drawTouchActions(renderer, env.labels, s.home, s.library, sections > 1 ? s.views : nullptr, s.sync);
+    else
+      HomeDraw::drawPocketActionStrip(renderer, view.isX3, env.labels, s.home,
+                                      renderReadingSnapshot.valid ? s.select : s.library, leftAction, s.sync);
     return;
   }
 
@@ -974,6 +991,10 @@ void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& env) {
     renderer.drawLine(pad, y - 6, w - pad, y - 6);
     const int font = env.text.resolve(event, UI_12_FONT_ID);
     renderer.drawText(font, pad, y, renderer.truncatedText(font, event, w - 2 * pad).c_str(), true);
+  }
+  if (view.touchControls) {
+    HomeDraw::drawTouchActions(renderer, env.labels, s.home, s.library, sections > 1 ? s.views : nullptr, s.sync);
+    return;
   }
   if (sidePaging) HomeDraw::drawPocketSideChevrons(renderer, view.isX3);
 

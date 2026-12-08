@@ -111,7 +111,12 @@ to that patch.
   [board-specific CI assets](release-checklist.md#x4-classic-x4-pro-and-reterminal-sticky-release-preparation)
   that require their own signed-off digest in the stable tag. A4 Frontlight
   and Lite share [one CI asset](release-checklist.md#eegoread-a4-release-preparation)
-  and need physical sign-off on both variants for the same digest. Stable
+  and need physical sign-off on both variants for the same digest. X4 Pro
+  CI run 47869826210 passed Wi-Fi staging and owner-confirmed installation.
+  Its Home input and clock failed owner checks. A corrected local revision 8
+  image passed touch Exit, Sync re-entry and clock retention. The local
+  frontlight build also passed lamp recovery in both Sync transitions and
+  verified left-hold CrossPoint and right-hold Sync. Stable
   release also requires exact-artifact X3/X4 sign-off in
   `docs/release-checklist.md`. `firmware/LATEST_BUILD.txt` names the locally
   staged (ignored) artifact; take artifact identity from it.
