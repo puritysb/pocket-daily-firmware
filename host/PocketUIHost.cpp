@@ -350,6 +350,7 @@ int32_t pdui_render_home(pdui_context* context, const pdui_profile* profile, uin
     view.isX3 = isX3Panel(context->panel);
     view.touchControls = context->interfaceRevision >= 8;
     view.adaptiveTouchControls = context->interfaceRevision >= 9;
+    if (view.adaptiveTouchControls) view.strings.home = "CrossPoint";
     view.rows = rows;
     view.count =
         PocketUIHost::buildRows(parsed, sample, samples, context->cards, rows, static_cast<int>(std::size(rows)));
