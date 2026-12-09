@@ -46,6 +46,7 @@ extern uint8_t _rtc_probe_start[], _rtc_probe_end[], _rtc_force_slow_end[];
 #include "pocket_daily/ReadingExchange.h"
 #include "pocket_daily/ReadingProgress.h"
 #include "pocket_daily/StagedFirmwareStore.h"
+#include "pocket_daily/ai/AiStore.h"
 #include "pocket_daily/boot/DevBootReturn.h"
 #include "pocket_daily/boot/ProductBoot.h"
 #include "pocket_daily/boot/TrialLease.h"
@@ -70,6 +71,7 @@ extern uint8_t _rtc_probe_start[], _rtc_probe_end[], _rtc_force_slow_end[];
 #include "pocket_daily/web/TcpCensus.h"
 #include "util/BookCacheUtils.h"
 #include "util/BookmarkUtil.h"
+#include "util/ClippingFile.h"
 #ifdef ENABLE_DEV_REMOTE_FLASH
 #include <HalDisplay.h>
 #include <nvs.h>
@@ -170,6 +172,103 @@ bool admitOperationFor(WebServer& server, const RouteDeps& d, char (&deviceId)[9
 bool admitContentOperation(WebServer& server, const RouteDeps& d, char (&deviceId)[9]) {
   const String claimed = server.arg("deviceID");
   return admitOperationFor(server, d, deviceId, claimed.c_str());
+}
+
+void handleGetClippings(WebServer& server, const RouteDeps& d) {
+  char deviceId[9];
+  if (!admitContentOperation(server, d, deviceId)) return;
+  server.sendHeader("Cache-Control", "no-store");
+  if (!Storage.exists(ClippingFile::kFilePath)) {
+    server.send(200, "application/x-ndjson; charset=utf-8", "");
+    return;
+  }
+  HalFile file;
+  if (!Storage.openFileForRead("CLIP", ClippingFile::kFilePath, file)) {
+    server.send(503, "text/plain", "Could not read clippings");
+    return;
+  }
+  const size_t total = file.size();
+  server.setContentLength(total);
+  server.send(200, "application/x-ndjson; charset=utf-8", "");
+  char chunk[256];
+  while (true) {
+    const int n = file.read(reinterpret_cast<uint8_t*>(chunk), sizeof(chunk));
+    if (n <= 0) break;
+    server.sendContent(chunk, static_cast<size_t>(n));
+    HalSystem::feedWatchdogIfRegistered();
+  }
+}
+
+void handleDeleteClipping(WebServer& server, const RouteDeps& d) {
+  char deviceId[9];
+  if (!admitContentOperation(server, d, deviceId)) return;
+  const String id = server.arg("id");
+  if (id.isEmpty() || id.length() > 32) {
+    server.send(400, "text/plain", "Invalid clipping id");
+    return;
+  }
+  const bool removed = ClippingFile::removeById(id.c_str());
+  server.sendHeader("Cache-Control", "no-store");
+  server.send(removed ? 200 : 404, "application/json", removed ? "{\"deleted\":true}" : "{\"deleted\":false}");
+}
+
+void handleGetAiPending(WebServer& server, const RouteDeps& d) {
+  char deviceId[9];
+  if (!admitContentOperation(server, d, deviceId)) return;
+  server.sendHeader("Cache-Control", "no-store");
+  Ai::AiRequest req;
+  if (!AiStore::loadPending(req)) {
+    server.send(204, "text/plain", "");
+    return;
+  }
+  const std::string body = Ai::formatRequestJson(req);
+  server.send(200, "application/json; charset=utf-8", body.c_str());
+}
+
+void handleGetAiAudio(WebServer& server, const RouteDeps& d) {
+  char deviceId[9];
+  if (!admitContentOperation(server, d, deviceId)) return;
+  server.sendHeader("Cache-Control", "no-store");
+  if (!AiStore::hasVoiceWav()) {
+    server.send(404, "text/plain", "No pending voice recording");
+    return;
+  }
+  HalFile file;
+  if (!Storage.openFileForRead("AI", AiStore::kAudioPath, file)) {
+    server.send(503, "text/plain", "Could not read voice recording");
+    return;
+  }
+  server.setContentLength(file.size());
+  server.send(200, "audio/wav", "");
+  char chunk[256];
+  while (true) {
+    const int n = file.read(reinterpret_cast<uint8_t*>(chunk), sizeof(chunk));
+    if (n <= 0) break;
+    server.sendContent(chunk, static_cast<size_t>(n));
+    HalSystem::feedWatchdogIfRegistered();
+  }
+}
+
+void handlePostAiAnswer(WebServer& server, const RouteDeps& d) {
+  char deviceId[9];
+  if (!admitContentOperation(server, d, deviceId)) return;
+  const String body = server.arg("plain");
+  if (body.isEmpty() || body.length() > 6144) {
+    server.send(400, "text/plain", "Invalid AI answer payload");
+    return;
+  }
+  Ai::AiAnswer ans;
+  if (!Ai::parseAnswerJson({body.c_str(), body.length()}, ans)) {
+    server.send(400, "text/plain", "Malformed AI answer JSON");
+    return;
+  }
+  if (!AiStore::saveAnswer(ans)) {
+    server.send(503, "text/plain", "Could not persist AI answer");
+    return;
+  }
+  repaint(d);
+  server.sendHeader("Cache-Control", "no-store");
+  server.send(200, "application/json", "{\"saved\":true}");
 }
 
 bool contentRevisionArgument(WebServer& server, const String& revision) {
@@ -2631,6 +2730,26 @@ void configurePocketRoutes(Routes& routes, WebServer& server, const RouteDeps& d
     routes.on("/api/pocket/v1/reading", HTTP_POST, [server = &server, deps = &d] {
       note(*deps);
       handleReadingOffer(*server, *deps);
+    });
+    routes.on("/api/pocket/v1/clippings", HTTP_GET, [server = &server, deps = &d] {
+      note(*deps);
+      handleGetClippings(*server, *deps);
+    });
+    routes.on("/api/pocket/v1/clippings/delete", HTTP_POST, [server = &server, deps = &d] {
+      note(*deps);
+      handleDeleteClipping(*server, *deps);
+    });
+    routes.on("/api/pocket/v1/ai/pending", HTTP_GET, [server = &server, deps = &d] {
+      note(*deps);
+      handleGetAiPending(*server, *deps);
+    });
+    routes.on("/api/pocket/v1/ai/audio", HTTP_GET, [server = &server, deps = &d] {
+      note(*deps);
+      handleGetAiAudio(*server, *deps);
+    });
+    routes.on("/api/pocket/v1/ai/answer", HTTP_POST, [server = &server, deps = &d] {
+      note(*deps);
+      handlePostAiAnswer(*server, *deps);
     });
   }
   if (d.profile == Profile::POCKET_SYNC || d.profile == Profile::COMPANION) {

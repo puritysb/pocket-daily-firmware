@@ -43,6 +43,9 @@
 #include "util/CjkScript.h"
 #include "util/PowerWakeCue.h"
 #include "util/UiCjkFont.h"
+#if FREEINK_DEVICE_STICKY
+#include "activities/pocket_daily/StickyAiActivity.h"
+#endif
 
 namespace {
 // Drawing helpers live in pocket_daily/home/HomeDrawing (shared with the host
@@ -117,6 +120,9 @@ bool hasCJK(const char* s) {
 
 void PocketDailyActivity::onEnter() {
   Activity::onEnter();
+#if FREEINK_CAP_TEMP_HUMIDITY
+  envSensor.begin();
+#endif
 #ifdef ENABLE_DEV_REMOTE_FLASH
   Pocket::NearbySync::Window::beginHomePaint();
 #endif
@@ -433,6 +439,13 @@ void PocketDailyActivity::handleButtons() {
         renderer.setOrientation(GfxRenderer::Orientation::LandscapeClockwise);
       }
       footer = PocketDaily::HomeDraw::touchActionAt(renderer, tapX, tapY, layout);
+#if FREEINK_DEVICE_STICKY
+      if (!choosingView && viewMode == ViewMode::Overview && tapY < 48 && tapX >= renderer.getScreenWidth() - 104) {
+        renderer.setOrientation(orientation);
+        openStickyAi();
+        return;
+      }
+#endif
       tapContent = tapY < PocketDaily::HomeDraw::touchActionsTop(renderer, layout) &&
                    tapY >= UITheme::getInstance().getMetrics().topPadding;
       renderer.setOrientation(orientation);
@@ -920,6 +933,9 @@ void PocketDailyActivity::renderOverview(const OverviewRow* rows, int n) {
 #endif
   }
   PocketDaily::Home::renderHome(renderer, view, homeEnv());
+#if FREEINK_DEVICE_STICKY
+  if (!choosingView) drawStickyTopStrip();
+#endif
 #ifdef ENABLE_DEV_REMOTE_FLASH
   const uint32_t refreshStart = millis();
 #endif
@@ -933,6 +949,47 @@ void PocketDailyActivity::renderOverview(const OverviewRow* rows, int n) {
 int PocketDailyActivity::drawAppCardImage(const char* cardId, int x, int y, int width, int height) const {
   return PocketDaily::Home::drawContentCardImage(renderer, appContent, cardId, x, y, width, height);
 }
+
+#if FREEINK_DEVICE_STICKY
+void PocketDailyActivity::openStickyAi() {
+  PocketDaily::StickyAiActivity::Context ctx;
+  ctx.isBookMode = false;
+  auto ai = makeUniqueNoThrow<PocketDaily::StickyAiActivity>(renderer, mappedInput, std::move(ctx));
+  if (ai) {
+    startActivityForResult(std::move(ai), [this](const ActivityResult&) { requestUpdate(); });
+  }
+}
+
+void PocketDailyActivity::drawStickyTopStrip() const {
+  const int screenW = renderer.getScreenWidth();
+  const int pillW = 86;
+  const int pillH = 30;
+  const int pillX = screenW - pillW - 12;
+  const int pillY = 8;
+
+  renderer.fillRect(pillX, pillY, pillW, pillH, true);
+  const char* aiLabel = "Ask AI";
+  const int tw = renderer.getTextWidth(UI_12_FONT_ID, aiLabel, EpdFontFamily::BOLD);
+  const int th = renderer.getLineHeight(UI_12_FONT_ID);
+  renderer.drawText(UI_12_FONT_ID, pillX + std::max(4, (pillW - tw) / 2), pillY + std::max(2, (pillH - th) / 2),
+                    aiLabel, false, EpdFontFamily::BOLD);
+
+#if FREEINK_CAP_TEMP_HUMIDITY
+  float tempC = 0.0f;
+  float humidityPct = 0.0f;
+  if (envSensor.present() && const_cast<EnvironmentSensor&>(envSensor).read(tempC, humidityPct)) {
+    char envText[32];
+    snprintf(envText, sizeof(envText), "%.1fC %.0f%%", tempC, humidityPct);
+    const int ew = renderer.getTextWidth(UI_12_FONT_ID, envText);
+    const int ex = pillX - ew - 14;
+    if (ex > 120) {
+      renderer.fillRect(ex - 4, pillY, ew + 8, pillH, false);
+      renderer.drawText(UI_12_FONT_ID, ex, pillY + std::max(2, (pillH - th) / 2), envText, true);
+    }
+  }
+#endif
+}
+#endif
 
 void PocketDailyActivity::renderPocketCard(const PocketDaily::Card& card) {
   const auto& m = UITheme::getInstance().getMetrics();

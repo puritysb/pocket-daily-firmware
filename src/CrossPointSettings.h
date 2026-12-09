@@ -306,9 +306,9 @@ class CrossPointSettings : public PersistableStore<CrossPointSettings> {
   // Auto-sleep timeout setting (default 10 minutes). Legacy sleepTimeout enum values are migration-only.
   uint8_t sleepTimeoutMinutes = 10;
   // Default Home (STARTUP_APP). Persisted via SettingsList key "startupApp".
-  // New installs start on Home, as in stock; Pocket Daily is an opt-in
-  // (Settings → System). Saved files keep their value.
-  uint8_t startupApp = STARTUP_HOME;
+  // New installs start in Pocket Daily for a unified experience while keeping
+  // CrossPoint Home one tap/hold or one setting away. Saved files keep their value.
+  uint8_t startupApp = STARTUP_POCKET_DAILY;
   // Not persisted. True after loading a file stock CrossPoint wrote: this boot
   // is Pocket Daily's first after an install from CrossPoint. The load's resave
   // adds the fork marker, so the next boot reads false.

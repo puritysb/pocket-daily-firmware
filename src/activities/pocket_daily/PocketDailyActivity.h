@@ -10,10 +10,15 @@
 // Concurrency: input runs on the loop task and paints on the render task. The
 // render lock (RenderLock) guards the few members both touch after onEnter.
 //
+#include <BoardConfig.h>
+
 #include <atomic>
 #include <cstring>
 #include <memory>
 #include <string>
+#if FREEINK_CAP_TEMP_HUMIDITY
+#include <EnvironmentSensor.h>
+#endif
 
 #include "activities/Activity.h"
 #include "pocket_daily/ContentViewState.h"
@@ -138,6 +143,13 @@ class PocketDailyActivity final : public Activity {
   bool closePocketCard(const PocketDaily::Card& card);
   void renderOverview(const OverviewRow* rows, int n);
   void renderPocketCard(const PocketDaily::Card& card);
+#if FREEINK_CAP_TEMP_HUMIDITY
+  EnvironmentSensor envSensor;
+#endif
+#if FREEINK_DEVICE_STICKY
+  void openStickyAi();
+  void drawStickyTopStrip() const;
+#endif
   // Why the Daily Brief is being painted: the ambient face (no book or card
   // row to page through) or the retained powered-off frame.
   enum class GlanceReason : uint8_t { Ambient, PoweredOff };
