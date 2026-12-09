@@ -51,6 +51,7 @@ extern uint8_t _rtc_probe_start[], _rtc_probe_end[], _rtc_force_slow_end[];
 #include "pocket_daily/boot/ProductBoot.h"
 #include "pocket_daily/boot/TrialLease.h"
 #include "pocket_daily/boot/TrialReader.h"
+#include "pocket_daily/clippings/ClippingFile.h"
 #include "pocket_daily/home/HomeCover.h"
 #include "pocket_daily/live_studio/DevTrace.h"
 #include "pocket_daily/live_studio/HeapMap.h"
@@ -71,7 +72,6 @@ extern uint8_t _rtc_probe_start[], _rtc_probe_end[], _rtc_force_slow_end[];
 #include "pocket_daily/web/TcpCensus.h"
 #include "util/BookCacheUtils.h"
 #include "util/BookmarkUtil.h"
-#include "util/ClippingFile.h"
 #ifdef ENABLE_DEV_REMOTE_FLASH
 #include <HalDisplay.h>
 #include <nvs.h>
@@ -2737,28 +2737,30 @@ void configurePocketRoutes(Routes& routes, WebServer& server, const RouteDeps& d
       handleReadingOffer(*server, *deps);
     });
 #ifdef POCKET_EXPERIMENTAL_READER_TOOLS
-    routes.on("/api/pocket/v1/clippings", HTTP_GET, [server = &server, deps = &d] {
-      note(*deps);
-      handleGetClippings(*server, *deps);
-    });
-    routes.on("/api/pocket/v1/clippings/delete", HTTP_POST, [server = &server, deps = &d] {
-      note(*deps);
-      handleDeleteClipping(*server, *deps);
-    });
+    if (d.profile == Profile::POCKET_SYNC) {
+      routes.on("/api/pocket/v1/clippings", HTTP_GET, [server = &server, deps = &d] {
+        note(*deps);
+        handleGetClippings(*server, *deps);
+      });
+      routes.on("/api/pocket/v1/clippings/delete", HTTP_POST, [server = &server, deps = &d] {
+        note(*deps);
+        handleDeleteClipping(*server, *deps);
+      });
 #if FREEINK_DEVICE_STICKY
-    routes.on("/api/pocket/v1/ai/pending", HTTP_GET, [server = &server, deps = &d] {
-      note(*deps);
-      handleGetAiPending(*server, *deps);
-    });
-    routes.on("/api/pocket/v1/ai/audio", HTTP_GET, [server = &server, deps = &d] {
-      note(*deps);
-      handleGetAiAudio(*server, *deps);
-    });
-    routes.on("/api/pocket/v1/ai/answer", HTTP_POST, [server = &server, deps = &d] {
-      note(*deps);
-      handlePostAiAnswer(*server, *deps);
-    });
+      routes.on("/api/pocket/v1/ai/pending", HTTP_GET, [server = &server, deps = &d] {
+        note(*deps);
+        handleGetAiPending(*server, *deps);
+      });
+      routes.on("/api/pocket/v1/ai/audio", HTTP_GET, [server = &server, deps = &d] {
+        note(*deps);
+        handleGetAiAudio(*server, *deps);
+      });
+      routes.on("/api/pocket/v1/ai/answer", HTTP_POST, [server = &server, deps = &d] {
+        note(*deps);
+        handlePostAiAnswer(*server, *deps);
+      });
 #endif
+    }
 #endif
   }
   if (d.profile == Profile::POCKET_SYNC || d.profile == Profile::COMPANION) {

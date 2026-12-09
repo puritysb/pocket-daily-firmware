@@ -15,7 +15,7 @@
 #include "DictionaryDefinitionActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
-#include "util/ClippingStore.h"
+#include "pocket_daily/clippings/ClippingStore.h"
 
 namespace {
 

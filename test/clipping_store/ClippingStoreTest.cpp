@@ -1,6 +1,6 @@
 #include <gtest/gtest.h>
 
-#include "util/ClippingStore.h"
+#include "pocket_daily/clippings/ClippingStore.h"
 
 namespace {
 

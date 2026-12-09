@@ -59,10 +59,10 @@
 #if defined(POCKET_EXPERIMENTAL_READER_TOOLS) && FREEINK_DEVICE_STICKY
 #include "activities/pocket_daily/StickyAiActivity.h"
 #endif
+#include "pocket_daily/clippings/ClippingFile.h"
 #include "util/BookmarkUtil.h"
 #include "util/ButtonNavigator.h"
 #include "util/CjkScript.h"
-#include "util/ClippingFile.h"
 #include "util/ScreenshotUtil.h"
 
 namespace {
