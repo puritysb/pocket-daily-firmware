@@ -100,6 +100,40 @@ staged with CRC32 `D16CA423` and SHA-256
 The frontlight and side-key checks pass for this local image. Release
 acceptance still applies to the exact CI artifact and the checklist below.
 
+### Sticky USB installation and SD initialization (2026-12-09)
+
+The physical Sticky arrived at this test running Seeed firmware 1.2.0. The
+Mac backed up the flash range covered by the USB installer and wrote the
+official CrossPoint 2.0.0 Sticky package. The installer verified all four
+writes. The application SHA-256 was
+`e8bc41dbd874142ec1e0479387b31088205232bac8c59fc83579b0b071233133`.
+The Sticky booted the new image and logged `Device: sticky` before failing
+at `SD card initialization failed`.
+
+The card-detect pin read low, which indicates an inserted card. The SD
+initialization error recurred after reset and after cycling power to the card
+slot. CrossPoint stops before opening File Transfer when it cannot initialize
+the card. Pocket Daily for macOS ran Same Wi-Fi discovery and remained
+disconnected. The card's filesystem and the reason the mount failed are
+unverified. [Seeed's CrossPoint setup guide](https://www.seeedstudio.com/sticky/docs/zh/playground-docs/crosspoint-reader/#%E5%87%86%E5%A4%87-microsd-%E5%8D%A1)
+specifies an exFAT microSD card with an MBR partition scheme.
+
+The owner replaced the microSD card on the same Sticky. CrossPoint reached
+normal startup with the replacement. A USB-loaded ESP32-S3 RAM utility
+formatted the replacement as FAT32 with an MBR, mounted it, then wrote and
+removed a test file. After reset, the installed CrossPoint 2.0.0 recognized
+the card and reached its normal RTC read. The format utility made no changes
+to the installed firmware. The app retried Same Wi-Fi discovery with the
+replacement card and did not find the reader.
+
+The [CI Sticky image](https://github.com/puritysb/pocket-daily-firmware/actions/runs/48121549501)
+(`e3402713`, SHA-256
+`1accd716a450d4b4f249c2ef9126986f78ba38cbf413dfa4e9f0e8cbc3754aa5`)
+is ready for the transfer trial from CrossPoint File Transfer. Wi-Fi transfer,
+installation confirmation, touch, physical buttons, Pocket Daily clock sync
+and reconnection remain open. The local receipt is
+`build/sticky-physical-20261209/receipt.json`.
+
 For each model, record the hardware revision, exact CI commit and artifact
 SHA-256 before signing off.
 
@@ -111,6 +145,16 @@ SHA-256 before signing off.
   Classic and Pro.
 - [ ] Verify HTTP and Bluetooth model/identity in the app, Same Wi-Fi transfer,
   Direct transfer and retry, reading-position exchange and a sleep image.
+- [ ] On X4 Pro, Sticky and both A4 variants, tap each Sync option. Tap Back
+  at the left, center and right of the footer on separate visits. After
+  connecting, tap Exit from the session screen and verify the return to
+  Pocket Daily Home. Repeat with the physical navigation keys. Keep both
+  the button-driven Home layout on Classic and the touch Home layout on
+  the other boards in the checks.
+- [ ] On each touch model, verify the portrait Home grid, landscape clock
+  action row and view picker in the reader's language. Check that the
+  longest labels fit, that text stays clear of the footer, and that each
+  visible action responds where it is drawn.
 
 Run the three native board simulations with the
 [companion simulator launcher](../../pocket-daily/docs/READER_CAPABILITIES.md#local-simulation).

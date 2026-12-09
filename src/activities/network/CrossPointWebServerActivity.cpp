@@ -757,7 +757,8 @@ void CrossPointWebServerActivity::loop() {
   int tapY = 0;
   const bool syncExitTapped = launchMode == WebServerLaunchMode::POCKET_NEARBY_SYNC && gpio.hasTouchPanel() &&
                               !presentation.visible() && mappedInput.wasScreenTapped(tapX, tapY) &&
-                              PocketDaily::HomeDraw::touchActionAt(renderer, tapX, tapY) == 0;
+                              PocketDaily::HomeDraw::touchActionAt(
+                                  renderer, tapX, tapY, PocketDaily::HomeDraw::TouchActionLayout::FullWidth) == 0;
   if (state == WebServerActivityState::NEARBY_READY || state == WebServerActivityState::NEARBY_HANDOFF) {
     if (syncExitTapped || mappedInput.wasPressed(MappedInputManager::Button::Back)) {
       returnToLaunchOrigin();
@@ -1176,7 +1177,8 @@ void CrossPointWebServerActivity::renderSessionExit(const char* label) const {
         &renderer, [](void* context, const char* text, int fallback, EpdFontFamily::Style style) {
           return UiCjkFont::fontForText(*static_cast<GfxRenderer*>(context), text, fallback, style);
         }};
-    PocketDaily::HomeDraw::drawTouchActions(renderer, fonts, label, nullptr, nullptr, nullptr);
+    PocketDaily::HomeDraw::drawTouchActions(renderer, fonts, label, nullptr, nullptr, nullptr,
+                                            PocketDaily::HomeDraw::TouchActionLayout::FullWidth);
     return;
   }
   const auto labels = mappedInput.mapLabels(label, "", "", "");

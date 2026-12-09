@@ -278,7 +278,9 @@ int drawDailyMessage(const GfxRenderer& renderer, const HomeView& view, const En
 void drawDeskClock(GfxRenderer& r, const HomeView& view, const Env& env, const int headerHeight, const char* leftAction,
                    const bool hasViews) {
   const int w = r.getScreenWidth();
-  const int h = r.getScreenHeight();
+  const auto layout =
+      view.adaptiveTouchControls ? HomeDraw::TouchActionLayout::Adaptive : HomeDraw::TouchActionLayout::FourSlots;
+  const int h = view.adaptiveTouchControls ? HomeDraw::touchActionsTop(r, layout) : r.getScreenHeight();
   const int pad = env.metrics.contentSidePadding;
   const int top = w > h ? h / 5 : h * 3 / 10;
   const bool valid = view.clock.minute < 1440;
@@ -324,7 +326,7 @@ void drawDeskClock(GfxRenderer& r, const HomeView& view, const Env& env, const i
   const auto& s = view.strings;
 
   if (view.touchControls)
-    HomeDraw::drawTouchActions(r, env.labels, s.home, s.library, hasViews ? s.views : nullptr, s.sync);
+    HomeDraw::drawTouchActions(r, env.labels, s.home, s.library, hasViews ? s.views : nullptr, s.sync, layout);
   else
     HomeDraw::drawPocketActionStrip(r, view.isX3, env.labels, s.home, view.reading.valid ? s.select : s.library,
                                     leftAction, s.sync);
@@ -560,6 +562,8 @@ void drawBatteryBadge(const GfxRenderer& renderer, int batteryPercent, int right
 void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& env) {
   const auto& m = env.metrics;
   const auto& s = view.strings;
+  const auto touchLayout =
+      view.adaptiveTouchControls ? HomeDraw::TouchActionLayout::Adaptive : HomeDraw::TouchActionLayout::FourSlots;
   const OverviewRow* rows = view.rows;
   const int n = view.count;
   const int w = renderer.getScreenWidth();
@@ -642,7 +646,7 @@ void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& env) {
       y += h + 6;
     }
     if (view.touchControls) {
-      HomeDraw::drawTouchActions(renderer, env.labels, s.back, nullptr, s.select, s.sync);
+      HomeDraw::drawTouchActions(renderer, env.labels, s.back, nullptr, s.select, s.sync, touchLayout);
     } else {
       HomeDraw::drawPocketActionStrip(renderer, view.isX3, env.labels, s.back, s.select, s.views, s.sync);
       HomeDraw::drawPocketSideChevrons(renderer, view.isX3);
@@ -675,7 +679,7 @@ void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& env) {
     contentTop += renderer.getLineHeight(font) + m.verticalSpacing;
   }
   const int actionsTop = view.touchControls
-                             ? HomeDraw::touchActionsTop(renderer)
+                             ? HomeDraw::touchActionsTop(renderer, touchLayout)
                              : pageH - std::max(renderer.getLineHeight(SMALL_FONT_ID) + 16, hardwareMargin);
   const bool portrait = pageH > w;
   const int hintTop =
@@ -917,7 +921,8 @@ void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& env) {
     }
     if (sidePaging) HomeDraw::drawPocketSideChevrons(renderer, view.isX3);
     if (view.touchControls)
-      HomeDraw::drawTouchActions(renderer, env.labels, s.home, s.library, sections > 1 ? s.views : nullptr, s.sync);
+      HomeDraw::drawTouchActions(renderer, env.labels, s.home, s.library, sections > 1 ? s.views : nullptr, s.sync,
+                                 touchLayout);
     else
       HomeDraw::drawPocketActionStrip(renderer, view.isX3, env.labels, s.home,
                                       renderReadingSnapshot.valid ? s.select : s.library, leftAction, s.sync);
@@ -993,7 +998,8 @@ void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& env) {
     renderer.drawText(font, pad, y, renderer.truncatedText(font, event, w - 2 * pad).c_str(), true);
   }
   if (view.touchControls) {
-    HomeDraw::drawTouchActions(renderer, env.labels, s.home, s.library, sections > 1 ? s.views : nullptr, s.sync);
+    HomeDraw::drawTouchActions(renderer, env.labels, s.home, s.library, sections > 1 ? s.views : nullptr, s.sync,
+                               touchLayout);
     return;
   }
   if (sidePaging) HomeDraw::drawPocketSideChevrons(renderer, view.isX3);
@@ -1083,7 +1089,7 @@ void renderBrief(GfxRenderer& renderer, const BriefView& view, const Env& env) {
   const auto& m = env.metrics;
   const auto& s = view.strings;
   const int w = renderer.getScreenWidth();
-  const int pageH = renderer.getScreenHeight();
+  const int pageH = renderer.getScreenHeight() - view.contentBottomInset;
   const int pad = m.contentSidePadding;
   const int line12 = renderer.getLineHeight(UI_12_FONT_ID);
   const int line10 = renderer.getLineHeight(UI_10_FONT_ID);

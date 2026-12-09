@@ -639,50 +639,89 @@ bool snapshotIsStale(uint32_t savedEpoch, const time_t now) {
   return savedEpoch != 0 && now >= 1700000000 && (uint32_t)now > savedEpoch && (uint32_t)now - savedEpoch > 36 * 3600UL;
 }
 
-int touchActionsTop(const GfxRenderer& renderer) {
-  return renderer.getScreenHeight() - std::max(52, renderer.getLineHeight(UI_12_FONT_ID) + 28);
-}
-
 namespace {
-constexpr int kTouchActionCount = 4;
 constexpr int kTouchActionInset = 6;
 constexpr int kTouchActionTopInset = 4;
-constexpr int kTouchActionBottomInset = 10;
+
+int touchActionCount(const TouchActionLayout layout) { return layout == TouchActionLayout::FullWidth ? 1 : 4; }
+
+int touchActionColumns(const GfxRenderer& renderer, const TouchActionLayout layout) {
+  if (layout == TouchActionLayout::Adaptive && renderer.getScreenWidth() < renderer.getScreenHeight()) return 2;
+  return touchActionCount(layout);
+}
+
+int touchActionRowHeight(const GfxRenderer& renderer, const TouchActionLayout layout) {
+  const int lineHeight = renderer.getLineHeight(UI_12_FONT_ID);
+  return layout == TouchActionLayout::FourSlots ? std::max(52, lineHeight + 28) : std::max(56, lineHeight * 2 + 14);
+}
+
+int touchActionBottomInset(const TouchActionLayout layout) {
+  return layout == TouchActionLayout::FourSlots ? 10 : kTouchActionTopInset;
+}
 }  // namespace
 
-int touchActionAt(const GfxRenderer& renderer, const int x, const int y) {
+int touchActionsTop(const GfxRenderer& renderer, const TouchActionLayout layout) {
+  return renderer.getScreenHeight() -
+         touchActionRowHeight(renderer, layout) * (touchActionCount(layout) / touchActionColumns(renderer, layout));
+}
+
+static int wrappedFixed(const GfxRenderer& renderer, int fontId, int x, int y, const char* text, int maxWidth,
+                        int maxLines, int lineAdvance, EpdFontFamily::Style style, bool draw, bool centered = false);
+
+int touchActionAt(const GfxRenderer& renderer, const int x, const int y, const TouchActionLayout layout) {
   const int width = renderer.getScreenWidth();
-  if (x < 0 || x >= width || y < touchActionsTop(renderer) + kTouchActionTopInset ||
-      y >= renderer.getScreenHeight() - kTouchActionBottomInset)
+  const int top = touchActionsTop(renderer, layout);
+  if (x < 0 || x >= width || y < top || y >= renderer.getScreenHeight()) return -1;
+  const int rowHeight = touchActionRowHeight(renderer, layout);
+  const int row = (y - top) / rowHeight;
+  const int rowY = (y - top) % rowHeight;
+  const int columns = touchActionColumns(renderer, layout);
+  const int column = ((x + 1) * columns - 1) / width;
+  if (rowY < kTouchActionTopInset || rowY >= rowHeight - touchActionBottomInset(layout) ||
+      x < width * column / columns + kTouchActionInset || x >= width * (column + 1) / columns - kTouchActionInset)
     return -1;
-  const int action = ((x + 1) * kTouchActionCount - 1) / width;
-  if (x < width * action / kTouchActionCount + kTouchActionInset ||
-      x >= width * (action + 1) / kTouchActionCount - kTouchActionInset)
-    return -1;
-  return action;
+  return row * columns + column;
 }
 
 void drawTouchActions(GfxRenderer& renderer, const FontResolver& fonts, const char* first, const char* second,
-                      const char* third, const char* fourth) {
+                      const char* third, const char* fourth, const TouchActionLayout layout) {
   const auto orientation = renderer.getOrientation();
-  renderer.setOrientation(GfxRenderer::Orientation::Portrait);
-  const int top = touchActionsTop(renderer);
+  if (layout == TouchActionLayout::FourSlots) renderer.setOrientation(GfxRenderer::Orientation::Portrait);
+  const int top = touchActionsTop(renderer, layout);
   const int width = renderer.getScreenWidth();
-  const int height = renderer.getScreenHeight() - top;
+  const int rowHeight = touchActionRowHeight(renderer, layout);
+  const int count = touchActionCount(layout);
+  const int columns = touchActionColumns(renderer, layout);
+  const int bottomInset = touchActionBottomInset(layout);
   const char* labels[] = {first, second, third, fourth};
-  renderer.fillRect(0, top, width, height, false);
-  for (int i = 0; i < kTouchActionCount; ++i) {
+  renderer.fillRect(0, top, width, renderer.getScreenHeight() - top, false);
+  for (int i = 0; i < count; ++i) {
     if (!labels[i] || !labels[i][0]) continue;
-    const int left = width * i / kTouchActionCount;
-    const int right = width * (i + 1) / kTouchActionCount;
+    const int column = i % columns;
+    const int left = width * column / columns;
+    const int right = width * (column + 1) / columns;
+    const int rowTop = top + i / columns * rowHeight;
     const int buttonWidth = right - left;
-    const int font = fonts.resolve(labels[i], UI_12_FONT_ID, EpdFontFamily::BOLD);
-    const auto text = renderer.truncatedText(font, labels[i], buttonWidth - 24, EpdFontFamily::BOLD);
-    const int textWidth = renderer.getTextWidth(font, text.c_str(), EpdFontFamily::BOLD);
-    renderer.drawRoundedRect(left + kTouchActionInset, top + kTouchActionTopInset, buttonWidth - 2 * kTouchActionInset,
-                             height - kTouchActionTopInset - kTouchActionBottomInset, 1, 6, true);
-    renderer.drawText(font, left + (buttonWidth - textWidth) / 2, top + (height - 6 - renderer.getLineHeight(font)) / 2,
-                      text.c_str(), true, EpdFontFamily::BOLD);
+    const int textWidth = buttonWidth - 24;
+    const int centerOffset = kTouchActionTopInset - bottomInset;
+    constexpr auto bold = EpdFontFamily::BOLD;
+    int font = fonts.resolve(labels[i], UI_12_FONT_ID, bold);
+    renderer.drawRoundedRect(left + kTouchActionInset, rowTop + kTouchActionTopInset,
+                             buttonWidth - 2 * kTouchActionInset, rowHeight - kTouchActionTopInset - bottomInset, 1, 6,
+                             true);
+    if (layout == TouchActionLayout::FourSlots) {
+      const auto text = renderer.truncatedText(font, labels[i], textWidth, bold);
+      renderer.drawText(font, left + (buttonWidth - renderer.getTextWidth(font, text.c_str(), bold)) / 2,
+                        rowTop + (rowHeight + centerOffset - renderer.getLineHeight(font)) / 2, text.c_str(), true,
+                        bold);
+      continue;
+    }
+    if (measureWrappedFixed(renderer, font, labels[i], textWidth, 3, bold) > 2)
+      font = fonts.resolve(labels[i], UI_10_FONT_ID, bold);
+    const int lines = measureWrappedFixed(renderer, font, labels[i], textWidth, 2, bold);
+    const int lineHeight = renderer.getLineHeight(font);
+    const int textTop = rowTop + (rowHeight + centerOffset - lines * lineHeight) / 2;
+    wrappedFixed(renderer, font, left + 12, textTop, labels[i], textWidth, 2, lineHeight, bold, true, true);
   }
   renderer.setOrientation(orientation);
 }
@@ -735,7 +774,7 @@ bool hasVisibleText(const char* p) {
 // by every overview card during a render pass, so it must not fragment the C3's
 // no-PSRAM heap. Returns the number of lines drawn.
 static int wrappedFixed(const GfxRenderer& renderer, int fontId, int x, int y, const char* text, int maxWidth,
-                        int maxLines, int lineAdvance, EpdFontFamily::Style style, bool draw) {
+                        int maxLines, int lineAdvance, EpdFontFamily::Style style, bool draw, bool centered) {
   if (!text || !text[0] || maxWidth <= 0 || maxLines <= 0) return 0;
   const char* p = text;
   int drawn = 0;
@@ -809,7 +848,10 @@ static int wrappedFixed(const GfxRenderer& renderer, int fontId, int x, int y, c
       }
       strncat(line, dots, sizeof(line) - strlen(line) - 1);
     }
-    if (draw) renderer.drawText(fontId, x, y + drawn * lineAdvance, line, true, style);
+    if (draw) {
+      const int lineX = centered ? x + (maxWidth - renderer.getTextWidth(fontId, line, style)) / 2 : x;
+      renderer.drawText(fontId, lineX, y + drawn * lineAdvance, line, true, style);
+    }
     drawn++;
     if (consumed == 0) break;
     p += consumed;

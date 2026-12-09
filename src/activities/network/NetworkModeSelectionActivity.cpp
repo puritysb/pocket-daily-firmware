@@ -6,8 +6,11 @@
 #include "MappedInputManager.h"
 #include "components/UITheme.h"
 #include "components/UiAppHelpers.h"
+#include "pocket_daily/home/HomeDrawing.h"
+#include "util/UiCjkFont.h"
 
 namespace fui = freeink::ui;
+namespace TouchFooter = PocketDaily::HomeDraw;
 
 namespace {
 constexpr StrId POCKET_ITEMS[] = {StrId::STR_POCKET_WIFI, StrId::STR_POCKET_DIRECT, StrId::STR_CHECK_UPDATES};
@@ -82,9 +85,13 @@ void NetworkModeSelectionActivity::activateIndex(const int index) {
 
 void NetworkModeSelectionActivity::buildScreen(UiScreen& screen) {
   const auto& metrics = UITheme::getInstance().getMetrics();
+  const int footerHeight = usesTouchFooter()
+                               ? renderer.getScreenHeight() -
+                                     TouchFooter::touchActionsTop(renderer, TouchFooter::TouchActionLayout::FullWidth)
+                               : metrics.buttonHintsHeight;
   // Content below the GUI.drawHeader band, above the button hints.
   screen.setContentMarginFromScreen(fui::Insets{static_cast<int16_t>(metrics.topPadding + metrics.headerHeight), 0,
-                                                static_cast<int16_t>(metrics.buttonHintsHeight), 0});
+                                                static_cast<int16_t>(footerHeight), 0});
   screen.spacer(static_cast<int16_t>(metrics.verticalSpacing));
 
   // rowItems_ was built once in the constructor and is reused here on every
@@ -96,8 +103,38 @@ void NetworkModeSelectionActivity::buildScreen(UiScreen& screen) {
   props.inputMask = fui::InputTouch;  // physical buttons stay in loop()
   props.subtitleText = screen.theme().smallText;
   props.subtitleText.maxLines = 2;
+  if (usesTouchFooter()) {
+    props.rowHeight = static_cast<int16_t>(footerHeight);
+    props.rowGap = static_cast<int16_t>(metrics.verticalSpacing);
+  }
   syncListViewport(screen, props);
   screen.list(props);
+}
+
+bool NetworkModeSelectionActivity::usesTouchFooter() const { return pocketSync && mappedInput.hasTouch(); }
+
+bool NetworkModeSelectionActivity::handleCustomInput() {
+  int x = 0;
+  int y = 0;
+  if (!usesTouchFooter() || !mappedInput.wasScreenTapped(x, y) ||
+      TouchFooter::touchActionAt(renderer, x, y, TouchFooter::TouchActionLayout::FullWidth) < 0)
+    return false;
+  app.clearTapFlash();
+  onCancel();
+  return true;
+}
+
+void NetworkModeSelectionActivity::drawFooter() {
+  if (!usesTouchFooter()) {
+    UiListActivity::drawFooter();
+    return;
+  }
+  const TouchFooter::FontResolver fonts{
+      &renderer, [](void* context, const char* text, int fallback, EpdFontFamily::Style style) {
+        return UiCjkFont::fontForText(*static_cast<GfxRenderer*>(context), text, fallback, style);
+      }};
+  TouchFooter::drawTouchActions(renderer, fonts, tr(STR_BACK), nullptr, nullptr, nullptr,
+                                TouchFooter::TouchActionLayout::FullWidth);
 }
 
 void NetworkModeSelectionActivity::onModeSelected(NetworkMode mode) {

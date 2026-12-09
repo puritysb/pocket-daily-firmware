@@ -416,8 +416,28 @@ void PocketDailyActivity::handleButtons() {
   const bool touchControls = gpio.hasTouchPanel();
   int tapX = 0;
   int tapY = 0;
-  const bool tapped = touchControls && mappedInput.wasScreenTapped(tapX, tapY);
-  const int footer = tapped ? PocketDaily::HomeDraw::touchActionAt(renderer, tapX, tapY) : -1;
+  int footer = -1;
+  bool tapContent = false;
+  float touchX = 0;
+  float touchY = 0;
+  if (touchControls && gpio.wasTouchTap(touchX, touchY)) {
+    RenderLock lock(*this);
+    if (mappedInput.wasScreenTapped(tapX, tapY)) {
+      constexpr auto layout = PocketDaily::HomeDraw::TouchActionLayout::Adaptive;
+      const auto orientation = renderer.getOrientation();
+      if (touchFooterLandscape) {
+        // The activity owns portrait coordinates even while its desk clock is painted sideways.
+        const int rotatedX = renderer.getScreenHeight() - 1 - tapY;
+        tapY = tapX;
+        tapX = rotatedX;
+        renderer.setOrientation(GfxRenderer::Orientation::LandscapeClockwise);
+      }
+      footer = PocketDaily::HomeDraw::touchActionAt(renderer, tapX, tapY, layout);
+      tapContent = tapY < PocketDaily::HomeDraw::touchActionsTop(renderer, layout) &&
+                   tapY >= UITheme::getInstance().getMetrics().topPadding;
+      renderer.setOrientation(orientation);
+    }
+  }
 
   // On button-only readers the Home labels follow the physical front positions.
   if (gpio.wasPressed(HalGPIO::BTN_BACK)) backPressMs = millis();
@@ -518,8 +538,6 @@ void PocketDailyActivity::handleButtons() {
   const bool previous = mappedInput.wasReleased(Btn::Up) || swipe == MappedInputManager::SwipeDir::Right;
   const bool next = mappedInput.wasReleased(Btn::Down) || swipe == MappedInputManager::SwipeDir::Left;
   const bool confirm = touchControls ? mappedInput.wasReleased(Btn::Confirm) : gpio.wasReleased(HalGPIO::BTN_CONFIRM);
-  const bool tapContent = tapped && tapY < PocketDaily::HomeDraw::touchActionsTop(renderer) &&
-                          tapY >= UITheme::getInstance().getMetrics().topPadding;
   if (choosingView) {
     if (previous || next) {
       viewChoice = (viewChoice + (previous ? sections - 1 : 1)) % sections;
@@ -842,6 +860,9 @@ void PocketDailyActivity::renderOverview(const OverviewRow* rows, int n) {
   PocketDaily::Home::HomeView view;
   view.isX3 = gpio.deviceIsX3();
   view.touchControls = gpio.hasTouchPanel();
+  view.adaptiveTouchControls = view.touchControls;
+  touchFooterLandscape = view.touchControls && !choosingView && (fullClock || profile.deskClock()) &&
+                         profile.clockPage() == HomeItem::ClockLandscape;
   if (view.touchControls && choosingView) view.viewTargets = touchViewTargets;
   view.rows = homeRows;
   view.count = std::min(n, kOverviewCap);
@@ -929,9 +950,23 @@ void PocketDailyActivity::renderPocketCard(const PocketDaily::Card& card) {
   const int qFont = fontForText(UI_12_FONT_ID, card.question);
   const int qAdvance = renderer.getLineHeight(qFont) + 5;
   const int optionAdvance = renderer.getLineHeight(UI_10_FONT_ID) + 7;
+  const bool touch = gpio.hasTouchPanel();
+  constexpr auto touchLayout = PocketDaily::HomeDraw::TouchActionLayout::Adaptive;
   const int hintTop =
-      gpio.hasTouchPanel() ? PocketDaily::HomeDraw::touchActionsTop(renderer) : pageH - m.buttonHintsHeight - 6;
-  const int optionsTop = hintTop - card.choiceCount * optionAdvance - 6;
+      touch ? PocketDaily::HomeDraw::touchActionsTop(renderer, touchLayout) : pageH - m.buttonHintsHeight - 6;
+  int optionsHeight = card.choiceCount * optionAdvance;
+  int choiceHeights[3]{};
+  if (touch) {
+    optionsHeight = 0;
+    for (uint8_t i = 0; i < card.choiceCount; ++i) {
+      const char* label = card.choices[i].label;
+      const int font = fontForText(UI_10_FONT_ID, label);
+      const int lines = PocketDaily::HomeDraw::measureWrappedFixed(renderer, font, label, w - pad * 2 - 30, 3);
+      choiceHeights[i] = lines * renderer.getLineHeight(font) + 7;
+      optionsHeight += choiceHeights[i];
+    }
+  }
+  const int optionsTop = hintTop - optionsHeight - 6;
   auto qLines = renderer.wrappedText(qFont, card.question, w - pad * 2, 6);
   for (const auto& line : qLines) {
     if (y + qAdvance > optionsTop - lineS - 10) break;
@@ -958,11 +993,27 @@ void PocketDailyActivity::renderPocketCard(const PocketDaily::Card& card) {
 
   y = optionsTop;
   char hints[3][24] = {{0}, {0}, {0}};
+  const char* touchLabels[3]{};
+  const auto fonts = homeEnv().labels;
   for (uint8_t i = 0; i < card.choiceCount; i++) {
     const char* label = card.choices[i].label;
     const int font = fontForText(UI_10_FONT_ID, label);
     char row[64];
     snprintf(row, sizeof(row), "[%u] %s", (unsigned)(i + 2), label);
+    if (touch) {
+      char number[8];
+      snprintf(number, sizeof(number), "[%u]", (unsigned)(i + 2));
+      renderer.drawText(UI_10_FONT_ID, pad, y, number, true);
+      PocketDaily::HomeDraw::drawWrappedFixed(renderer, font, pad + 30, y, label, w - pad * 2 - 30, 3,
+                                              renderer.getLineHeight(font));
+      const int buttonFont = fonts.resolve(label, UI_12_FONT_ID, EpdFontFamily::BOLD);
+      const int lines =
+          PocketDaily::HomeDraw::measureWrappedFixed(renderer, buttonFont, label, w / 2 - 24, 3, EpdFontFamily::BOLD);
+      snprintf(hints[i], sizeof(hints[i]), "%u", (unsigned)(i + 2));
+      touchLabels[i] = lines <= 2 ? label : hints[i];
+      y += choiceHeights[i];
+      continue;
+    }
     renderer.drawText(font, pad, y, renderer.truncatedText(font, row, w - pad * 2).c_str(), true);
     if (hasCJK(label) || strlen(label) >= sizeof(hints[i]))
       snprintf(hints[i], sizeof(hints[i]), "%u", (unsigned)(i + 2));
@@ -971,8 +1022,9 @@ void PocketDailyActivity::renderPocketCard(const PocketDaily::Card& card) {
     y += renderer.getLineHeight(font) + 7;
   }
   const auto* dismiss = card.choiceCount == 0 ? tr(STR_POCKET_DONE) : tr(STR_POCKET_LATER);
-  if (gpio.hasTouchPanel())
-    PocketDaily::HomeDraw::drawTouchActions(renderer, homeEnv().labels, dismiss, hints[0], hints[1], hints[2]);
+  if (touch)
+    PocketDaily::HomeDraw::drawTouchActions(renderer, fonts, dismiss, touchLabels[0], touchLabels[1], touchLabels[2],
+                                            touchLayout);
   else
     GUI.drawButtonHints(renderer, dismiss, hints[0], hints[1], hints[2]);
   renderer.displayBuffer();
@@ -1019,6 +1071,10 @@ void PocketDailyActivity::renderGlance(GlanceReason reason) {
   view.isSleep = isSleep;
   if (isSleep && SETTINGS.sleepWakeIndicator)
     view.contentTopInset = PowerWakeCue::portraitContentTop(gpio.deviceIsX3());
+  if (!isSleep && gpio.hasTouchPanel())
+    view.contentBottomInset =
+        renderer.getScreenHeight() -
+        PocketDaily::HomeDraw::touchActionsTop(renderer, PocketDaily::HomeDraw::TouchActionLayout::Adaptive);
   view.headerMeta = glanceHeaderMeta[0] ? glanceHeaderMeta : nullptr;
   view.glance = &g;
   view.reading = {renderReadingSnapshot.valid, renderReadingSnapshot.title, renderReadingSnapshot.author,
@@ -1050,7 +1106,7 @@ void PocketDailyActivity::renderGlance(GlanceReason reason) {
     // use physical buttons, so applying the logical reader remap mislabels them.
     if (gpio.hasTouchPanel())
       PocketDaily::HomeDraw::drawTouchActions(renderer, homeEnv().labels, tr(STR_POCKET_HOME), tr(STR_LIBRARY), nullptr,
-                                              tr(STR_POCKET_SYNC));
+                                              tr(STR_POCKET_SYNC), PocketDaily::HomeDraw::TouchActionLayout::Adaptive);
     else
       GUI.drawButtonHints(renderer, tr(STR_POCKET_HOME), tr(STR_POCKET_SYNC), tr(STR_LIBRARY), tr(STR_POCKET_SYNC));
     renderer.displayBuffer();
@@ -1073,6 +1129,7 @@ bool PocketDailyActivity::paintSleepFrame() {
 }
 
 void PocketDailyActivity::render(RenderLock&&) {
+  touchFooterLandscape = false;
   // Assume a non-ambient face until the Ambient branch below proves otherwise;
   // every other path (sleep frame, Card, Overview) must not leave Confirm bound
   // to "resume reading".

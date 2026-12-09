@@ -16,11 +16,12 @@ class GfxRenderer;
 namespace PocketDaily::HomeDraw {
 
 struct FontResolver;
+enum class TouchActionLayout { FourSlots, FullWidth, Adaptive };
 // Geometry shared by the touch footer and the activity's tap routing.
-int touchActionsTop(const GfxRenderer& renderer);
-int touchActionAt(const GfxRenderer& renderer, int x, int y);
+int touchActionsTop(const GfxRenderer& renderer, TouchActionLayout layout = TouchActionLayout::FourSlots);
+int touchActionAt(const GfxRenderer& renderer, int x, int y, TouchActionLayout layout = TouchActionLayout::FourSlots);
 void drawTouchActions(GfxRenderer& renderer, const FontResolver& fonts, const char* first, const char* second,
-                      const char* third, const char* fourth);
+                      const char* third, const char* fourth, TouchActionLayout layout = TouchActionLayout::FourSlots);
 // Picks the font that can draw `text` (the device swaps to an installed SD
 // CJK font; the host preview to its bundled font), else `fallback`.
 struct FontResolver {

@@ -168,6 +168,7 @@ ClockDetail clockDetail(const DailyProfile::Profile& profile, const DeskClock& c
 struct HomeView {
   bool isX3 = true;
   bool touchControls = false;
+  bool adaptiveTouchControls = false;
   const Row* rows = nullptr;
   int count = 0;
   int selected = 0;
@@ -197,6 +198,7 @@ void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& env);
 struct BriefView {
   bool isSleep = true;
   int contentTopInset = 0;                      // reserved for the physical wake cue when present
+  int contentBottomInset = 0;                   // reserved for touch actions on the awake ambient screen
   const char* headerMeta = nullptr;             // snapshot date/sync, nullptr when powered off
   const PocketDaily::Glance* glance = nullptr;  // required
   Reading reading;

@@ -33,8 +33,11 @@ class NetworkModeSelectionActivity final : public UiListActivity {
 
  private:
   const bool pocketSync;
+  bool usesTouchFooter() const;
   int listCount() const override;
   void buildScreen(UiScreen& screen) override;
+  bool handleCustomInput() override;
+  void drawFooter() override;
   void activateIndex(int index) override;
   void onBackButton() override { onCancel(); }
   const char* headerTitle() const override;

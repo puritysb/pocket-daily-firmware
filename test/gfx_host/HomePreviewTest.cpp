@@ -133,6 +133,21 @@ TEST_P(HomePreview, DefaultHomeAndBriefDrawDeterministically) {
   EXPECT_EQ(brief(defaults()), sleep);
 }
 
+TEST_P(HomePreview, SelectsAdaptiveHomeWithoutChangingEarlierPreviewRevisions) {
+  ASSERT_EQ(pdui_set_interface_revision(context.get(), 7), PDUI_OK);
+  const auto buttons = home(defaults());
+  ASSERT_EQ(pdui_set_interface_revision(context.get(), 8), PDUI_OK);
+  const auto earlierTouch = home(defaults());
+  ASSERT_EQ(pdui_set_interface_revision(context.get(), 9), PDUI_OK);
+  const auto adaptiveTouch = home(defaults());
+  EXPECT_NE(adaptiveTouch, earlierTouch);
+  EXPECT_NE(adaptiveTouch, buttons);
+  ASSERT_EQ(pdui_set_interface_revision(context.get(), 8), PDUI_OK);
+  EXPECT_EQ(home(defaults()), earlierTouch);
+  ASSERT_EQ(pdui_set_interface_revision(context.get(), 7), PDUI_OK);
+  EXPECT_EQ(home(defaults()), buttons);
+}
+
 TEST_P(HomePreview, DailyMessageChangesHomeAndLeavesBriefAlone) {
   auto profile = defaults();
   profile.home_items[0] = 14;  // Reading dashboard
@@ -575,6 +590,70 @@ TEST(HomeTouchControls, FooterHitAreasAndPickerRowsFitBothPortraitPanelSizes) {
     EXPECT_LT(targets[0][1], targets[1][0]);
     EXPECT_LT(targets[1][1], top);
     EXPECT_TRUE(panel.guardsIntact());
+  }
+}
+
+TEST(HomeTouchControls, FullWidthSyncFooterAcceptsTapsAcrossSupportedPanels) {
+  namespace Drawing = PocketDaily::HomeDraw;
+  constexpr auto fullWidth = Drawing::TouchActionLayout::FullWidth;
+  for (const auto width : {480, 552}) {
+    HalDisplay panel(width == 480 ? 800 : 768, width);
+    GfxRenderer renderer(panel);
+    renderer.begin();
+    PocketUIHost::registerUiFonts(renderer);
+    renderer.setOrientation(GfxRenderer::Orientation::Portrait);
+    const int top = Drawing::touchActionsTop(renderer, fullWidth);
+    const int height = renderer.getScreenHeight();
+    EXPECT_GE(height - top - 8, 44);
+    for (const auto x : {width / 8, width / 2, width * 7 / 8}) {
+      EXPECT_EQ(Drawing::touchActionAt(renderer, x, top + 3, fullWidth), -1);
+      EXPECT_EQ(Drawing::touchActionAt(renderer, x, top + 4, fullWidth), 0);
+      EXPECT_EQ(Drawing::touchActionAt(renderer, x, height - 5, fullWidth), 0);
+      EXPECT_EQ(Drawing::touchActionAt(renderer, x, height - 4, fullWidth), -1);
+    }
+    EXPECT_EQ(Drawing::touchActionAt(renderer, 5, top + 20, fullWidth), -1);
+    EXPECT_EQ(Drawing::touchActionAt(renderer, width - 6, top + 20, fullWidth), -1);
+    renderer.clearScreen();
+    Drawing::drawTouchActions(renderer, {}, "Exit", nullptr, nullptr, nullptr, fullWidth);
+    EXPECT_TRUE(panel.guardsIntact());
+  }
+}
+
+TEST(HomeTouchControls, AdaptiveFooterFitsTranslatedLabelsAndUsesTheSameGridForTaps) {
+  namespace Drawing = PocketDaily::HomeDraw;
+  constexpr auto layout = Drawing::TouchActionLayout::Adaptive;
+  constexpr auto bold = EpdFontFamily::BOLD;
+  for (const auto width : {480, 552}) {
+    HalDisplay panel(width == 480 ? 800 : 768, width);
+    GfxRenderer renderer(panel);
+    renderer.begin();
+    PocketUIHost::registerUiFonts(renderer);
+    for (const auto orientation :
+         {GfxRenderer::Orientation::Portrait, GfxRenderer::Orientation::PortraitInverted,
+          GfxRenderer::Orientation::LandscapeClockwise, GfxRenderer::Orientation::LandscapeCounterClockwise}) {
+      renderer.setOrientation(orientation);
+      const int screenWidth = renderer.getScreenWidth();
+      const int height = renderer.getScreenHeight();
+      const int top = Drawing::touchActionsTop(renderer, layout);
+      const int columns = screenWidth < height ? 2 : 4;
+      const int rowHeight = (height - top) / (4 / columns);
+      ASSERT_GE(rowHeight - 8, 44);
+      for (int slot = 0; slot < 4; ++slot) {
+        const int x = screenWidth * (2 * (slot % columns) + 1) / (2 * columns);
+        const int y = top + slot / columns * rowHeight;
+        EXPECT_EQ(Drawing::touchActionAt(renderer, x, y + 3, layout), -1);
+        EXPECT_EQ(Drawing::touchActionAt(renderer, x, y + rowHeight / 2, layout), slot);
+        EXPECT_EQ(Drawing::touchActionAt(renderer, x, y + rowHeight - 4, layout), -1);
+      }
+      const int textWidth = screenWidth / columns - 24;
+      for (const char* label : {"CrossPoint", "Bibliothèque", "Библиотека", "Kiválasztás", "Read offline"}) {
+        EXPECT_LE(Drawing::measureWrappedFixed(renderer, UI_12_FONT_ID, label, textWidth, 3, bold), 2) << label;
+      }
+      renderer.clearScreen();
+      Drawing::drawTouchActions(renderer, {}, "CrossPoint", "Bibliothèque", "Kiválasztás", "Read offline", layout);
+      EXPECT_EQ(renderer.getOrientation(), orientation);
+      EXPECT_TRUE(panel.guardsIntact());
+    }
   }
 }
 

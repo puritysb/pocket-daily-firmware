@@ -92,10 +92,12 @@ earlier revision. Actual Sleep frames show the wake cue only when enabled.
 The connected Sync presentation omits the wake cue. The snapshot schema and
 C ABI are unchanged.
 
-Touch readers with `homeInterfaces: 8` use the same rendered action buttons as
-physical Home, including the optional Views button. The companion selects that
-layout through the existing interface-revision setter. Four-key models continue
-to advertise revision 7. Revision 8 uses the same PDLI schema 5.
+Touch readers with `homeInterfaces: 9` use a two-column action grid in
+portrait and a single row in landscape. Buttons share their geometry with tap
+routing and wrap labels to two centered lines when needed. The device reserves
+the action band before laying out Home content. The app keeps the earlier
+four-slot touch footer for revision 8. Four-key models advertise revision 7.
+All three revisions use PDLI schema 5 and the existing C interface.
 
 ## Opt-in schema 5: multiple cover assets and dated agenda
 

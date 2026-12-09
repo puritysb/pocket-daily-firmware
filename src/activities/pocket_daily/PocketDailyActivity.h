@@ -150,6 +150,7 @@ class PocketDailyActivity final : public Activity {
 
   ViewMode viewMode = ViewMode::Overview;
   int touchViewTargets[4][2]{};
+  bool touchFooterLandscape = false;
   enum class ClockRefresh : uint8_t { Off, Day, Minute, Animated, Dashboard };
   std::atomic<ClockRefresh> clockRefresh{ClockRefresh::Off};
   bool lastNeedsTime = false;
