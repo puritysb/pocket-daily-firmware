@@ -109,11 +109,13 @@ String buildStatusJson(const StatusInputs& in) {
   if (isSyncProfile(in.profile)) doc["readerFiles"] = 4;
   // GET/POST /api/pocket/v1/reading (docs/reading-progress-v1.md), Sync profiles only.
   if (isSyncProfile(in.profile)) doc["readingProgress"] = 1;
+#ifdef POCKET_EXPERIMENTAL_READER_TOOLS
   // GET /api/pocket/v1/clippings and POST /api/pocket/v1/clippings/delete, Sync profiles only.
   if (isSyncProfile(in.profile)) doc["clippings"] = 1;
 #if FREEINK_DEVICE_STICKY
   // Sticky AI Agent routes (/api/pocket/v1/ai/*), Sync profiles only.
   if (isSyncProfile(in.profile)) doc["stickyAi"] = 1;
+#endif
 #endif
   // GET /api/fonts, POST /api/fonts/delete and font-only /api/settings
   // (docs/reader-fonts-v1.md), Same Wi-Fi companion only.

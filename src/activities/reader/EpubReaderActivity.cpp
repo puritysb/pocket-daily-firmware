@@ -56,7 +56,7 @@
 #include "pocket_daily/boot/TrialReader.h"
 #include "pocket_daily/dev/ScreenCapture.h"
 #include "pocket_daily/nearby_sync/KeyboardRemote.h"
-#if FREEINK_DEVICE_STICKY
+#if defined(POCKET_EXPERIMENTAL_READER_TOOLS) && FREEINK_DEVICE_STICKY
 #include "activities/pocket_daily/StickyAiActivity.h"
 #endif
 #include "util/BookmarkUtil.h"
@@ -351,7 +351,11 @@ void EpubReaderActivity::showBuildPopup(GfxRenderer& renderer, int& pagesUntilFu
 }
 
 void EpubReaderActivity::openDictionaryWordSelect() {
+#ifdef POCKET_EXPERIMENTAL_READER_TOOLS
   openTextSelection(-1, -1, /*requireDictionary=*/!mappedInput.hasTouch());
+#else
+  openTextSelection(-1, -1, /*requireDictionary=*/true);
+#endif
 }
 
 void EpubReaderActivity::openTextSelection(const int initialTouchX, const int initialTouchY,
@@ -375,48 +379,50 @@ void EpubReaderActivity::openTextSelection(const int initialTouchX, const int in
   DictionaryWordSelectActivity::SelectionContext ctx;
   ctx.initialTouchX = initialTouchX;
   ctx.initialTouchY = initialTouchY;
+#ifdef POCKET_EXPERIMENTAL_READER_TOOLS
   ctx.allowClipping = mappedInput.hasTouch();
-#if FREEINK_DEVICE_STICKY
+#endif
+#if defined(POCKET_EXPERIMENTAL_READER_TOOLS) && FREEINK_DEVICE_STICKY
   ctx.allowAskAi = true;
 #endif
 
-  startActivityForResult(
-      std::make_unique<DictionaryWordSelectActivity>(renderer, mappedInput, std::move(page), orientedMarginLeft,
-                                                     orientedMarginTop, ctx),
-      [this](const ActivityResult& result) {
-        if (!result.isCancelled && std::holds_alternative<ClippingResult>(result.data)) {
-          const auto& clip = std::get<ClippingResult>(result.data);
-          if (clip.action == ClippingResult::Action::Clip && !clip.text.empty()) {
-            saveClipping(clip.text);
-          }
-#if FREEINK_DEVICE_STICKY
-          if (clip.action == ClippingResult::Action::AskAi && epub && section) {
-            PocketDaily::StickyAiActivity::Context aiCtx;
-            aiCtx.isBookMode = true;
-            aiCtx.bookPath = epub->getPath();
-            aiCtx.bookDigest = KOReaderDocumentId::calculate(aiCtx.bookPath);
-            aiCtx.bookTitle = epub->getTitle();
-            aiCtx.bookAuthor = epub->getAuthor();
-            aiCtx.spineIndex = static_cast<uint16_t>(std::max(0, currentSpineIndex));
-            aiCtx.page = static_cast<uint16_t>(std::max(0, section->currentPage));
-            const int totalPages = section->estimatedTotalPages();
-            const float frac =
-                totalPages > 0 ? static_cast<float>(section->currentPage) / static_cast<float>(totalPages) : 0.0f;
-            aiCtx.percent = static_cast<uint8_t>(
-                clampPercent(static_cast<int>(currentSpineInfo().bookProgress(frac) * 100.0f + 0.5f)));
-            aiCtx.xpointer = ProgressMapper::toSavedProgress(epub, getCurrentPosition()).xpath;
-            aiCtx.selectedText = clip.text;
-            aiCtx.pageExcerpt = section->getTextFromSectionFile();
-            auto ai = makeUniqueNoThrow<PocketDaily::StickyAiActivity>(renderer, mappedInput, std::move(aiCtx));
-            if (ai) {
-              startActivityForResult(std::move(ai), [this](const ActivityResult&) { requestUpdate(); });
-              return;
-            }
-          }
-#endif
+  auto picker = makeUniqueNoThrow<DictionaryWordSelectActivity>(renderer, mappedInput, std::move(page),
+                                                                orientedMarginLeft, orientedMarginTop, ctx);
+  if (!picker) return;
+  startActivityForResult(std::move(picker), [this](const ActivityResult& result) {
+    if (!result.isCancelled && std::holds_alternative<ClippingResult>(result.data)) {
+      const auto& clip = std::get<ClippingResult>(result.data);
+      if (clip.action == ClippingResult::Action::Clip && !clip.text.empty()) {
+        saveClipping(clip.text);
+      }
+#if defined(POCKET_EXPERIMENTAL_READER_TOOLS) && FREEINK_DEVICE_STICKY
+      if (clip.action == ClippingResult::Action::AskAi && epub && section) {
+        PocketDaily::StickyAiActivity::Context aiCtx;
+        aiCtx.isBookMode = true;
+        aiCtx.bookPath = epub->getPath();
+        aiCtx.bookDigest = KOReaderDocumentId::calculate(aiCtx.bookPath);
+        aiCtx.bookTitle = epub->getTitle();
+        aiCtx.bookAuthor = epub->getAuthor();
+        aiCtx.spineIndex = static_cast<uint16_t>(std::max(0, currentSpineIndex));
+        aiCtx.page = static_cast<uint16_t>(std::max(0, section->currentPage));
+        const int totalPages = section->estimatedTotalPages();
+        const float frac =
+            totalPages > 0 ? static_cast<float>(section->currentPage) / static_cast<float>(totalPages) : 0.0f;
+        aiCtx.percent =
+            static_cast<uint8_t>(clampPercent(static_cast<int>(currentSpineInfo().bookProgress(frac) * 100.0f + 0.5f)));
+        aiCtx.xpointer = ProgressMapper::toSavedProgress(epub, getCurrentPosition()).xpath;
+        aiCtx.selectedText = clip.text;
+        aiCtx.pageExcerpt = section->getTextFromSectionFile();
+        auto ai = makeUniqueNoThrow<PocketDaily::StickyAiActivity>(renderer, mappedInput, std::move(aiCtx));
+        if (ai) {
+          startActivityForResult(std::move(ai), [this](const ActivityResult&) { requestUpdate(); });
+          return;
         }
-        requestUpdate();
-      });
+      }
+#endif
+    }
+    requestUpdate();
+  });
 }
 
 void EpubReaderActivity::saveClipping(const std::string& text) {
@@ -451,6 +457,7 @@ bool EpubReaderActivity::handleFrontlightEdgeSwipe() {
   const auto dir = mappedInput.wasSwipe(&sx, &sy);
   if (dir != MappedInputManager::SwipeDir::Up && dir != MappedInputManager::SwipeDir::Down) return false;
 
+  RenderLock lock(*this);
   const int screenW = renderer.getScreenWidth();
   const int edgeW = std::max(48, (screenW * 18) / 100);
   const bool leftEdge = sx < edgeW;
@@ -736,6 +743,7 @@ void EpubReaderActivity::loop() {
   }
 
   if (showFrontlightMessage && (millis() - frontlightMessageTime) >= ReaderUtils::BOOKMARK_MESSAGE_DURATION_MS) {
+    RenderLock lock(*this);
     showFrontlightMessage = false;
     requestUpdate();
   }
@@ -880,6 +888,7 @@ void EpubReaderActivity::loop() {
     }
   }
 
+#ifdef POCKET_EXPERIMENTAL_READER_TOOLS
   // Touch long-press on a word opens text selection (lookup / range highlight / save quote)
   // without interfering with normal page taps, links, or menu gestures.
   if (!atEndOfBook && section && SETTINGS.touchReaderControls && mappedInput.hasTouch()) {
@@ -891,6 +900,8 @@ void EpubReaderActivity::loop() {
       return;
     }
   }
+
+#endif
 
   // Link taps take priority over the reader-menu and page-turn zones.
   if (!atEndOfBook && !currentPageLinks.empty() && SETTINGS.touchReaderControls && mappedInput.hasTouch()) {

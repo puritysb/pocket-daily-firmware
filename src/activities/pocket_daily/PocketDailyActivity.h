@@ -16,7 +16,7 @@
 #include <cstring>
 #include <memory>
 #include <string>
-#if FREEINK_CAP_TEMP_HUMIDITY
+#if defined(POCKET_EXPERIMENTAL_READER_TOOLS) && FREEINK_CAP_TEMP_HUMIDITY
 #include <EnvironmentSensor.h>
 #endif
 
@@ -143,10 +143,10 @@ class PocketDailyActivity final : public Activity {
   bool closePocketCard(const PocketDaily::Card& card);
   void renderOverview(const OverviewRow* rows, int n);
   void renderPocketCard(const PocketDaily::Card& card);
-#if FREEINK_CAP_TEMP_HUMIDITY
+#if defined(POCKET_EXPERIMENTAL_READER_TOOLS) && FREEINK_CAP_TEMP_HUMIDITY
   EnvironmentSensor envSensor;
 #endif
-#if FREEINK_DEVICE_STICKY
+#if defined(POCKET_EXPERIMENTAL_READER_TOOLS) && FREEINK_DEVICE_STICKY
   void openStickyAi();
   void drawStickyTopStrip() const;
 #endif

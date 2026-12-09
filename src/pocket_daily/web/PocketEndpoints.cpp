@@ -174,6 +174,7 @@ bool admitContentOperation(WebServer& server, const RouteDeps& d, char (&deviceI
   return admitOperationFor(server, d, deviceId, claimed.c_str());
 }
 
+#ifdef POCKET_EXPERIMENTAL_READER_TOOLS
 void handleGetClippings(WebServer& server, const RouteDeps& d) {
   char deviceId[9];
   if (!admitContentOperation(server, d, deviceId)) return;
@@ -212,6 +213,7 @@ void handleDeleteClipping(WebServer& server, const RouteDeps& d) {
   server.send(removed ? 200 : 404, "application/json", removed ? "{\"deleted\":true}" : "{\"deleted\":false}");
 }
 
+#if FREEINK_DEVICE_STICKY
 void handleGetAiPending(WebServer& server, const RouteDeps& d) {
   char deviceId[9];
   if (!admitContentOperation(server, d, deviceId)) return;
@@ -270,6 +272,9 @@ void handlePostAiAnswer(WebServer& server, const RouteDeps& d) {
   server.sendHeader("Cache-Control", "no-store");
   server.send(200, "application/json", "{\"saved\":true}");
 }
+
+#endif
+#endif
 
 bool contentRevisionArgument(WebServer& server, const String& revision) {
   if (revision.length() == 64 && Content::validRevision(revision.c_str())) return true;
@@ -2731,6 +2736,7 @@ void configurePocketRoutes(Routes& routes, WebServer& server, const RouteDeps& d
       note(*deps);
       handleReadingOffer(*server, *deps);
     });
+#ifdef POCKET_EXPERIMENTAL_READER_TOOLS
     routes.on("/api/pocket/v1/clippings", HTTP_GET, [server = &server, deps = &d] {
       note(*deps);
       handleGetClippings(*server, *deps);
@@ -2739,6 +2745,7 @@ void configurePocketRoutes(Routes& routes, WebServer& server, const RouteDeps& d
       note(*deps);
       handleDeleteClipping(*server, *deps);
     });
+#if FREEINK_DEVICE_STICKY
     routes.on("/api/pocket/v1/ai/pending", HTTP_GET, [server = &server, deps = &d] {
       note(*deps);
       handleGetAiPending(*server, *deps);
@@ -2751,6 +2758,8 @@ void configurePocketRoutes(Routes& routes, WebServer& server, const RouteDeps& d
       note(*deps);
       handlePostAiAnswer(*server, *deps);
     });
+#endif
+#endif
   }
   if (d.profile == Profile::POCKET_SYNC || d.profile == Profile::COMPANION) {
     routes.on("/api/pocket/v1/preferences", HTTP_GET, [server = &server, deps = &d] {

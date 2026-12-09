@@ -3,9 +3,7 @@
 ## Pocket Daily 1.4.0 candidate
 
 The next production candidate is 1.4.0. The 1.3.1 CI images and field
-observations below remain the evidence for those exact images. In particular,
-the X4 Pro's staged `/update.bin` from that trial is still 1.3.1 until a
-new transfer succeeds.
+observations below remain the evidence for those exact images.
 
 Build a fresh candidate from main. On the X4 Pro running 1.3.1, send the
 matching 1.4.0 image from the app and verify that leaving Sync offers the
@@ -14,6 +12,47 @@ keys, clock sync, Same Wi-Fi reconnection and frontlight recovery on that
 same candidate. Keep the Sticky migration and acceptance checks below. Use
 the same verified A4 image on Frontlight and Lite when both units are available.
 Only record approvals against the exact CI image and SHA-256 tested.
+
+### Separate-session changes in the 1.4.0 candidate
+
+The production candidate includes the wider EPUB pre-layout window on
+PSRAM-equipped boards and the EPUB frontlight edge gesture on touch readers
+with a frontlight. In portrait reading, swipe vertically along the left edge
+to adjust brightness and along the right edge to adjust warmth where the
+hardware supports it. The Default Home remains CrossPoint for a fresh
+settings file. Readers with a saved startup setting keep that choice.
+
+Quote capture and sync, Sticky microphone recording, the AI bridge and the
+Sticky sensor strip are development experiments. Shipping configurations omit
+`POCKET_EXPERIMENTAL_READER_TOOLS`, which leaves those controls and LAN routes
+disabled. Sticky AI uses visual feedback, with no buzzer calls. Before enabling
+the experiments for users, design permission and peer authentication for
+recordings and book excerpts, and document what external processing sends.
+
+### 1.4.0 Same Wi-Fi follow-up (2026-12-10 KST)
+
+[Main CI 48326749429](https://github.com/puritysb/pocket-daily-firmware/actions/runs/48326749429)
+passed for `456fc57c`. The app staged the X4 Pro image as `/update.bin` and
+the Sticky image as `/pocket-daily.bin`.
+
+- **X4 Pro** reconnected on Same Wi-Fi with the same device ID, version 1.4.0
+  and Home revision 9. The clock write returned HTTP 204. The reader layout
+  read-back returned HTTP 200 and its local date and minute matched the Mac.
+  The reported frontlight settings matched the pre-transfer values. Physical
+  touch, both side keys and visible light recovery across Sync remain open
+  on this candidate.
+- **Sticky** first answered on Same Wi-Fi as CrossPoint 2.0.0. A fresh SD
+  read-back of `/pocket-daily.bin` returned 6,233,408 bytes with the exact CI
+  SHA-256. The owner installed that file again and confirmed Pocket Daily
+  1.4.0 in About. The same physical Sticky then returned on Same Wi-Fi,
+  matched its USB-derived identity, and reported 1.4.0 with Home revision 9.
+  Its clock write returned HTTP 204. The layout read-back returned HTTP 200
+  and its local date and minute matched the Mac. Physical touch and key use
+  remain open on this image.
+
+The local receipt is `build/reader-ci-1.4.0/field-validation-dec10.json`.
+Both A4 variants still require physical verification on their shared image
+before tagging or publication.
 
 The [1.0.0 candidate record](release-1.0.0-candidate.md) preserves the earlier
 exact-image results. Historical 0.1.0 results below keep their original image scope.

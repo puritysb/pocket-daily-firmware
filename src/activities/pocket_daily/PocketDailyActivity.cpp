@@ -43,7 +43,7 @@
 #include "util/CjkScript.h"
 #include "util/PowerWakeCue.h"
 #include "util/UiCjkFont.h"
-#if FREEINK_DEVICE_STICKY
+#if defined(POCKET_EXPERIMENTAL_READER_TOOLS) && FREEINK_DEVICE_STICKY
 #include "activities/pocket_daily/StickyAiActivity.h"
 #endif
 
@@ -120,7 +120,7 @@ bool hasCJK(const char* s) {
 
 void PocketDailyActivity::onEnter() {
   Activity::onEnter();
-#if FREEINK_CAP_TEMP_HUMIDITY
+#if defined(POCKET_EXPERIMENTAL_READER_TOOLS) && FREEINK_CAP_TEMP_HUMIDITY
   envSensor.begin();
 #endif
 #ifdef ENABLE_DEV_REMOTE_FLASH
@@ -439,7 +439,7 @@ void PocketDailyActivity::handleButtons() {
         renderer.setOrientation(GfxRenderer::Orientation::LandscapeClockwise);
       }
       footer = PocketDaily::HomeDraw::touchActionAt(renderer, tapX, tapY, layout);
-#if FREEINK_DEVICE_STICKY
+#if defined(POCKET_EXPERIMENTAL_READER_TOOLS) && FREEINK_DEVICE_STICKY
       if (!choosingView && viewMode == ViewMode::Overview && tapY < 48 && tapX >= renderer.getScreenWidth() - 104) {
         renderer.setOrientation(orientation);
         openStickyAi();
@@ -933,7 +933,7 @@ void PocketDailyActivity::renderOverview(const OverviewRow* rows, int n) {
 #endif
   }
   PocketDaily::Home::renderHome(renderer, view, homeEnv());
-#if FREEINK_DEVICE_STICKY
+#if defined(POCKET_EXPERIMENTAL_READER_TOOLS) && FREEINK_DEVICE_STICKY
   if (!choosingView) drawStickyTopStrip();
 #endif
 #ifdef ENABLE_DEV_REMOTE_FLASH
@@ -950,7 +950,7 @@ int PocketDailyActivity::drawAppCardImage(const char* cardId, int x, int y, int 
   return PocketDaily::Home::drawContentCardImage(renderer, appContent, cardId, x, y, width, height);
 }
 
-#if FREEINK_DEVICE_STICKY
+#if defined(POCKET_EXPERIMENTAL_READER_TOOLS) && FREEINK_DEVICE_STICKY
 void PocketDailyActivity::openStickyAi() {
   PocketDaily::StickyAiActivity::Context ctx;
   ctx.isBookMode = false;
@@ -974,7 +974,7 @@ void PocketDailyActivity::drawStickyTopStrip() const {
   renderer.drawText(UI_12_FONT_ID, pillX + std::max(4, (pillW - tw) / 2), pillY + std::max(2, (pillH - th) / 2),
                     aiLabel, false, EpdFontFamily::BOLD);
 
-#if FREEINK_CAP_TEMP_HUMIDITY
+#if defined(POCKET_EXPERIMENTAL_READER_TOOLS) && FREEINK_CAP_TEMP_HUMIDITY
   float tempC = 0.0f;
   float humidityPct = 0.0f;
   if (envSensor.present() && const_cast<EnvironmentSensor&>(envSensor).read(tempC, humidityPct)) {

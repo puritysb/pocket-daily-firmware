@@ -1,6 +1,5 @@
 #pragma once
 
-#include <Buzzer.h>
 #include <Microphone.h>
 
 #include <cstdint>
@@ -51,7 +50,6 @@ class StickyAiActivity final : public Activity {
   void stopRecordingAndSubmit();
   void submitPrompt(const char* promptText, bool hasAudio, uint32_t audioBytes);
   void refreshFromDisk();
-  void playTone(uint32_t freqHz, uint32_t ms);
   bool handleTouchAction(int x, int y);
   void drawHeader() const;
   void drawBody() const;
@@ -65,7 +63,6 @@ class StickyAiActivity final : public Activity {
   int answerOffset = 0;
 
   Microphone mic;
-  Buzzer buzzer;
   int16_t* pcmBuffer = nullptr;  // Allocated via heap_caps_malloc (PSRAM) only while recording.
   size_t pcmSamples = 0;
   unsigned long recordStartedMs = 0;

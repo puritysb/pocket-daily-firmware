@@ -1,5 +1,6 @@
-#include "activities/pocket_daily/StickyAiActivity.h"
+#include <BoardConfig.h>
 
+#if defined(POCKET_EXPERIMENTAL_READER_TOOLS) && FREEINK_DEVICE_STICKY
 #include <GfxRenderer.h>
 #include <Logging.h>
 #include <esp_heap_caps.h>
@@ -8,6 +9,7 @@
 #include <cstdio>
 #include <ctime>
 
+#include "activities/pocket_daily/StickyAiActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "pocket_daily/ai/AiStore.h"
@@ -25,7 +27,6 @@ constexpr unsigned long kAnswerPollIntervalMs = 2000;
 
 void StickyAiActivity::onEnter() {
   Activity::onEnter();
-  buzzer.begin();
   refreshFromDisk();
   requestUpdate();
 }
@@ -39,14 +40,7 @@ void StickyAiActivity::onExit() {
     pcmBuffer = nullptr;
   }
   pcmSamples = 0;
-  buzzer.end();
   Activity::onExit();
-}
-
-void StickyAiActivity::playTone(const uint32_t freqHz, const uint32_t ms) {
-  if (buzzer.present()) {
-    buzzer.tone(freqHz, ms);
-  }
 }
 
 void StickyAiActivity::refreshFromDisk() {
@@ -90,14 +84,12 @@ void StickyAiActivity::startRecording() {
   recordStartedMs = millis();
   state = State::Recording;
   statusNote = "Listening... Tap Stop when done (max 12s).";
-  playTone(2200, 60);
   requestUpdate();
 }
 
 void StickyAiActivity::stopRecordingAndSubmit() {
   if (state != State::Recording) return;
   mic.end();
-  playTone(1600, 60);
 
   const bool savedWav =
       pcmBuffer && pcmSamples > (kSampleRate / 5) && AiStore::saveVoiceWav(pcmBuffer, pcmSamples, kSampleRate);
@@ -220,7 +212,6 @@ void StickyAiActivity::loop() {
       state = State::ShowingAnswer;
       answerOffset = 0;
       statusNote.clear();
-      playTone(2400, 70);
       requestUpdate();
       return;
     }
@@ -364,3 +355,4 @@ void StickyAiActivity::render(RenderLock&&) {
 }
 
 }  // namespace PocketDaily
+#endif
