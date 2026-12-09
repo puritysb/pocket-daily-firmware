@@ -6,6 +6,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
+#include <algorithm>
 #include <cctype>
 #include <climits>
 #include <cstdlib>
@@ -13,6 +14,8 @@
 #include "CrossPointSettings.h"
 #include "DictionaryDefinitionActivity.h"
 #include "components/UITheme.h"
+#include "fontIds.h"
+#include "util/ClippingStore.h"
 
 namespace {
 
@@ -50,10 +53,19 @@ void DictionaryWordSelectActivity::onEnter() {
   // full-repaint path as the fallback.
   snapshot = makeUniqueNoThrow<uint8_t[]>(SNAPSHOT_CAPACITY);
   extractWords();
-  // Start on the middle row's word nearest mid-screen instead of top-left:
-  // any word on the page is then at most half a page of moves away.
+  // When opened via touch long-press, focus the word under the finger; otherwise
+  // start on the middle row's word nearest mid-screen.
   if (!words.empty()) {
-    const int initial = closestInRow(rowCount / 2, renderer.getScreenWidth() / 2);
+    int initial = -1;
+    if (selectionContext.initialTouchX >= 0 && selectionContext.initialTouchY >= 0) {
+      initial = wordAt(selectionContext.initialTouchX, selectionContext.initialTouchY);
+      if (initial < 0) {
+        initial = closestWordTo(selectionContext.initialTouchX, selectionContext.initialTouchY);
+      }
+    }
+    if (initial < 0) {
+      initial = closestInRow(rowCount / 2, renderer.getScreenWidth() / 2);
+    }
     if (initial >= 0) selected = initial;
   }
   requestUpdate();
@@ -140,6 +152,23 @@ int DictionaryWordSelectActivity::closestInRow(const uint16_t row, const int cen
   return best;
 }
 
+int DictionaryWordSelectActivity::closestWordTo(const int x, const int y) const {
+  int best = -1;
+  int bestScore = INT_MAX;
+  for (int i = 0; i < static_cast<int>(words.size()); i++) {
+    const WordBox& w = words[i];
+    const int cx = w.x + w.width / 2;
+    const int cy = w.y + lineHeight / 2;
+    // Weight vertical distance higher so the word on the touched line wins.
+    const int score = std::abs(cx - x) + std::abs(cy - y) * 3;
+    if (score < bestScore) {
+      bestScore = score;
+      best = i;
+    }
+  }
+  return best;
+}
+
 void DictionaryWordSelectActivity::moveVertical(const int direction) {
   const WordBox& current = words[selected];
   const int targetRow = static_cast<int>(current.row) + direction;
@@ -153,6 +182,13 @@ void DictionaryWordSelectActivity::moveVertical(const int direction) {
 }
 
 void DictionaryWordSelectActivity::performLookup() {
+  if (SETTINGS.dictionaryName[0] == '\0') {
+    popup = Popup::Error;
+    popupMsg = StrId::STR_DICT_NO_DICT_SET;
+    popupTime = millis();
+    requestUpdate();
+    return;
+  }
   popup = Popup::Busy;
   if (!dictOpenAttempted) {
     dictOpenAttempted = true;
@@ -229,6 +265,143 @@ void DictionaryWordSelectActivity::performLookup() {
   requestUpdate();
 }
 
+bool DictionaryWordSelectActivity::hasActionBar() const {
+  return mappedInput.hasTouch() && (selectionContext.allowClipping || selectionContext.allowAskAi) && !words.empty();
+}
+
+int DictionaryWordSelectActivity::actionBarHeight() const { return hasActionBar() ? 52 : 0; }
+
+std::string DictionaryWordSelectActivity::buildSelectedText() const {
+  if (words.empty()) return {};
+  int startIdx = selected;
+  int endIdx = selected;
+  if (rangeMode && rangeAnchor >= 0 && rangeAnchor < static_cast<int>(words.size())) {
+    startIdx = std::min(rangeAnchor, selected);
+    endIdx = std::max(rangeAnchor, selected);
+  }
+  std::vector<std::string_view> tokens;
+  tokens.reserve(static_cast<size_t>(endIdx - startIdx + 1));
+  for (int i = startIdx; i <= endIdx; ++i) {
+    tokens.emplace_back(words[i].text);
+  }
+  return ClippingStore::joinWords(tokens);
+}
+
+void DictionaryWordSelectActivity::finishWithSelection(const ClippingResult::Action action) {
+  if (words.empty()) {
+    finish();
+    return;
+  }
+  int startIdx = selected;
+  int endIdx = selected;
+  if (rangeMode && rangeAnchor >= 0 && rangeAnchor < static_cast<int>(words.size())) {
+    startIdx = std::min(rangeAnchor, selected);
+    endIdx = std::max(rangeAnchor, selected);
+  }
+  ClippingResult out;
+  out.action = action;
+  out.text = buildSelectedText();
+  out.startWordIndex = static_cast<uint16_t>(startIdx);
+  out.endWordIndex = static_cast<uint16_t>(endIdx);
+  out.wordCount = static_cast<uint16_t>(endIdx - startIdx + 1);
+  setResult(ActivityResult(std::move(out)));
+  finish();
+}
+
+bool DictionaryWordSelectActivity::handleActionBarTap(const int x, const int y) {
+  if (!hasActionBar()) return false;
+  const int screenW = renderer.getScreenWidth();
+  const int screenH = renderer.getScreenHeight();
+  const int barH = actionBarHeight();
+  const int barTop = screenH - barH;
+  if (y < barTop || y >= screenH || x < 0 || x >= screenW) return false;
+
+  const int buttonCount = selectionContext.allowAskAi ? 4 : 3;
+  const int slot = std::clamp((x * buttonCount) / screenW, 0, buttonCount - 1);
+  if (slot == 0) {
+    performLookup();
+    return true;
+  }
+  if (slot == 1) {
+    if (rangeMode) {
+      rangeMode = false;
+      rangeAnchor = -1;
+    } else {
+      rangeMode = true;
+      rangeAnchor = selected;
+    }
+    snapshotIdx = -1;
+    requestUpdate();
+    return true;
+  }
+  if (slot == 2) {
+    finishWithSelection(ClippingResult::Action::Clip);
+    return true;
+  }
+  if (slot == 3 && selectionContext.allowAskAi) {
+    finishWithSelection(ClippingResult::Action::AskAi);
+    return true;
+  }
+  return true;
+}
+
+void DictionaryWordSelectActivity::drawActionBar() const {
+  if (!hasActionBar()) return;
+  const int screenW = renderer.getScreenWidth();
+  const int screenH = renderer.getScreenHeight();
+  const int barH = actionBarHeight();
+  const int barTop = screenH - barH;
+
+  renderer.fillRect(0, barTop, screenW, barH, false);
+  renderer.fillRect(0, barTop, screenW, 2, true);
+
+  const int buttonCount = selectionContext.allowAskAi ? 4 : 3;
+  const char* labels[4] = {tr(STR_LOOKUP), rangeMode ? "Single" : "Range", "Save", "Ask AI"};
+
+  const int textH = renderer.getLineHeight(UI_12_FONT_ID);
+  const int textY = barTop + (barH - textH) / 2;
+  for (int i = 0; i < buttonCount; ++i) {
+    const int x0 = (screenW * i) / buttonCount;
+    const int x1 = (screenW * (i + 1)) / buttonCount;
+    const int w = x1 - x0;
+    if (i > 0) {
+      renderer.fillRect(x0, barTop + 8, 1, barH - 16, true);
+    }
+    const bool activeRange = (i == 1 && rangeMode);
+    if (activeRange) {
+      renderer.fillRect(x0 + 4, barTop + 6, w - 8, barH - 12, true);
+    }
+    const int tw = renderer.getTextWidth(UI_12_FONT_ID, labels[i], EpdFontFamily::BOLD);
+    const int tx = x0 + std::max(4, (w - tw) / 2);
+    renderer.drawText(UI_12_FONT_ID, tx, textY, labels[i], !activeRange, EpdFontFamily::BOLD);
+  }
+}
+
+void DictionaryWordSelectActivity::drawRangeHighlights() {
+  if (words.empty()) return;
+  const int startIdx = (rangeMode && rangeAnchor >= 0) ? std::min(rangeAnchor, selected) : selected;
+  const int endIdx = (rangeMode && rangeAnchor >= 0) ? std::max(rangeAnchor, selected) : selected;
+  for (int i = startIdx; i <= endIdx; ++i) {
+    const WordBox& word = words[i];
+    int hx = word.x - 2;
+    int hy = word.y - 2;
+    int hw = word.width + 4;
+    int hh = lineHeight + 4;
+    if (hx < 0) {
+      hw += hx;
+      hx = 0;
+    }
+    if (hy < 0) {
+      hh += hy;
+      hy = 0;
+    }
+    if (hw > 0 && hh > 0) {
+      renderer.fillRect(hx, hy, hw, hh, true);
+      renderer.drawText(fontId, word.x, word.y, word.text, false, word.style);
+    }
+  }
+}
+
 void DictionaryWordSelectActivity::loop() {
   if (popup == Popup::NotFound || popup == Popup::Error) {
     if (millis() - popupTime >= POPUP_DURATION_MS) {
@@ -243,17 +416,26 @@ void DictionaryWordSelectActivity::loop() {
     return;
   }
   if (mappedInput.wasReleased(MappedInputManager::Button::Confirm) && !words.empty()) {
-    performLookup();
+    if (rangeMode && selectionContext.allowClipping) {
+      finishWithSelection(ClippingResult::Action::Clip);
+    } else {
+      performLookup();
+    }
     return;
   }
 
   if (words.empty()) return;
 
-  // Touch: a touch-down moves the highlight to the touched word (differential
-  // repaint), a tap on a word selects and looks it up in one go.
+  // Touch: when the action bar is active, tapping its buttons invokes Lookup /
+  // Range / Save / Ask AI, while tapping words on the page moves selection (or
+  // extends the range in Range mode). Legacy dictionary mode keeps single-tap
+  // immediate lookup.
   int tx = 0;
   int ty = 0;
   if (mappedInput.wasScreenTouchDown(tx, ty)) {
+    if (hasActionBar() && ty >= renderer.getScreenHeight() - actionBarHeight()) {
+      return;
+    }
     const int hit = wordAt(tx, ty);
     if (hit >= 0 && hit != selected) {
       selected = hit;
@@ -262,10 +444,17 @@ void DictionaryWordSelectActivity::loop() {
     return;
   }
   if (mappedInput.wasScreenTapped(tx, ty)) {
+    if (handleActionBarTap(tx, ty)) {
+      return;
+    }
     const int hit = wordAt(tx, ty);
     if (hit >= 0) {
       selected = hit;
-      performLookup();
+      if (hasActionBar()) {
+        requestUpdate();
+      } else {
+        performLookup();
+      }
     }
     return;
   }
@@ -352,14 +541,18 @@ void DictionaryWordSelectActivity::render(RenderLock&&) {
   // still holds a clean page (no popup or sub-activity since the last full
   // repaint). Restore the pixels under the old highlight, draw the new one,
   // and push — skipping the two-pass page render entirely.
-  if (popup == Popup::None && snapshotIdx >= 0 && !words.empty() && selected != snapshotIdx) {
+  if (popup == Popup::None && !rangeMode && snapshotIdx >= 0 && !words.empty() && selected != snapshotIdx) {
     renderer.writeFramebufferRegion(snapshotX, snapshotY, snapshotW, snapshotH, snapshot.get());
     // The full path's PrewarmScope cleared the glyph cache on exit; batch-load
     // just the highlighted word's glyphs before drawing them white-on-black.
     renderer.getFontCacheManager()->prewarmCache(
         fontId, words[selected].text, static_cast<uint8_t>(1u << (static_cast<uint8_t>(words[selected].style) & 0x03)));
     if (drawHighlightWithSnapshot()) {
-      drawHints();
+      if (hasActionBar()) {
+        drawActionBar();
+      } else {
+        drawHints();
+      }
       renderer.displayBuffer(HalDisplay::FAST_REFRESH);
       return;
     }
@@ -377,10 +570,19 @@ void DictionaryWordSelectActivity::render(RenderLock&&) {
   page->render(renderer, fontId, marginLeft, marginTop);
 
   if (!words.empty()) {
-    drawHighlightWithSnapshot();
+    if (rangeMode) {
+      snapshotIdx = -1;
+      drawRangeHighlights();
+    } else {
+      drawHighlightWithSnapshot();
+    }
   }
 
-  drawHints();
+  if (hasActionBar()) {
+    drawActionBar();
+  } else {
+    drawHints();
+  }
 
   if (popup != Popup::None) {
     // The popup overdraws the page, so the snapshot no longer matches the

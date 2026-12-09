@@ -55,7 +55,12 @@ class EpubReaderActivity final : public ReaderActivity {
   bool automaticPageTurnActive = false;
   bool showBookmarkMessage = false;
   bool showDictionaryMessage = false;
+  bool showClippingMessage = false;
+  bool showFrontlightMessage = false;
   unsigned long dictionaryMessageTime = 0UL;
+  unsigned long clippingMessageTime = 0UL;
+  unsigned long frontlightMessageTime = 0UL;
+  char frontlightMessageText[32] = {};
   bool currentPageBookmarked = false;
   bool bookmarkRemoved = false;  // true when last toggle removed (controls popup text)
   int idlePrewarmSpine = -1;
@@ -213,15 +218,15 @@ class EpubReaderActivity final : public ReaderActivity {
   // showing page 0 put up to ~2.9 s of layout on the X3 turn into an unbuilt chapter
   // (readerPerf 2026-09-28); loop() lays out the rest behind it.
   static constexpr int BUILD_PAGES_PER_CHUNK = 1;
+#if defined(BOARD_HAS_PSRAM)
+  // ESP32-S3 boards with 8 MB PSRAM can lay out further ahead per idle tick
+  // without risking the no-PSRAM C3 heap floor.
+  static constexpr int BACKGROUND_BUILD_PAGES_PER_TICK = 4;
+  static constexpr int BUILD_WINDOW_AHEAD = 16;
+#else
   static constexpr int BACKGROUND_BUILD_PAGES_PER_TICK = 2;
-  // How many pages to keep laid out ahead of the reader for a still-building section. A page
-  // turn is ~1s on e-ink and a page builds in ~30ms, so the reader can't out-click the builder
-  // -- a tiny buffer is enough. The background build stops once the watermark is this far
-  // ahead and resumes as the reader advances; building unbounded instead locked up input by
-  // monopolizing the RenderLock. A giant single-spine book therefore never finalizes its .bin
-  // in one sitting -- instant reopen comes from Section::suspendBuild() persisting the pages
-  // already laid out as a partial file on exit/sleep.
   static constexpr int BUILD_WINDOW_AHEAD = 5;
+#endif
   // An in-progress build keeps its expat parser, CSS parser, and page table alive across
   // renders; that state used to be freed before any page was drawn. When the largest free
   // block drops below this after a background tick, the build is suspended (persisted as a
@@ -288,6 +293,9 @@ class EpubReaderActivity final : public ReaderActivity {
   void activateMoreRow(int row);
   void openFootnoteSelect(bool reopenMenuOnCancel);
   void openDictionaryWordSelect();
+  void openTextSelection(int initialTouchX, int initialTouchY, bool requireDictionary);
+  void saveClipping(const std::string& text);
+  bool handleFrontlightEdgeSwipe();
   bool launchKOReaderSync();
   unsigned long confirmLongPressThreshold() const;
   void toggleAutoPageTurn(uint8_t selectedPageTurnOption);

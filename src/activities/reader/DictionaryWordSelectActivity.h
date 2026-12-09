@@ -15,12 +15,26 @@
 // touch-down moves the highlight and a tap on a word looks it up directly.
 class DictionaryWordSelectActivity final : public Activity {
  public:
+  struct SelectionContext {
+    int initialTouchX = -1;
+    int initialTouchY = -1;
+    bool allowClipping = false;
+    bool allowAskAi = false;
+  };
+
   explicit DictionaryWordSelectActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
                                         std::unique_ptr<Page> page, int marginLeft, int marginTop)
+      : DictionaryWordSelectActivity(renderer, mappedInput, std::move(page), marginLeft, marginTop,
+                                     SelectionContext{}) {}
+
+  explicit DictionaryWordSelectActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
+                                        std::unique_ptr<Page> page, int marginLeft, int marginTop,
+                                        SelectionContext context)
       : Activity("DictionaryWordSelect", renderer, mappedInput),
         page(std::move(page)),
         marginLeft(marginLeft),
-        marginTop(marginTop) {}
+        marginTop(marginTop),
+        selectionContext(context) {}
 
   void onEnter() override;
   void loop() override;
@@ -42,20 +56,31 @@ class DictionaryWordSelectActivity final : public Activity {
 
   void extractWords();
   int closestInRow(uint16_t row, int centerX) const;
+  int closestWordTo(int x, int y) const;
   int wordAt(int x, int y) const;
   void moveVertical(int direction);
   void performLookup();
+  void finishWithSelection(ClippingResult::Action action);
+  std::string buildSelectedText() const;
+  bool hasActionBar() const;
+  int actionBarHeight() const;
+  bool handleActionBarTap(int x, int y);
+  void drawActionBar() const;
   bool drawHighlightWithSnapshot();
+  void drawRangeHighlights();
   void drawHints() const;
 
   std::unique_ptr<Page> page;
   const int marginLeft;
   const int marginTop;
+  const SelectionContext selectionContext;
   int fontId = 0;
   int lineHeight = 0;
 
   std::vector<WordBox> words;
   int selected = 0;
+  bool rangeMode = false;
+  int rangeAnchor = -1;
   uint16_t rowCount = 0;
   unsigned long lastHorizontalMoveTime = 0;
 
