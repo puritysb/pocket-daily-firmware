@@ -41,6 +41,9 @@ TEST(StickyAiTest, RequestRoundTripBookModeWithUtf8) {
   EXPECT_EQ(parsed.spineIndex, 1);
   EXPECT_EQ(parsed.page, 4);
   EXPECT_EQ(parsed.percent, 18);
+  EXPECT_TRUE(parseRequestJson(json + "  ", parsed));
+  EXPECT_FALSE(parseRequestJson(json + "{}", parsed));
+  EXPECT_FALSE(parseRequestJson(json.substr(0, json.size() - 1) + ",", parsed));
 }
 
 TEST(StickyAiTest, AnswerRoundTripAndRejectMalformed) {
@@ -61,6 +64,8 @@ TEST(StickyAiTest, AnswerRoundTripAndRejectMalformed) {
   EXPECT_EQ(parsed.answeredAt, 1796000100U);
 
   AiAnswer bad;
+  EXPECT_FALSE(parseAnswerJson(json + "{}", bad));
+  EXPECT_FALSE(parseAnswerJson(json.substr(0, json.size() - 1) + ",}", bad));
   EXPECT_FALSE(parseAnswerJson("{\"id\":\"abc\",\"answer\":\"\"}", bad));
   EXPECT_FALSE(parseAnswerJson("{\"answer\":\"no id\"}", bad));
   EXPECT_FALSE(parseAnswerJson("broken", bad));

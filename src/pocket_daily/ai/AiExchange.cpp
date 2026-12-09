@@ -296,13 +296,8 @@ bool parseRequestJson(std::string_view json, AiRequest& out) {
   skipWs(json, pos);
   if (pos >= json.size() || json[pos] != '{') return false;
   ++pos;
-  while (pos < json.size()) {
+  while (true) {
     skipWs(json, pos);
-    if (pos >= json.size()) return false;
-    if (json[pos] == '}') {
-      ++pos;
-      break;
-    }
     std::string key;
     if (!parseJsonString(json, pos, key)) return false;
     skipWs(json, pos);
@@ -357,6 +352,8 @@ bool parseRequestJson(std::string_view json, AiRequest& out) {
       ++pos;
     } else if (pos < json.size() && json[pos] == '}') {
       ++pos;
+      skipWs(json, pos);
+      if (pos != json.size()) return false;
       break;
     } else {
       return false;
@@ -390,13 +387,8 @@ bool parseAnswerJson(std::string_view json, AiAnswer& out) {
   skipWs(json, pos);
   if (pos >= json.size() || json[pos] != '{') return false;
   ++pos;
-  while (pos < json.size()) {
+  while (true) {
     skipWs(json, pos);
-    if (pos >= json.size()) return false;
-    if (json[pos] == '}') {
-      ++pos;
-      break;
-    }
     std::string key;
     if (!parseJsonString(json, pos, key)) return false;
     skipWs(json, pos);
@@ -423,6 +415,8 @@ bool parseAnswerJson(std::string_view json, AiAnswer& out) {
       ++pos;
     } else if (pos < json.size() && json[pos] == '}') {
       ++pos;
+      skipWs(json, pos);
+      if (pos != json.size()) return false;
       break;
     } else {
       return false;

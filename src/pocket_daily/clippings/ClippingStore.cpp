@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <numeric>
 
 namespace ClippingStore {
 namespace {
@@ -233,8 +234,9 @@ std::string makeId(std::string_view bookDigest, std::string_view bookPath, uint1
 
 std::string joinWords(const std::vector<std::string_view>& words, size_t maxBytes) {
   std::string out;
-  size_t reserveBytes = 0;
-  for (const auto w : words) reserveBytes += w.size() + 1;
+  const size_t reserveBytes =
+      std::accumulate(words.begin(), words.end(), size_t{0},
+                      [](size_t bytes, std::string_view word) { return bytes + word.size() + 1; });
   out.reserve(reserveBytes < maxBytes ? reserveBytes : maxBytes);
 
   for (const auto w : words) {
@@ -294,13 +296,8 @@ bool parseJsonLine(std::string_view line, ClippingEntry& out) {
   if (pos >= line.size() || line[pos] != '{') return false;
   ++pos;
 
-  while (pos < line.size()) {
+  while (true) {
     skipWs(line, pos);
-    if (pos >= line.size()) return false;
-    if (line[pos] == '}') {
-      ++pos;
-      break;
-    }
     std::string key;
     if (!parseJsonString(line, pos, key)) return false;
     skipWs(line, pos);
@@ -345,6 +342,8 @@ bool parseJsonLine(std::string_view line, ClippingEntry& out) {
       ++pos;
     } else if (pos < line.size() && line[pos] == '}') {
       ++pos;
+      skipWs(line, pos);
+      if (pos != line.size()) return false;
       break;
     } else {
       return false;

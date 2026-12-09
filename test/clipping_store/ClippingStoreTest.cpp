@@ -51,6 +51,9 @@ TEST(ClippingStoreTest, RejectsMalformedAndEmptyLines) {
   ClippingEntry parsed;
   EXPECT_FALSE(ClippingStore::parseJsonLine("", parsed));
   EXPECT_FALSE(ClippingStore::parseJsonLine("not json", parsed));
+  EXPECT_FALSE(ClippingStore::parseJsonLine(R"({"text":"ok"}{})", parsed));
+  EXPECT_FALSE(ClippingStore::parseJsonLine(R"({"text":"ok",})", parsed));
+  EXPECT_FALSE(ClippingStore::parseJsonLine(R"({"text":"ok",)", parsed));
   EXPECT_FALSE(ClippingStore::parseJsonLine("{\"id\":\"abc\",\"text\":\"\"}", parsed));
   EXPECT_FALSE(ClippingStore::parseJsonLine("{\"text\":\"unterminated}", parsed));
   EXPECT_FALSE(ClippingStore::parseJsonLine("{\"text\":\"ok\",\"percent\":101}", parsed));
