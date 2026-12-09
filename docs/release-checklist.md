@@ -1,8 +1,22 @@
 # Pocket Daily Firmware Release Checklist
 
-Current 1.0.0 preparation and exact-image results are in
-[the candidate record](release-1.0.0-candidate.md). Historical 0.1.0 results below
-keep their original image scope.
+## Pocket Daily 1.4.0 candidate
+
+The next production candidate is 1.4.0. The 1.3.1 CI images and field
+observations below remain the evidence for those exact images. In particular,
+the X4 Pro's staged `/update.bin` from that trial is still 1.3.1 until a
+new transfer succeeds.
+
+Build a fresh candidate from main. On the X4 Pro running 1.3.1, send the
+matching 1.4.0 image from the app and verify that leaving Sync offers the
+reader's installation confirmation. Check Home revision 9, touch, both side
+keys, clock sync, Same Wi-Fi reconnection and frontlight recovery on that
+same candidate. Keep the Sticky migration and acceptance checks below. Use
+the same verified A4 image on Frontlight and Lite when both units are available.
+Only record approvals against the exact CI image and SHA-256 tested.
+
+The [1.0.0 candidate record](release-1.0.0-candidate.md) preserves the earlier
+exact-image results. Historical 0.1.0 results below keep their original image scope.
 
 ## X4 Classic, X4 Pro and reTerminal Sticky release preparation
 
