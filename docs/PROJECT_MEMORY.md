@@ -106,6 +106,9 @@ to that patch.
   both X3 and X4 ran the matching image. X4's update check against the
   published release is still unverified. See the sibling app's
   `docs/CURRENT_HANDOFF.md` for release evidence.
+- 2026-12-10: the seven-reader release targets 1.7.0 on the app and
+  firmware. The 1.4.0 candidate remains a hardware evidence baseline. Stable
+  publication of 1.7.0 requires new CI images and exact-image acceptance.
 - GitHub releases are the production OTA source. X3 and original X4 use
   `firmware.bin`. Classic, Pro and Sticky have
   [board-specific CI assets](release-checklist.md#x4-classic-x4-pro-and-reterminal-sticky-release-preparation)

@@ -1,8 +1,18 @@
 # Pocket Daily Firmware Release Checklist
 
-## Pocket Daily 1.4.0 candidate
+## Pocket Daily 1.7.0 candidate
 
-The next production candidate is 1.4.0. The 1.3.1 CI images and field
+The app and firmware target version 1.7.0 for the seven-reader release.
+The 1.4.0 candidate was used for development and hardware checks. Its hashes
+and test results apply to those images. Build fresh 1.7.0 images and record
+acceptance against the exact new CI SHA-256 for each release asset. Both
+EEGOREAD A4 variants need physical acceptance on the same shared image.
+The app stores use manual release so publication can be coordinated after
+App Review and firmware hardware acceptance.
+
+## Pocket Daily 1.4.0 candidate history
+
+The earlier production candidate was 1.4.0. The 1.3.1 CI images and field
 observations below remain the evidence for those exact images.
 
 Build a fresh candidate from main. On the X4 Pro running 1.3.1, send the
