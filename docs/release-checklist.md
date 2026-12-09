@@ -134,6 +134,46 @@ installation confirmation, touch, physical buttons, Pocket Daily clock sync
 and reconnection remain open. The local receipt is
 `build/sticky-physical-20261209/receipt.json`.
 
+### Final 1.3.1 candidate discovery (2026-12-09 KST)
+
+[Main CI 48314673689](https://github.com/puritysb/pocket-daily-firmware/actions/runs/48314673689)
+made the two candidates from firmware commit `5d93074d`. The image validator
+compiled from app commit `0df3059` accepted both exact CI images for their
+own boards and rejected each on the other board.
+
+| Model | Image size | SHA-256 |
+| --- | --- | --- |
+| X4 Pro | 6,332,384 bytes | `806d0ca2cc23040a8615b7ed5d1ce118c4463f29ada41eed5927da7f05ac915a` |
+| Sticky | 6,233,408 bytes | `53776eb3dddec0c4d65f2914abc2707153bde1c468c4b5bce3851588d1294eb4` |
+
+The Mac found no reader serial port or external physical storage device. The
+saved X4 Pro HTTP endpoint timed out. Bonjour and a read-only status sweep
+of the local subnet returned neither reader. CoreBluetooth was powered on.
+A 30-second scan saw no matching device advertisements or connected Pocket
+Daily peripherals. Local evidence is under `build/reader-physical-final-20261209/`.
+
+Both trials stopped before app transfer. Installation, touch, physical keys,
+clock sync and Same Wi-Fi reconnection remain open for these hashes. X4 Pro
+frontlight recovery also remains open for this hash. The earlier local Pro
+observations and Sticky CrossPoint boot remain recorded under their own images.
+
+### Same Wi-Fi staging and Sticky USB retry (2026-12-09 KST)
+
+The X4 Pro obtained a new LAN address. Pocket Daily for macOS at `0df3059`
+verified the same reader in Same Wi-Fi with Home revision 8. The app's local
+firmware flow sent the exact CI X4 Pro image above. At 23:20 KST the reader
+accepted the SD commit with HTTP 200, and the app ended the Sync session.
+The candidate is staged as `/update.bin`, 6,332,384 bytes, CRC32 `94C469DF`.
+Both images report version 1.3.1. The reader therefore needs the SD Card
+Firmware Update confirmation in Settings. No Home revision 9 reconnect or
+post-installation acceptance has been observed in this trial.
+
+The Sticky USB serial bridge enumerated. Its boot log reported `Device:
+sticky` and found the RTC. No Sticky responded through File Transfer on the
+local network. The USB port exposed a serial interface without an SD volume,
+and the running firmware did not answer the serial screen query. The app
+migration remains pending on the reader's File Transfer network session.
+
 For each model, record the hardware revision, exact CI commit and artifact
 SHA-256 before signing off.
 
