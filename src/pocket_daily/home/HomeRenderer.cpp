@@ -1131,19 +1131,21 @@ void renderBrief(GfxRenderer& renderer, const BriefView& view, const Env& device
 
   const int headerHeight =
       env.templateHeaders ? std::max(HeaderPainter::BRAND_LOGO_HEIGHT, line12) + 10 : m.headerHeight;
-  // A wake tab occupies the upper-right edge on a retained portrait frame.
-  const int cueWidth = view.contentTopInset == PowerWakeCue::portraitContentTop(true) ? PowerWakeCue::topTabWidth
-                                                                                      : PowerWakeCue::sideTabWidth;
-  const int headerWidth = w - (env.templateHeaders && view.contentTopInset ? cueWidth : 0);
+  const bool insetTopCue = view.contentTopInset == PowerWakeCue::insetPowerTabContentTop;
+  const int cueWidth = view.contentTopInset == PowerWakeCue::portraitContentTop(PowerWakeCue::Placement::TopBook)
+                           ? PowerWakeCue::topTabWidth
+                           : PowerWakeCue::sideTabWidth;
+  const int headerWidth = w - (env.templateHeaders && view.contentTopInset && !insetTopCue ? cueWidth : 0);
+  const int headerY = insetTopCue ? view.contentTopInset : m.topPadding;
   auto drawHeader = [&] {
     if ((!isSleep || env.legacySleepHeader) && env.drawHeader)
-      env.drawHeader(env.context, renderer, 0, m.topPadding, headerWidth, headerHeight, s.pocketDaily, view.headerMeta,
+      env.drawHeader(env.context, renderer, 0, headerY, headerWidth, headerHeight, s.pocketDaily, view.headerMeta,
                      env.templateHeaders);
   };
   auto finishCover = [&] {
     if (isSleep && !env.legacySleepHeader) return;
     if (env.templateHeaders && env.drawHeader) {
-      renderer.fillRect(0, m.topPadding, headerWidth, headerHeight, false);
+      renderer.fillRect(0, headerY, headerWidth, headerHeight, false);
       drawHeader();
     } else {
       drawBatteryBadge(renderer, env.batteryPercent, w - pad,
@@ -1190,7 +1192,8 @@ void renderBrief(GfxRenderer& renderer, const BriefView& view, const Env& device
   // cards, right: weather and TODAY. Portrait (X3) keeps a single column in the
   // profile's order. Every section leads with a small labeled overline rule.
   const int headerInset = isSleep && !env.legacySleepHeader ? 0 : std::max<int>(m.headerHeight, headerHeight);
-  const int topY = std::max(m.topPadding + headerInset + m.verticalSpacing, view.contentTopInset);
+  const int topY =
+      std::max((headerInset ? headerY : m.topPadding) + headerInset + m.verticalSpacing, view.contentTopInset);
   const int hiddenBottom = view.contentBottomInset ? 0 : HomeDraw::panelInsets(renderer).bottom;
   const int statusY = pageH - lineS - std::max(12, hiddenBottom + 4);
 

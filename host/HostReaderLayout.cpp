@@ -30,6 +30,7 @@ bool renderReaderLayout(GfxRenderer& renderer, const PocketDaily::Preview::Layou
                         const RecentCovers* recent, const uint32_t selected, const uint32_t date,
                         const uint32_t interfaceRevision) {
   using namespace PocketDaily;
+  const auto wakeCue = PowerWakeCue::previewPlacement(in.isX3, in.physicalWidth, in.physicalHeight);
   DrawContext context{in, hostEnv(renderer, cards), false, cover, coverSize, recent};
   Home::Env env;
   env.context = &context;
@@ -110,7 +111,7 @@ bool renderReaderLayout(GfxRenderer& renderer, const PocketDaily::Preview::Layou
   if (brief) {
     Home::BriefView view;
     view.isSleep = true;
-    if (actual && wakeIndicator) view.contentTopInset = PowerWakeCue::portraitContentTop(in.isX3);
+    if (actual && wakeIndicator) view.contentTopInset = PowerWakeCue::portraitContentTop(wakeCue);
     view.fullScreenCover = actual && fullScreenCover;
     view.sleepCover = sleepCover;
     view.glance = &in.glance.glance;
@@ -191,7 +192,7 @@ bool renderReaderLayout(GfxRenderer& renderer, const PocketDaily::Preview::Layou
     view.clock = in.clock;
     Home::renderHome(renderer, view, env);
   }
-  if (brief && actual && wakeIndicator) PowerWakeCue::draw(renderer, in.isX3, in.labels[21]);
+  if (brief && actual && wakeIndicator) PowerWakeCue::draw(renderer, wakeCue, in.labels[21]);
   return !context.failed;
 }
 }  // namespace PocketUIHost

@@ -298,6 +298,79 @@ omitted it when there was no approval, and rejected an incorrect digest.
 The build, workflow and per-variant simulation receipts are under
 `build/a4-ci-20261208/`.
 
+### 1.7.0 first USB installation (2026-12-10 KST)
+
+One A4 started on EEGOREAD firmware and initially exposed its SD card over
+USB. Ejecting the volume on macOS switched the reader to USB Serial/JTAG.
+The stock layout had 5 MiB OTA slots. The 1.7.0 app requires the larger
+Pocket Daily partition layout, so first installation used the merged boot
+image with the Pocket Daily bootloader, partition table, initial OTA metadata
+and the unchanged app from [main CI 48430641943](https://github.com/puritysb/pocket-daily-firmware/actions/runs/48430641943).
+The app image SHA-256 is `122ddba2f2265aed3203cf9fdca184b9d711e561f93a7577d8291903c6b4acda`.
+
+The full 16 MiB stock backup matched the live flash before writing. The new
+image also matched the live flash after writing. After reboot, serial output
+identified `eego_a4` running `app0` and detected the frontlight controller.
+The native framebuffer showed the 1.7.0 boot screen and then CrossPoint Home
+with a Pocket Daily entry. The USB run tested the frontlight-equipped unit.
+The stock restore trial, optical frontlight behavior, touch, physical keys,
+Same Wi-Fi, and Lite acceptance remain open. Private receipts and the stock
+backup are in `build/release-1.7.0/a4-usb-first-install/`.
+
+### 1.7.0 A4 sleep display follow-up (2026-12-11 KST)
+
+A photo of the Frontlight showed earlier screen content through the retained
+Daily Brief and a wake tab pointing to the right edge. The UC8279C now paints
+the inverse Brief before the final clean refresh. The wake cue uses a centered
+badge on models whose switch position is unconfirmed. X3 and original X4 keep
+their established placements. The host tests cover the centered badge and all
+four orientations.
+
+The initial local A4 app image (SHA-256
+`b691a3ec0e78acf8b0898db87685369e962ccd1ff5e2ab7c72e566e8d42d736a`)
+matched the USB readback on the same Frontlight. It rebooted to CrossPoint
+Home. After leaving the same unit in Pocket Daily's sleep screen for the
+30-second check, the owner reported a centered wake badge and no visible
+ghosting. The owner then confirmed that the physical button is at the upper
+right. The follow-up puts the A4 Frontlight and Lite cue there. X3 uses its top
+edge. Original X4, X4 Classic, X4 Pro and reTerminal Sticky use their upper
+right side. The positions are based on the [Xteink device diagrams](https://www.xteink.com/pages/user-guide),
+the [Seeed button diagram](https://www.seeedstudio.com/sticky/docs/en/quick-start/),
+and the owner's A4 observation. The host preview uses the same placement for
+each supported panel profile.
+
+The first USB update receipt is under `build/a4-sleep-20261211/`. The position
+follow-up (SHA-256 `0c3eb295d8876e2d31212fb0a5af7e6cfa070fbfb1da5f7185dd3849569715d5`)
+matched the full app slot readback on the same A4 Frontlight and rebooted to
+CrossPoint Home. Its receipt and home framebuffer are under
+`build/wake-button-20261211/`. The updated cue passed host rendering checks.
+Physical sleep and wake with this image, extended idle, Lite, and fresh CI
+remain open.
+
+### A4 display audit (2026-12-11 KST)
+
+The installed Frontlight returned a 552 × 768 Home framebuffer over USB.
+The shared host renderer placed the wake badge at x430–531, y14–55 on a
+552 × 768 sleep preview. Mac layout, identity and presence tests passed.
+Same Wi-Fi discovery did not return the USB-identified reader during this
+run. The USB capture showed CrossPoint Home.
+
+The A4 status line reused the portrait drop in landscape, leaving only 2 px
+of the intended 10 px edge clearance. The local change keeps the landscape
+clearance at 10 px, following the [upstream A4 fix](https://github.com/crosspoint-reader/crosspoint-reader/pull/4713).
+The A4 and default builds and static analysis passed. The landscape change
+has not been installed on the device used in this audit. Evidence is in
+`build/wake-button-20261211/a4-layout-audit.json`.
+
+### Device UI audit (2026-12-12 KST)
+
+The touch footer, Home, Daily Brief, boot band, dictionary bar and keyboard
+now stay inside the A4's rounded corners. The two-pass sleep refresh covers
+every black-and-white sleep screen instead of only the Daily Brief. Grayscale
+sleep images keep their own base refresh. X4 Classic hints follow the manual's
+rocker and edge-key positions. Host tests and five board builds cover these
+changes. No image from this audit has been installed on a reader.
+
 - [ ] Back up both readers and verify their manufacturer recovery path.
 - [ ] Confirm cold boot, touch, page buttons, grayscale refresh, sleep and
   wake on battery, and SD read/write on both readers. Check brightness and
