@@ -332,6 +332,7 @@ bool toProfile(const pdui_profile& in, PocketDaily::DailyProfile::Profile& out) 
 }
 
 bool isX3Panel(const HalDisplay& panel) { return std::max(panel.getDisplayWidth(), panel.getDisplayHeight()) == 792; }
+
 }  // namespace
 
 int32_t pdui_render_home(pdui_context* context, const pdui_profile* profile, uint32_t samples,
@@ -402,9 +403,11 @@ int32_t pdui_render_sleep_brief(pdui_context* context, const pdui_profile* profi
     PocketDaily::Home::BriefView view;
     view.isSleep = true;
     view.sleepCover = (options & PDUI_SLEEP_BOOK_COVER) != 0;
+    const auto wakeCue = PowerWakeCue::previewPlacement(isX3Panel(context->panel), context->panel.getDisplayWidth(),
+                                                        context->panel.getDisplayHeight());
     if ((options & PDUI_SLEEP_WAKE_INDICATOR) &&
         context->renderer.getOrientation() == GfxRenderer::Orientation::Portrait) {
-      view.contentTopInset = PowerWakeCue::portraitContentTop(isX3Panel(context->panel));
+      view.contentTopInset = PowerWakeCue::portraitContentTop(wakeCue);
     }
     view.glance = &sample.glance;
     view.reading = sample.reading;
@@ -421,7 +424,7 @@ int32_t pdui_render_sleep_brief(pdui_context* context, const pdui_profile* profi
     view.fullScreenCover = true;
     if (samples & PDUI_SAMPLE_BOOK) PocketUIHost::attachSampleCovers(env);
     PocketDaily::Home::renderBrief(context->renderer, view, env);
-    if (options & PDUI_SLEEP_WAKE_INDICATOR) PowerWakeCue::draw(context->renderer, isX3Panel(context->panel), "WAKE");
+    if (options & PDUI_SLEEP_WAKE_INDICATOR) PowerWakeCue::draw(context->renderer, wakeCue, "WAKE");
     if (context->activeFont().boundedReadFailed() || !context->panel.guardsIntact()) return PDUI_RENDER_FAILED;
     context->frameValid = true;
     return PDUI_OK;

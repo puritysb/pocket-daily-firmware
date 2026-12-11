@@ -42,6 +42,7 @@
 #include "pocket_daily/nearby_sync/ExchangeWindow.h"
 #include "util/CjkScript.h"
 #include "util/PowerWakeCue.h"
+#include "util/SleepRefresh.h"
 #include "util/UiCjkFont.h"
 #if defined(POCKET_EXPERIMENTAL_READER_TOOLS) && FREEINK_DEVICE_STICKY
 #include "activities/pocket_daily/StickyAiActivity.h"
@@ -1137,7 +1138,7 @@ void PocketDailyActivity::renderGlance(GlanceReason reason) {
   PocketDaily::Home::BriefView view;
   view.isSleep = isSleep;
   if (isSleep && SETTINGS.sleepWakeIndicator)
-    view.contentTopInset = PowerWakeCue::portraitContentTop(gpio.deviceIsX3());
+    view.contentTopInset = PowerWakeCue::portraitContentTop(PowerWakeCue::devicePlacement());
   if (!isSleep && gpio.hasTouchPanel())
     view.contentBottomInset =
         renderer.getScreenHeight() -
@@ -1164,10 +1165,11 @@ void PocketDailyActivity::renderGlance(GlanceReason reason) {
   }
   PocketDaily::Home::renderBrief(renderer, view, homeEnv());
   if (isSleep) {
-    if (SETTINGS.sleepWakeIndicator) PowerWakeCue::draw(renderer, gpio.deviceIsX3(), tr(STR_POCKET_WAKE_READ));
+    if (SETTINGS.sleepWakeIndicator)
+      PowerWakeCue::draw(renderer, PowerWakeCue::devicePlacement(), tr(STR_POCKET_WAKE_READ));
     // X4's HALF is its native absolute clean waveform, also used by the
     // stock Sleep Cover. X3 uses FULL to erase the prior image.
-    renderer.displayBuffer(gpio.deviceIsX3() ? HalDisplay::FULL_REFRESH : HalDisplay::HALF_REFRESH);
+    displaySleepFrame(renderer, gpio.deviceIsX3() ? HalDisplay::FULL_REFRESH : HalDisplay::HALF_REFRESH);
   } else {
     // The empty carousel routes physical Confirm to Sync. These four actions
     // use physical buttons, so applying the logical reader remap mislabels them.

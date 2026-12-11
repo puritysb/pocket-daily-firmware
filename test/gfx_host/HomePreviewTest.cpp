@@ -7,6 +7,7 @@
 #include <cstring>
 #include <memory>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "fontIds.h"
@@ -308,14 +309,14 @@ TEST(SleepWakeCue, BookOpensOnlyInsideTheExistingX3Tab) {
   GfxRenderer renderer(panel);
   renderer.begin();
   renderer.clearScreen();
-  PowerWakeCue::draw(renderer, true, "");
+  PowerWakeCue::draw(renderer, PowerWakeCue::Placement::TopBook, "");
   const std::vector<uint8_t> resting(panel.getFrameBuffer(), panel.getFrameBuffer() + panel.getBufferSize());
-  PowerWakeCue::draw(renderer, true, "", true);
+  PowerWakeCue::draw(renderer, PowerWakeCue::Placement::TopBook, "", true);
   const std::vector<uint8_t> opening(panel.getFrameBuffer(), panel.getFrameBuffer() + panel.getBufferSize());
   EXPECT_NE(resting, opening);
   EXPECT_TRUE(panel.guardsIntact());
   // The same tab is fully repainted, with no accumulating trails.
-  PowerWakeCue::draw(renderer, true, "");
+  PowerWakeCue::draw(renderer, PowerWakeCue::Placement::TopBook, "");
   EXPECT_EQ(std::vector<uint8_t>(panel.getFrameBuffer(), panel.getFrameBuffer() + panel.getBufferSize()), resting);
 }
 
@@ -835,16 +836,21 @@ TEST_P(HomePreview, SleepWakeAndCoverOptionsAreIndependentAndReversible) {
 }
 
 TEST(SleepWakeCue, RemainsAtPhysicalPowerSwitchAndRestoresEveryOrientation) {
-  for (const auto [width, height] : {std::pair{792, 528}, {800, 480}}) {
+  using PowerWakeCue::Placement;
+  for (const auto [width, height, placement] : {std::tuple{792, 528, Placement::TopBook},
+                                                {800, 480, Placement::RightPower},
+                                                {768, 552, Placement::TopRightPower},
+                                                {960, 540, Placement::CenteredPower}}) {
     HalDisplay panel(width, height);
     GfxRenderer renderer(panel);
     renderer.begin();
+    EXPECT_EQ(PowerWakeCue::previewPlacement(width == 792, width, height), placement);
     std::vector<uint8_t> portrait;
     for (int rotation = 0; rotation < 4; ++rotation) {
       const auto orientation = static_cast<GfxRenderer::Orientation>(rotation);
       renderer.setOrientation(orientation);
       renderer.clearScreen();
-      PowerWakeCue::draw(renderer, width == 792, "");
+      PowerWakeCue::draw(renderer, placement, "");
       EXPECT_EQ(renderer.getOrientation(), orientation);
       const std::vector<uint8_t> pixels(panel.getFrameBuffer(), panel.getFrameBuffer() + panel.getBufferSize());
       if (rotation == 0) portrait = pixels;
@@ -852,11 +858,35 @@ TEST(SleepWakeCue, RemainsAtPhysicalPowerSwitchAndRestoresEveryOrientation) {
       EXPECT_TRUE(panel.guardsIntact());
       EXPECT_NE(std::count(pixels.begin(), pixels.end(), 0xFF), pixels.size());
     }
+    if (placement == Placement::TopRightPower) {
+      renderer.setOrientation(GfxRenderer::Orientation::Portrait);
+      constexpr int widthToCheck = 128;
+      const int heightToCheck = PowerWakeCue::portraitContentTop(placement);
+      std::vector<uint8_t> area(renderer.getRegionByteSize(0, 0, widthToCheck, heightToCheck));
+      ASSERT_TRUE(renderer.copyRegionToBuffer(208, 0, widthToCheck, heightToCheck, area.data(), area.size()));
+      EXPECT_TRUE(std::all_of(area.begin(), area.end(), [](uint8_t value) { return value == 0xFF; }));
+      ASSERT_TRUE(renderer.copyRegionToBuffer(renderer.getScreenWidth() - widthToCheck, 0, widthToCheck, heightToCheck,
+                                              area.data(), area.size()));
+      EXPECT_TRUE(std::any_of(area.begin(), area.end(), [](uint8_t value) { return value != 0xFF; }));
+    } else if (placement == Placement::CenteredPower) {
+      renderer.setOrientation(GfxRenderer::Orientation::Portrait);
+      constexpr int margin = 80;
+      constexpr int heightToCheck = 124;
+      std::vector<uint8_t> edge(renderer.getRegionByteSize(0, 0, margin, heightToCheck));
+      for (const int x : {0, renderer.getScreenWidth() - margin}) {
+        ASSERT_TRUE(renderer.copyRegionToBuffer(x, 0, margin, heightToCheck, edge.data(), edge.size()));
+        EXPECT_TRUE(std::all_of(edge.begin(), edge.end(), [](const uint8_t value) { return value == 0xFF; }));
+      }
+    }
   }
 }
 
 TEST(SleepWakeCue, BriefSectionsStartBelowTheWakeTab) {
-  for (const auto [width, height] : {std::pair{792, 528}, {800, 480}}) {
+  using PowerWakeCue::Placement;
+  for (const auto [width, height, placement] : {std::tuple{792, 528, Placement::TopBook},
+                                                {800, 480, Placement::RightPower},
+                                                {768, 552, Placement::TopRightPower},
+                                                {960, 540, Placement::CenteredPower}}) {
     HalDisplay panel(width, height);
     GfxRenderer renderer(panel);
     renderer.begin();
@@ -867,7 +897,7 @@ TEST(SleepWakeCue, BriefSectionsStartBelowTheWakeTab) {
     view.glance = &glance;
     view.pocketCard = &card;
     view.reading = {true, "Book", "Author", 42};
-    view.contentTopInset = PowerWakeCue::portraitContentTop(width == 792);
+    view.contentTopInset = PowerWakeCue::portraitContentTop(placement);
     int coverY = -1;
     PocketDaily::Home::Env env{};
     env.metrics = {8, 48, 12, 16, 20};

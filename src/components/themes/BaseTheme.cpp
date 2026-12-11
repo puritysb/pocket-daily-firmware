@@ -869,8 +869,14 @@ void BaseTheme::drawStatusBar(GfxRenderer& renderer, const float bookProgress, c
 
   // Draw Progress Text
   const auto screenHeight = renderer.getScreenHeight();
+  const int portraitOffset = BoardConfig::ACTIVE.statusBarOffsetY;
+  // Preserve the portrait edge clearance when a narrower side becomes the bottom.
+  const int statusTextOffset =
+      portraitOffset == 0 ? 0
+                          : std::min(portraitOffset, orientedMarginBottom -
+                                                         (BoardConfig::ACTIVE.viewableInsets.bottom - portraitOffset));
   auto textY = screenHeight - UITheme::getInstance().getStatusBarHeight() - orientedMarginBottom - paddingBottom - 4 +
-               BoardConfig::ACTIVE.statusBarOffsetY;
+               statusTextOffset;
 
   // The side clusters sit in the bottom corners: clear the panel's rounded corners too.
   const int corner = BoardConfig::ACTIVE.bottomCornerRadius != 0 ? BoardConfig::ACTIVE.bottomCornerRadius

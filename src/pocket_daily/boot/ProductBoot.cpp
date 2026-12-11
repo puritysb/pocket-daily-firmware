@@ -47,7 +47,7 @@ void loadPersistedState() {
 }
 
 void paintWakeCue(GfxRenderer& renderer, const bool isX3) {
-  if (isX3) PowerWakeCue::draw(renderer, true, tr(STR_POCKET_WAKE_READ), true);
+  if (isX3) PowerWakeCue::draw(renderer, PowerWakeCue::Placement::TopBook, tr(STR_POCKET_WAKE_READ), true);
   const int w = renderer.getScreenWidth();
   const int h = renderer.getScreenHeight();
   const int lineS = renderer.getLineHeight(SMALL_FONT_ID);
