@@ -104,7 +104,8 @@ void NetworkModeSelectionActivity::buildScreen(UiScreen& screen) {
   props.subtitleText = screen.theme().smallText;
   props.subtitleText.maxLines = 2;
   if (usesTouchFooter()) {
-    props.rowHeight = static_cast<int16_t>(footerHeight);
+    // Rows match the Exit button, without the strip a rounded panel hides.
+    props.rowHeight = static_cast<int16_t>(footerHeight - TouchFooter::panelInsets(renderer).bottom);
     props.rowGap = static_cast<int16_t>(metrics.verticalSpacing);
   }
   syncListViewport(screen, props);

@@ -593,24 +593,34 @@ struct PocketHardwareGeometry {
   int nextSideY;
 };
 
-const PocketHardwareGeometry& pocketHardwareGeometry(const bool isX3) {
+const PocketHardwareGeometry& pocketHardwareGeometry(const KeyLayout keys) {
   // Physical portrait-panel coordinates: X3 has two front rockers and
   // opposed side keys; X4 has four narrower front keys plus a right-side
-  // power/page stack. Do not replace these with framebuffer fractions.
+  // power/page stack; X4 Classic has X3's arrangement at its own positions,
+  // measured on the device drawing in Xteink's X4 Classic manual. Do not replace these with framebuffer fractions.
   static constexpr PocketHardwareGeometry x3{{91, 207, 321, 437}, 194, 194};
   static constexpr PocketHardwareGeometry x4{{78, 183, 298, 403}, 385, 465};
-  return isX3 ? x3 : x4;
+  static constexpr PocketHardwareGeometry x4Classic{{95, 186, 292, 383}, 214, 214};
+  switch (keys) {
+    case KeyLayout::X3:
+      return x3;
+    case KeyLayout::X4Classic:
+      return x4Classic;
+    case KeyLayout::X4:
+      break;
+  }
+  return x4;
 }
 
-void drawPocketSideChevrons(GfxRenderer& renderer, const bool isX3) {
+void drawPocketSideChevrons(GfxRenderer& renderer, const KeyLayout keys) {
   const auto original = renderer.getOrientation();
   renderer.setOrientation(GfxRenderer::Orientation::Portrait);
-  const PocketHardwareGeometry& hardware = pocketHardwareGeometry(isX3);
+  const PocketHardwareGeometry& hardware = pocketHardwareGeometry(keys);
   const int halfH = 10;
   const int inset = 5;
   const int arm = 11;
   const int right = renderer.getScreenWidth() - 1;
-  if (isX3) {
+  if (keys != KeyLayout::X4) {
     renderer.drawLine(inset + arm, hardware.previousSideY - halfH, inset, hardware.previousSideY, 2, true);
     renderer.drawLine(inset, hardware.previousSideY, inset + arm, hardware.previousSideY + halfH, 2, true);
     renderer.drawLine(right - inset - arm, hardware.nextSideY - halfH, right - inset, hardware.nextSideY, 2, true);
@@ -660,8 +670,26 @@ int touchActionBottomInset(const TouchActionLayout layout) {
 }
 }  // namespace
 
+PanelInsets panelInsets(const GfxRenderer& renderer) {
+  const int w = renderer.getScreenWidth();
+  const int h = renderer.getScreenHeight();
+  if (std::min(w, h) != kRoundedPanelWidth || std::max(w, h) != kRoundedPanelHeight) return {};
+  constexpr auto& in = kRoundedPanelInsets;
+  switch (renderer.getOrientation()) {
+    case GfxRenderer::Orientation::LandscapeClockwise:
+      return {in.left, in.top, in.right, in.bottom};
+    case GfxRenderer::Orientation::PortraitInverted:
+      return {in.bottom, in.left, in.top, in.right};
+    case GfxRenderer::Orientation::LandscapeCounterClockwise:
+      return {in.right, in.bottom, in.left, in.top};
+    case GfxRenderer::Orientation::Portrait:
+      break;
+  }
+  return in;
+}
+
 int touchActionsTop(const GfxRenderer& renderer, const TouchActionLayout layout) {
-  return renderer.getScreenHeight() -
+  return renderer.getScreenHeight() - panelInsets(renderer).bottom -
          touchActionRowHeight(renderer, layout) * (touchActionCount(layout) / touchActionColumns(renderer, layout));
 }
 
@@ -669,16 +697,18 @@ static int wrappedFixed(const GfxRenderer& renderer, int fontId, int x, int y, c
                         int maxLines, int lineAdvance, EpdFontFamily::Style style, bool draw, bool centered = false);
 
 int touchActionAt(const GfxRenderer& renderer, const int x, const int y, const TouchActionLayout layout) {
-  const int width = renderer.getScreenWidth();
+  const auto insets = panelInsets(renderer);
+  const int width = renderer.getScreenWidth() - insets.left - insets.right;
   const int top = touchActionsTop(renderer, layout);
-  if (x < 0 || x >= width || y < top || y >= renderer.getScreenHeight()) return -1;
+  const int rowX = x - insets.left;
+  if (rowX < 0 || rowX >= width || y < top || y >= renderer.getScreenHeight() - insets.bottom) return -1;
   const int rowHeight = touchActionRowHeight(renderer, layout);
   const int row = (y - top) / rowHeight;
   const int rowY = (y - top) % rowHeight;
   const int columns = touchActionColumns(renderer, layout);
-  const int column = ((x + 1) * columns - 1) / width;
+  const int column = ((rowX + 1) * columns - 1) / width;
   if (rowY < kTouchActionTopInset || rowY >= rowHeight - touchActionBottomInset(layout) ||
-      x < width * column / columns + kTouchActionInset || x >= width * (column + 1) / columns - kTouchActionInset)
+      rowX < width * column / columns + kTouchActionInset || rowX >= width * (column + 1) / columns - kTouchActionInset)
     return -1;
   return row * columns + column;
 }
@@ -688,18 +718,19 @@ void drawTouchActions(GfxRenderer& renderer, const FontResolver& fonts, const ch
   const auto orientation = renderer.getOrientation();
   if (layout == TouchActionLayout::FourSlots) renderer.setOrientation(GfxRenderer::Orientation::Portrait);
   const int top = touchActionsTop(renderer, layout);
-  const int width = renderer.getScreenWidth();
+  const auto insets = panelInsets(renderer);
+  const int width = renderer.getScreenWidth() - insets.left - insets.right;
   const int rowHeight = touchActionRowHeight(renderer, layout);
   const int count = touchActionCount(layout);
   const int columns = touchActionColumns(renderer, layout);
   const int bottomInset = touchActionBottomInset(layout);
   const char* labels[] = {first, second, third, fourth};
-  renderer.fillRect(0, top, width, renderer.getScreenHeight() - top, false);
+  renderer.fillRect(0, top, renderer.getScreenWidth(), renderer.getScreenHeight() - top, false);
   for (int i = 0; i < count; ++i) {
     if (!labels[i] || !labels[i][0]) continue;
     const int column = i % columns;
-    const int left = width * column / columns;
-    const int right = width * (column + 1) / columns;
+    const int left = insets.left + width * column / columns;
+    const int right = insets.left + width * (column + 1) / columns;
     const int rowTop = top + i / columns * rowHeight;
     const int buttonWidth = right - left;
     const int textWidth = buttonWidth - 24;
@@ -726,7 +757,7 @@ void drawTouchActions(GfxRenderer& renderer, const FontResolver& fonts, const ch
   renderer.setOrientation(orientation);
 }
 
-void drawPocketActionStrip(GfxRenderer& renderer, const bool isX3, const FontResolver& fonts, const char* first,
+void drawPocketActionStrip(GfxRenderer& renderer, const KeyLayout keys, const FontResolver& fonts, const char* first,
                            const char* second, const char* third, const char* fourth) {
   // Pocket's front controls are physical objects, not virtual rounded buttons.
   // Four edge ticks align with their real centers; labels float above only for
@@ -734,7 +765,7 @@ void drawPocketActionStrip(GfxRenderer& renderer, const bool isX3, const FontRes
   const auto original = renderer.getOrientation();
   renderer.setOrientation(GfxRenderer::Orientation::Portrait);
   const int h = renderer.getScreenHeight();
-  const PocketHardwareGeometry& hardware = pocketHardwareGeometry(isX3);
+  const PocketHardwareGeometry& hardware = pocketHardwareGeometry(keys);
   const char* labels[] = {first, second, third, fourth};
   for (int i = 0; i < 4; i++) {
     const int cx = hardware.frontCenters[i];

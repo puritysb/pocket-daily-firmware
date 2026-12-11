@@ -167,6 +167,7 @@ ClockDetail clockDetail(const DailyProfile::Profile& profile, const DeskClock& c
 
 struct HomeView {
   bool isX3 = true;
+  bool classicKeys = false;  // X4 Classic: the X4 panel with front rockers and edge page keys
   bool touchControls = false;
   bool adaptiveTouchControls = false;
   const Row* rows = nullptr;

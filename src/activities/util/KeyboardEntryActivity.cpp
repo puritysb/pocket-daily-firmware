@@ -534,7 +534,7 @@ fui::Rect KeyboardEntryActivity::keyboardRect() const {
   const bool hasTouch = mappedInput.hasTouch();
   const int height = keyboardKeysHeight(metrics, rows, hasTouch);
   const int hintGap = hasTouch ? metrics.verticalSpacing - metrics.keyboardVerticalOffset : BUTTON_KEYBOARD_HINT_GAP;
-  const int y = pageHeight - metrics.buttonHintsHeight - height - hintGap;
+  const int y = std::min(pageHeight - metrics.buttonHintsHeight - hintGap, content.y + content.height) - height;
   return fui::Rect{static_cast<int16_t>(content.x), static_cast<int16_t>(y), static_cast<int16_t>(content.width),
                    static_cast<int16_t>(hasTouch ? pageHeight - y : height)};
 }
@@ -896,7 +896,7 @@ void KeyboardEntryActivity::render(RenderLock&&) {
     }
   }
 
-  if (hintVisible && cursorMode && !text.empty()) {
+  if (hintVisible && cursorMode && !text.empty() && !mappedInput.hasTouch()) {
     const int hintLh = renderer.getLineHeight(SMALL_FONT_ID);
     const int underlineY = inputStartY + inputHeight + lineHeight + metrics.verticalSpacing;
     const int hintY = underlineY + 4;
@@ -926,17 +926,26 @@ void KeyboardEntryActivity::render(RenderLock&&) {
   const int underlineBottom = inputStartY + inputHeight + lineHeight + metrics.verticalSpacing + 4;
   auto drawTip = [&](const char* tip, int y) { renderer.drawCenteredText(SMALL_FONT_ID, y, tip, true); };
 
+  // Touch boards have no LEFT, RIGHT or SELECT key: a tap places the cursor and
+  // the keys are held on screen, so the tips that name those keys are skipped.
+  const bool namesKeys = !mappedInput.hasTouch();
+  const bool hasTips =
+      namesKeys || cursorMode || urlPanel || !text.empty() || (!symbols && inputType == InputType::Url);
+
   // Reserve the Clear Text row even when the entry is empty.
-  const int tipCount = cursorMode ? 1 : urlPanel ? 3 : symbols ? 2 : 3 + (inputType == InputType::Url ? 1 : 0);
+  const int tipCount = cursorMode ? 1
+                       : urlPanel ? 3
+                       : symbols  ? 2
+                                  : (namesKeys ? 3 : 1) + (inputType == InputType::Url ? 1 : 0);
   const int tipsHeight = (tipCount + 1) * tipsLh;
   // Reserve cursor instructions even for an empty field; passwords need a second row.
   const int tipsTop = underlineBottom + (cursorMode ? (isPassword ? 2 : 1) * tipsLh : 0);
 
-  if (kbRect.y - tipsTop >= tipsHeight) {
+  if (hasTips && kbRect.y - tipsTop >= tipsHeight) {
     int y = tipsTop + (kbRect.y - tipsTop - tipsHeight) / 2;
     drawTip(tr(STR_KB_TIPS), y);
     y += tipsLh;
-    if (!cursorMode) {
+    if (!cursorMode && namesKeys) {
       drawTip(tr(STR_KB_HINT_EDIT_ENTRY), y);
       y += tipsLh;
     }
@@ -961,8 +970,10 @@ void KeyboardEntryActivity::render(RenderLock&&) {
       } else {
         altCharTip = tr(STR_KB_HINT_UPPER_SECONDARY);
       }
-      drawTip(altCharTip, y);
-      y += tipsLh;
+      if (namesKeys) {
+        drawTip(altCharTip, y);
+        y += tipsLh;
+      }
       if (inputType == InputType::Url) {
         drawTip(tr(STR_KB_HINT_URL_SNIPPETS), y);
         y += tipsLh;

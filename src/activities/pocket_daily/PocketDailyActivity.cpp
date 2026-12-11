@@ -47,6 +47,15 @@
 #include "activities/pocket_daily/StickyAiActivity.h"
 #endif
 
+// The host preview has no board profile, so the shared drawing code carries the
+// A4's insets itself. Keep the two copies equal.
+static_assert(BoardConfig::EEGO_A4.displayWidth == PocketDaily::HomeDraw::kRoundedPanelHeight &&
+              BoardConfig::EEGO_A4.displayHeight == PocketDaily::HomeDraw::kRoundedPanelWidth &&
+              BoardConfig::EEGO_A4.viewableInsets.top == PocketDaily::HomeDraw::kRoundedPanelInsets.top &&
+              BoardConfig::EEGO_A4.viewableInsets.right == PocketDaily::HomeDraw::kRoundedPanelInsets.right &&
+              BoardConfig::EEGO_A4.viewableInsets.bottom == PocketDaily::HomeDraw::kRoundedPanelInsets.bottom &&
+              BoardConfig::EEGO_A4.viewableInsets.left == PocketDaily::HomeDraw::kRoundedPanelInsets.left);
+
 namespace {
 // Drawing helpers live in pocket_daily/home/HomeDrawing (shared with the host
 // preview). Pull them into this translation unit's unqualified scope.
@@ -872,6 +881,7 @@ void PocketDailyActivity::renderOverview(const OverviewRow* rows, int n) {
                    rows[i].calendarPage};
   PocketDaily::Home::HomeView view;
   view.isX3 = gpio.deviceIsX3();
+  view.classicKeys = BoardConfig::isX4Classic();
   view.touchControls = gpio.hasTouchPanel();
   view.adaptiveTouchControls = view.touchControls;
   touchFooterLandscape = view.touchControls && !choosingView && (fullClock || profile.deskClock()) &&

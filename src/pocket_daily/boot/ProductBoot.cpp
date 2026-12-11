@@ -12,6 +12,7 @@
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "pocket_daily/PocketProfileStore.h"
+#include "pocket_daily/home/HomeDrawing.h"
 #include "pocket_daily/live_studio/NetHealth.h"
 #include "pocket_daily/nearby_sync/ExchangeWindow.h"
 #include "util/PowerWakeCue.h"
@@ -51,14 +52,18 @@ void paintWakeCue(GfxRenderer& renderer, const bool isX3) {
   const int h = renderer.getScreenHeight();
   const int lineS = renderer.getLineHeight(SMALL_FONT_ID);
   // Covers the Daily Brief status line (pageH - lineS - 12) with margin.
-  const int bandH = lineS + 22;
+  // The lowest strip and the corners of a rounded panel (EEGO A4) are hidden:
+  // grow the band and center its content in the visible part.
+  const int hidden = PocketDaily::HomeDraw::panelInsets(renderer).bottom;
+  const int visibleH = lineS + 22;
+  const int bandH = visibleH + hidden;
   const int top = h - bandH;
   renderer.fillRect(0, top, w, bandH, true);
   renderer.drawLine(0, top, w, top, 2, false);
 
   // Same power glyph as the sleep cue, in knockout white.
-  const int cx = 26;
-  const int cy = top + bandH / 2 + 1;
+  const int cx = 26 + hidden;
+  const int cy = top + visibleH / 2 + 1;
   renderer.drawLine(cx, cy - 9, cx, cy + 1, 2, false);
   renderer.drawLine(cx - 5, cy - 6, cx - 9, cy - 2, 2, false);
   renderer.drawLine(cx - 9, cy - 2, cx - 9, cy + 4, 2, false);
@@ -77,7 +82,7 @@ void paintWakeCue(GfxRenderer& renderer, const bool isX3) {
       break;
     }
   const int textX = cx + 22;
-  renderer.drawText(SMALL_FONT_ID, textX, top + (bandH - lineS) / 2, label, false, EpdFontFamily::BOLD);
+  renderer.drawText(SMALL_FONT_ID, textX, top + (visibleH - lineS) / 2, label, false, EpdFontFamily::BOLD);
   const int dotsX = textX + renderer.getTextWidth(SMALL_FONT_ID, label, EpdFontFamily::BOLD) + 8;
   for (int i = 0; i < 3; ++i) renderer.fillRect(dotsX + i * 9, cy + 2, 4, 4, false);
 }

@@ -604,19 +604,107 @@ TEST(HomeTouchControls, FullWidthSyncFooterAcceptsTapsAcrossSupportedPanels) {
     renderer.setOrientation(GfxRenderer::Orientation::Portrait);
     const int top = Drawing::touchActionsTop(renderer, fullWidth);
     const int height = renderer.getScreenHeight();
-    EXPECT_GE(height - top - 8, 44);
+    const int bottom = height - Drawing::panelInsets(renderer).bottom;
+    EXPECT_GE(bottom - top - 8, 44);
     for (const auto x : {width / 8, width / 2, width * 7 / 8}) {
       EXPECT_EQ(Drawing::touchActionAt(renderer, x, top + 3, fullWidth), -1);
       EXPECT_EQ(Drawing::touchActionAt(renderer, x, top + 4, fullWidth), 0);
-      EXPECT_EQ(Drawing::touchActionAt(renderer, x, height - 5, fullWidth), 0);
-      EXPECT_EQ(Drawing::touchActionAt(renderer, x, height - 4, fullWidth), -1);
+      EXPECT_EQ(Drawing::touchActionAt(renderer, x, bottom - 5, fullWidth), 0);
+      EXPECT_EQ(Drawing::touchActionAt(renderer, x, bottom - 4, fullWidth), -1);
     }
-    EXPECT_EQ(Drawing::touchActionAt(renderer, 5, top + 20, fullWidth), -1);
-    EXPECT_EQ(Drawing::touchActionAt(renderer, width - 6, top + 20, fullWidth), -1);
+    const auto insets = Drawing::panelInsets(renderer);
+    EXPECT_EQ(insets.left, width == 552 ? 8 : 0);
+    EXPECT_EQ(Drawing::touchActionAt(renderer, insets.left + 5, top + 20, fullWidth), -1);
+    EXPECT_EQ(Drawing::touchActionAt(renderer, insets.left + 6, top + 20, fullWidth), 0);
+    EXPECT_EQ(Drawing::touchActionAt(renderer, width - insets.right - 7, top + 20, fullWidth), 0);
+    EXPECT_EQ(Drawing::touchActionAt(renderer, width - insets.right - 6, top + 20, fullWidth), -1);
     renderer.clearScreen();
     Drawing::drawTouchActions(renderer, {}, "Exit", nullptr, nullptr, nullptr, fullWidth);
     EXPECT_TRUE(panel.guardsIntact());
   }
+}
+
+// One logical portrait pixel. The panel buffer is landscape, 1 = white.
+bool portraitInk(const GfxRenderer& renderer, const int x, const int y) {
+  const int panelWidth = std::max(renderer.getScreenWidth(), renderer.getScreenHeight());
+  const int panelHeight = std::min(renderer.getScreenWidth(), renderer.getScreenHeight());
+  const int physicalY = panelHeight - 1 - x;
+  return !(renderer.getFrameBuffer()[physicalY * panelWidth / 8 + y / 8] & (0x80 >> (y % 8)));
+}
+
+// The EEGO A4's case rounds the corners (24 px top, 40 px bottom). No footer or
+// header ink may fall outside that curve in any layout.
+TEST(HomeTouchControls, A4CornersHideNoInk) {
+  using namespace PocketDaily;
+  namespace Drawing = HomeDraw;
+  HalDisplay panel(768, 552);
+  GfxRenderer renderer(panel);
+  renderer.begin();
+  PocketUIHost::registerUiFonts(renderer);
+  auto expectVisible = [&](const char* what) {
+    renderer.setOrientation(GfxRenderer::Orientation::Portrait);
+    SCOPED_TRACE(what);
+    int hidden = 0;
+    for (int y = 0; y < 768; ++y) {
+      const bool top = y < 24;
+      if (!top && y < 768 - 40) continue;
+      const double radius = top ? 24 : 40;
+      const double dy = top ? 24 - y - 0.5 : y - (768 - 40) + 0.5;
+      const int clipped = static_cast<int>(std::ceil(radius - std::sqrt(radius * radius - dy * dy)));
+      for (int x = 0; x < clipped; ++x) hidden += portraitInk(renderer, x, y) + portraitInk(renderer, 551 - x, y);
+    }
+    EXPECT_EQ(hidden, 0);
+  };
+  for (const auto layout : {Drawing::TouchActionLayout::Adaptive, Drawing::TouchActionLayout::FullWidth}) {
+    for (int rotation = 0; rotation < 4; ++rotation) {
+      renderer.setOrientation(static_cast<GfxRenderer::Orientation>(rotation));
+      renderer.clearScreen();
+      Drawing::drawTouchActions(renderer, {}, "CrossPoint", "Library", "Views", "Sync", layout);
+      // Corner radii are portrait-referenced, so only the portrait mask is exact.
+      if (rotation == 0) expectVisible("footer");
+      EXPECT_TRUE(panel.guardsIntact());
+    }
+  }
+  Glance glance{};
+  const Home::Row rows[2]{{.shelfIndex = 0}, {.shelfIndex = 1}};
+  Home::HomeView view{};
+  view.isX3 = false;
+  view.touchControls = view.adaptiveTouchControls = true;
+  view.glance = &glance;
+  view.rows = rows;
+  view.count = 2;
+  view.profile = DailyProfile::defaults();
+  view.clock.date = 20261115;
+  view.clock.minute = 581;
+  Home::Env env{};
+  env.metrics = {10, 84, 16, 20, 0};
+  int headerY = -1;
+  env.context = &headerY;
+  env.drawHeader = [](void* out, const GfxRenderer&, int, int y, int, int, const char*, const char*, bool) {
+    *static_cast<int*>(out) = y;
+  };
+  renderer.setOrientation(GfxRenderer::Orientation::Portrait);
+  Home::renderHome(renderer, view, env);
+  EXPECT_EQ(headerY, 19);
+  expectVisible("home");
+  // The footer clears from its top edge down, so ink touching it is a cut line.
+  const int footerTop = Drawing::touchActionsTop(renderer, Drawing::TouchActionLayout::Adaptive);
+  for (int y = footerTop - 8; y < footerTop; ++y)
+    for (int x = 0; x < 552; ++x) ASSERT_FALSE(portraitInk(renderer, x, y)) << x << "," << y;
+
+  Home::BriefView brief{};
+  brief.isSleep = true;
+  brief.profile = view.profile;
+  const Card card{};
+  brief.glance = &glance;
+  brief.pocketCard = &card;
+  brief.status = "Synced today gjpqy";
+  Home::renderBrief(renderer, brief, env);
+  expectVisible("brief");
+  int below = 0;
+  for (int y = 752; y < 768; ++y)
+    for (int x = 0; x < 552; ++x) below += portraitInk(renderer, x, y);
+  EXPECT_EQ(below, 0);
 }
 
 TEST(HomeTouchControls, AdaptiveFooterFitsTranslatedLabelsAndUsesTheSameGridForTaps) {
@@ -636,16 +724,18 @@ TEST(HomeTouchControls, AdaptiveFooterFitsTranslatedLabelsAndUsesTheSameGridForT
       const int height = renderer.getScreenHeight();
       const int top = Drawing::touchActionsTop(renderer, layout);
       const int columns = screenWidth < height ? 2 : 4;
-      const int rowHeight = (height - top) / (4 / columns);
+      const auto insets = Drawing::panelInsets(renderer);
+      const int rowHeight = (height - insets.bottom - top) / (4 / columns);
       ASSERT_GE(rowHeight - 8, 44);
       for (int slot = 0; slot < 4; ++slot) {
-        const int x = screenWidth * (2 * (slot % columns) + 1) / (2 * columns);
+        const int x =
+            insets.left + (screenWidth - insets.left - insets.right) * (2 * (slot % columns) + 1) / (2 * columns);
         const int y = top + slot / columns * rowHeight;
         EXPECT_EQ(Drawing::touchActionAt(renderer, x, y + 3, layout), -1);
         EXPECT_EQ(Drawing::touchActionAt(renderer, x, y + rowHeight / 2, layout), slot);
         EXPECT_EQ(Drawing::touchActionAt(renderer, x, y + rowHeight - 4, layout), -1);
       }
-      const int textWidth = screenWidth / columns - 24;
+      const int textWidth = (screenWidth - insets.left - insets.right) / columns - 24;
       for (const char* label : {"CrossPoint", "Bibliothèque", "Библиотека", "Kiválasztás", "Read offline"}) {
         EXPECT_LE(Drawing::measureWrappedFixed(renderer, UI_12_FONT_ID, label, textWidth, 3, bold), 2) << label;
       }
@@ -1132,6 +1222,81 @@ TEST(HomeDashboard, UsesCompactBrandedHeaderWithoutASecondBatteryBadge) {
   EXPECT_EQ(headerCalls, 2);
   EXPECT_TRUE(std::equal(first.begin(), first.end(), panel.getFrameBuffer()));
   EXPECT_TRUE(panel.guardsIntact());
+}
+
+// The side-key marks must match the keys the reader has: X3 and X4 Classic on
+// opposite edges, X4 stacked on the right, touch readers none.
+TEST(HomeDashboard, SideKeyMarksMatchTheReadersKeys) {
+  using namespace PocketDaily;
+  struct Case {
+    int width, height;
+    bool isX3, classicKeys, touch, left, right;
+  };
+  for (const auto c :
+       {Case{792, 528, true, false, false, true, false}, Case{800, 480, false, false, false, false, true},
+        Case{800, 480, false, true, false, true, false}, Case{800, 480, false, true, true, false, false},
+        Case{768, 552, false, false, true, false, false}}) {
+    HalDisplay panel(c.width, c.height);
+    GfxRenderer renderer(panel);
+    renderer.begin();
+    PocketUIHost::registerUiFonts(renderer);
+    renderer.setOrientation(GfxRenderer::Portrait);
+    Glance glance{};
+    const Home::Row rows[2]{{.shelfIndex = 0}, {.shelfIndex = 1}};
+    Home::HomeView view{};
+    view.isX3 = c.isX3;
+    view.classicKeys = c.classicKeys;
+    view.touchControls = view.adaptiveTouchControls = c.touch;
+    view.glance = &glance;
+    view.rows = rows;
+    view.profile = DailyProfile::defaults();
+    view.clock.date = 20261115;
+    view.clock.minute = 581;
+    const Home::Env env{};
+    // One row has no side paging, so the second row's frame differs at the edges only by the marks.
+    auto edges = [&](const int count) {
+      view.count = count;
+      Home::renderHome(renderer, view, env);
+      std::vector<std::vector<uint8_t>> out;
+      const int w = renderer.getScreenWidth();
+      for (const auto [x, y] :
+           {std::pair{0, c.classicKeys ? 204 : 184}, std::pair{w - 24, 184}, std::pair{w - 24, 375}}) {
+        std::vector<uint8_t> area(renderer.getRegionByteSize(x, y, 24, 24));
+        EXPECT_TRUE(renderer.copyRegionToBuffer(x, y, 24, 24, area.data(), area.size()));
+        out.push_back(std::move(area));
+      }
+      return out;
+    };
+    const auto without = edges(1);
+    const auto with = edges(2);
+    SCOPED_TRACE(testing::Message() << c.width << " classic=" << c.classicKeys << " touch=" << c.touch);
+    auto marked = [](const std::vector<uint8_t>& area) {
+      return std::any_of(area.begin(), area.end(), [](const uint8_t v) { return v != 0xFF; });
+    };
+    if (c.touch) {
+      EXPECT_EQ(with[2], without[2]);
+      EXPECT_EQ(with[0], without[0]);
+    } else {
+      EXPECT_EQ(marked(with[0]), c.left);
+      EXPECT_EQ(marked(with[2]), c.right);
+      if (c.left) {
+        // Both edge marks sit beside their keys, 20 px lower on the Classic.
+        const int center = c.classicKeys ? 214 : 194;
+        for (const int x : {0, renderer.getScreenWidth() - 16}) {
+          int first = -1, last = -1;
+          for (int y = 180; y < 235; ++y) {
+            bool ink = false;
+            for (int dx = 0; dx < 16; ++dx) ink |= portraitInk(renderer, x + dx, y);
+            if (!ink) continue;
+            if (first < 0) first = y;
+            last = y;
+          }
+          EXPECT_NEAR((first + last) / 2, center, 2) << x;
+        }
+      }
+    }
+    EXPECT_TRUE(panel.guardsIntact());
+  }
 }
 
 TEST(HomeDashboard, BlinkOnlyChangesTheTwoSeparatorDots) {

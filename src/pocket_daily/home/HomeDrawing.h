@@ -16,6 +16,23 @@ class GfxRenderer;
 namespace PocketDaily::HomeDraw {
 
 struct FontResolver;
+// Where the reader's wired keys sit. X3: two front rockers, page keys on both
+// edges near the top. X4: four front keys, page keys stacked on the right edge.
+// X4 Classic: two front rockers, page keys on both edges.
+enum class KeyLayout { X3, X4, X4Classic };
+// Glass hidden by the case in the current orientation. Nonzero on the EEGO A4,
+// whose display corners are rounded. Keyed to the panel size, which the host
+// preview has too; PocketDailyActivity.cpp checks it against the board profile.
+struct PanelInsets {
+  int top = 0;
+  int right = 0;
+  int bottom = 0;
+  int left = 0;
+};
+inline constexpr int kRoundedPanelWidth = 552;
+inline constexpr int kRoundedPanelHeight = 768;
+inline constexpr PanelInsets kRoundedPanelInsets{24, 8, 16, 8};
+PanelInsets panelInsets(const GfxRenderer& renderer);
 enum class TouchActionLayout { FourSlots, FullWidth, Adaptive };
 // Geometry shared by the touch footer and the activity's tap routing.
 int touchActionsTop(const GfxRenderer& renderer, TouchActionLayout layout = TouchActionLayout::FourSlots);
@@ -42,10 +59,10 @@ int drawForecastGrid(const GfxRenderer& renderer, const PocketDaily::Weather& we
                      int maxHeight);
 void drawWeatherPlaceholder(const GfxRenderer& renderer, int x, int y, int width, int height, const char* noWeather,
                             const char* hint, const FontResolver& fonts = {});
-void drawPocketSideChevrons(GfxRenderer& renderer, bool isX3);
+void drawPocketSideChevrons(GfxRenderer& renderer, KeyLayout keys);
 // The device's no-art book cover (spine, horizon, hills and trees) inside a
 // frame the caller draws. Pure line drawing: no SD access, no allocation.
-void drawPocketActionStrip(GfxRenderer& renderer, bool isX3, const FontResolver& fonts, const char* first,
+void drawPocketActionStrip(GfxRenderer& renderer, KeyLayout keys, const FontResolver& fonts, const char* first,
                            const char* second, const char* third, const char* fourth);
 bool formatWeatherSnapshotDate(char* out, size_t cap, const PocketDaily::Weather& weather);
 // Older than 36 hours at `now` (and the clock is plausible).

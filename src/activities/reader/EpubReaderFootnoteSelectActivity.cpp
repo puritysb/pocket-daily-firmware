@@ -12,6 +12,8 @@
 namespace {
 constexpr unsigned long WORD_REPEAT_START_MS = 500;
 constexpr unsigned long WORD_REPEAT_INTERVAL_MS = 500;
+constexpr int TAP_SLOP = 8;
+constexpr int TAP_MIN_WIDTH = 44;
 }  // namespace
 
 void EpubReaderFootnoteSelectActivity::onEnter() {
@@ -66,6 +68,18 @@ void EpubReaderFootnoteSelectActivity::loop() {
   }
 
   if (footnoteLinks.empty()) return;
+
+  // Touch boards may have no Confirm key: a tap on a marker opens it.
+  int tapX = 0;
+  int tapY = 0;
+  if (mappedInput.hasTouch() && mappedInput.wasScreenTapped(tapX, tapY)) {
+    for (size_t i = 0; i < footnoteLinks.size(); ++i) {
+      if (!footnoteLinks[i].link->contains(tapX - marginLeft, tapY - marginTop, TAP_SLOP, TAP_MIN_WIDTH)) continue;
+      selected = static_cast<int>(i);
+      performJump();
+      return;
+    }
+  }
 
   const bool hasNext = selected + 1 < static_cast<int>(footnoteLinks.size());
   const unsigned long now = millis();

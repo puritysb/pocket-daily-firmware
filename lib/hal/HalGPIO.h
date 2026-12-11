@@ -72,7 +72,7 @@ class HalGPIO {
   bool readBatteryCurrentMA(int16_t& current);
 
   // True when the board's page buttons sit on the left/right screen edges
-  // (X3, X4 Pro) rather than an off-screen vertical rocker. Drives side-hint
+  // (X3, X4 Pro, X4 Classic) rather than an off-screen vertical rocker. Drives side-hint
   // placement and the flipped large-step direction in selection activities.
   // Keyed off the active BoardConfig profile, not the X3/X4 runtime detection.
   bool hasEdgeSideButtons() const;
