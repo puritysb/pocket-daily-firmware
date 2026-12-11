@@ -73,9 +73,10 @@ void UITheme::setTheme(CrossPointSettings::UI_THEME type) {
 }
 
 const ThemeMetrics& UITheme::getMetrics() const {
-  // hasTouch() can flip once touch init completes after static construction, so the
-  // cached copy is refreshed when the flag differs instead of copying the struct per call.
-  const bool touch = gpio.hasTouch();
+  // A touch board has no front buttons to hint at, even if its touch controller
+  // fails to start. The board check runs after static construction, so the cached
+  // copy is refreshed when the flag differs instead of copying the struct per call.
+  const bool touch = gpio.hasTouchPanel();
   if (!metricsValid || touch != metricsForTouch) {
     adjustedMetrics = *currentMetrics;
     if (touch) {

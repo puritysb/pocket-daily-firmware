@@ -222,12 +222,16 @@ unsigned long HalGPIO::getPowerButtonHeldTime() const { return inputMgr.getPower
 // tolerant by construction — the latch keeps the LONGEST completed hold, so
 // contact chatter's microscopic press/release pairs never mask a real hold.
 namespace {
-DRAM_ATTR volatile uint32_t s_pwrPressAtMs = 0;  // falling-edge timestamp; 0 = not pressed
+// The EEGO A4 drives its power key HIGH; every other board pulls it LOW. Bound
+// to the build's device, like POWER_BUTTON_PIN, so the ISR reads no profile.
+constexpr int POWER_PRESSED_LEVEL = BoardConfig::DEFAULT_DEVICE.input.powerActiveHigh ? HIGH : LOW;
+
+DRAM_ATTR volatile uint32_t s_pwrPressAtMs = 0;  // press-edge timestamp; 0 = not pressed
 DRAM_ATTR volatile uint32_t s_pwrHeldMs = 0;     // longest completed hold since last consume
 
 void IRAM_ATTR powerButtonLatchIsr() {
   const uint32_t now = millis();
-  if (digitalRead(InputManager::POWER_BUTTON_PIN) == LOW) {
+  if (digitalRead(InputManager::POWER_BUTTON_PIN) == POWER_PRESSED_LEVEL) {
     s_pwrPressAtMs = now;
   } else if (s_pwrPressAtMs != 0) {
     const uint32_t held = now - s_pwrPressAtMs;

@@ -22,6 +22,7 @@ namespace {
 constexpr unsigned long POPUP_DURATION_MS = 1500;
 constexpr unsigned long WORD_REPEAT_START_MS = 500;
 constexpr unsigned long WORD_REPEAT_INTERVAL_MS = 500;
+constexpr int ACTION_BAR_HEIGHT = 52;
 
 // A token is selectable when it has an ASCII alphanumeric or a non-ASCII
 // codepoint outside U+2000-U+206F (dashes, bullets and other General
@@ -269,7 +270,11 @@ bool DictionaryWordSelectActivity::hasActionBar() const {
   return mappedInput.hasTouch() && (selectionContext.allowClipping || selectionContext.allowAskAi) && !words.empty();
 }
 
-int DictionaryWordSelectActivity::actionBarHeight() const { return hasActionBar() ? 52 : 0; }
+int DictionaryWordSelectActivity::actionBarHeight() const {
+  if (!hasActionBar()) return 0;
+  const Rect content = UITheme::getContentArea(renderer);
+  return ACTION_BAR_HEIGHT + renderer.getScreenHeight() - content.y - content.height;
+}
 
 std::string DictionaryWordSelectActivity::buildSelectedText() const {
   if (words.empty()) return {};
@@ -351,6 +356,8 @@ void DictionaryWordSelectActivity::drawActionBar() const {
   const int screenH = renderer.getScreenHeight();
   const int barH = actionBarHeight();
   const int barTop = screenH - barH;
+  // Labels stay above the strip a rounded or recessed panel hides.
+  constexpr int visibleH = ACTION_BAR_HEIGHT;
 
   renderer.fillRect(0, barTop, screenW, barH, false);
   renderer.fillRect(0, barTop, screenW, 2, true);
@@ -359,17 +366,17 @@ void DictionaryWordSelectActivity::drawActionBar() const {
   const char* labels[4] = {tr(STR_LOOKUP), rangeMode ? "Single" : "Range", "Save", "Ask AI"};
 
   const int textH = renderer.getLineHeight(UI_12_FONT_ID);
-  const int textY = barTop + (barH - textH) / 2;
+  const int textY = barTop + (visibleH - textH) / 2;
   for (int i = 0; i < buttonCount; ++i) {
     const int x0 = (screenW * i) / buttonCount;
     const int x1 = (screenW * (i + 1)) / buttonCount;
     const int w = x1 - x0;
     if (i > 0) {
-      renderer.fillRect(x0, barTop + 8, 1, barH - 16, true);
+      renderer.fillRect(x0, barTop + 8, 1, visibleH - 16, true);
     }
     const bool activeRange = (i == 1 && rangeMode);
     if (activeRange) {
-      renderer.fillRect(x0 + 4, barTop + 6, w - 8, barH - 12, true);
+      renderer.fillRect(x0 + 4, barTop + 6, w - 8, visibleH - 12, true);
     }
     const int tw = renderer.getTextWidth(UI_12_FONT_ID, labels[i], EpdFontFamily::BOLD);
     const int tx = x0 + std::max(4, (w - tw) / 2);

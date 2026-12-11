@@ -275,8 +275,23 @@ int drawDailyMessage(const GfxRenderer& renderer, const HomeView& view, const En
   return top - gap;
 }
 
-void drawDeskClock(GfxRenderer& r, const HomeView& view, const Env& env, const int headerHeight, const char* leftAction,
-                   const bool hasViews) {
+HomeDraw::KeyLayout keyLayout(const HomeView& view) {
+  if (view.isX3) return HomeDraw::KeyLayout::X3;
+  return view.classicKeys ? HomeDraw::KeyLayout::X4Classic : HomeDraw::KeyLayout::X4;
+}
+
+// Keeps the header and content off glass the case hides (EEGO A4). The header
+// centers its ink about 5 px inside the band.
+Env fitToPanel(const GfxRenderer& renderer, Env env) {
+  const auto insets = HomeDraw::panelInsets(renderer);
+  env.metrics.topPadding = std::max(env.metrics.topPadding, insets.top - 5);
+  env.metrics.contentSidePadding = std::max({env.metrics.contentSidePadding, insets.left, insets.right});
+  return env;
+}
+
+void drawDeskClock(GfxRenderer& r, const HomeView& view, const Env& portraitEnv, const int headerHeight,
+                   const char* leftAction, const bool hasViews) {
+  const Env env = fitToPanel(r, portraitEnv);
   const int w = r.getScreenWidth();
   const auto layout =
       view.adaptiveTouchControls ? HomeDraw::TouchActionLayout::Adaptive : HomeDraw::TouchActionLayout::FourSlots;
@@ -328,7 +343,7 @@ void drawDeskClock(GfxRenderer& r, const HomeView& view, const Env& env, const i
   if (view.touchControls)
     HomeDraw::drawTouchActions(r, env.labels, s.home, s.library, hasViews ? s.views : nullptr, s.sync, layout);
   else
-    HomeDraw::drawPocketActionStrip(r, view.isX3, env.labels, s.home, view.reading.valid ? s.select : s.library,
+    HomeDraw::drawPocketActionStrip(r, keyLayout(view), env.labels, s.home, view.reading.valid ? s.select : s.library,
                                     leftAction, s.sync);
 }
 }  // namespace
@@ -559,7 +574,8 @@ void drawCalendar(const GfxRenderer& r, const HomeView& view, const Env& env, co
 
 void drawBatteryBadge(const GfxRenderer& renderer, int batteryPercent, int right, int top);
 
-void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& env) {
+void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& deviceEnv) {
+  const Env env = fitToPanel(renderer, deviceEnv);
   const auto& m = env.metrics;
   const auto& s = view.strings;
   const auto touchLayout =
@@ -648,8 +664,8 @@ void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& env) {
     if (view.touchControls) {
       HomeDraw::drawTouchActions(renderer, env.labels, s.back, nullptr, s.select, s.sync, touchLayout);
     } else {
-      HomeDraw::drawPocketActionStrip(renderer, view.isX3, env.labels, s.back, s.select, s.views, s.sync);
-      HomeDraw::drawPocketSideChevrons(renderer, view.isX3);
+      HomeDraw::drawPocketActionStrip(renderer, keyLayout(view), env.labels, s.back, s.select, s.views, s.sync);
+      HomeDraw::drawPocketSideChevrons(renderer, keyLayout(view));
     }
     return;
   }
@@ -900,10 +916,13 @@ void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& env) {
     const int height = hintTop - contentTop;
     const int spacing = std::max(10, m.verticalSpacing);
     const int bodyY = contentTop + spacing;
-    const int cellH = line12 + 6;
+    // The rounded panel gives up its top and bottom strips; a tighter page keeps
+    // the whole book section above the footer.
+    const bool tight = HomeDraw::panelInsets(renderer).bottom > 0;
+    const int cellH = line12 + (tight ? 2 : 6);
     if (portrait) {
-      const int clockHeight = drawFlipClock(renderer, view, env, pad, bodyY, width, height / 4);
-      const int monthY = bodyY + clockHeight + spacing * 2;
+      const int clockHeight = drawFlipClock(renderer, view, env, pad, bodyY, width, height / (tight ? 5 : 4));
+      const int monthY = bodyY + clockHeight + (tight ? spacing : spacing * 2);
       const int monthHeight = line12 + renderer.getLineHeight(SMALL_FONT_ID) + 18 + cellH * 6;
       const int monthW = width * 9 / 10;
       drawDashboardMonth(renderer, view, env, pad + (width - monthW) / 2, monthY, monthW, cellH);
@@ -919,12 +938,12 @@ void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& env) {
       const int bookY = bodyY + clockHeight + spacing;
       drawReading(bookX, bookY, bookW, hintTop - bookY);
     }
-    if (sidePaging) HomeDraw::drawPocketSideChevrons(renderer, view.isX3);
+    if (sidePaging && !view.touchControls) HomeDraw::drawPocketSideChevrons(renderer, keyLayout(view));
     if (view.touchControls)
       HomeDraw::drawTouchActions(renderer, env.labels, s.home, s.library, sections > 1 ? s.views : nullptr, s.sync,
                                  touchLayout);
     else
-      HomeDraw::drawPocketActionStrip(renderer, view.isX3, env.labels, s.home,
+      HomeDraw::drawPocketActionStrip(renderer, keyLayout(view), env.labels, s.home,
                                       renderReadingSnapshot.valid ? s.select : s.library, leftAction, s.sync);
     return;
   }
@@ -1002,10 +1021,10 @@ void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& env) {
                                touchLayout);
     return;
   }
-  if (sidePaging) HomeDraw::drawPocketSideChevrons(renderer, view.isX3);
+  if (sidePaging) HomeDraw::drawPocketSideChevrons(renderer, keyLayout(view));
 
   // Left switches between configured Home sections or opens Library directly.
-  HomeDraw::drawPocketActionStrip(renderer, view.isX3, env.labels, s.home,
+  HomeDraw::drawPocketActionStrip(renderer, keyLayout(view), env.labels, s.home,
                                   n == 0                                        ? s.sync
                                   : readingPage && !renderReadingSnapshot.valid ? s.library
                                                                                 : s.select,
@@ -1084,7 +1103,8 @@ bool drawSleepArtwork(const GfxRenderer& renderer, const uint8_t id) {
 }
 }  // namespace
 
-void renderBrief(GfxRenderer& renderer, const BriefView& view, const Env& env) {
+void renderBrief(GfxRenderer& renderer, const BriefView& view, const Env& deviceEnv) {
+  const Env env = fitToPanel(renderer, deviceEnv);
   const bool isSleep = view.isSleep;
   const auto& m = env.metrics;
   const auto& s = view.strings;
@@ -1126,7 +1146,8 @@ void renderBrief(GfxRenderer& renderer, const BriefView& view, const Env& env) {
       renderer.fillRect(0, m.topPadding, headerWidth, headerHeight, false);
       drawHeader();
     } else {
-      drawBatteryBadge(renderer, env.batteryPercent, w - pad, pageH - lineS - 16);
+      drawBatteryBadge(renderer, env.batteryPercent, w - pad,
+                       pageH - lineS - 16 - HomeDraw::panelInsets(renderer).bottom);
     }
   };
 
@@ -1170,7 +1191,8 @@ void renderBrief(GfxRenderer& renderer, const BriefView& view, const Env& env) {
   // profile's order. Every section leads with a small labeled overline rule.
   const int headerInset = isSleep && !env.legacySleepHeader ? 0 : std::max<int>(m.headerHeight, headerHeight);
   const int topY = std::max(m.topPadding + headerInset + m.verticalSpacing, view.contentTopInset);
-  const int statusY = pageH - lineS - 12;
+  const int hiddenBottom = view.contentBottomInset ? 0 : HomeDraw::panelInsets(renderer).bottom;
+  const int statusY = pageH - lineS - std::max(12, hiddenBottom + 4);
 
   // "LABEL ────" overline. CJK-capable: the weather section uses the
   // user-supplied place name as its label. Returns the content start y.

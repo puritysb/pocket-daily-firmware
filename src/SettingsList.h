@@ -510,6 +510,15 @@ inline const std::vector<SettingInfo>& getBaseSettingsList() {
     };
     // Double-click power frontlight shortcut only exists on the X4 Pro.
     if (!BoardConfig::isX4Pro()) eraseEntry(StrId::STR_DBL_CLICK_PWR_LIGHT);
+#if FREEINK_CAP_TOUCH
+    // OK and power are one key: a click selects and a hold sleeps, so only
+    // Confirm (stored as Ignore) and Sleep can take effect.
+    if (BoardConfig::ACTIVE.inputStyle == BoardConfig::InputStyle::DigitalConfirmPowerHold) {
+      const auto power =
+          std::find_if(v.begin(), v.end(), [](const SettingInfo& s) { return s.nameId == StrId::STR_SHORT_PWR_BTN; });
+      if (power != v.end()) power->enumValues = {StrId::STR_CONFIRM, StrId::STR_SLEEP};
+    }
+#endif
     // Tilt page turn needs the QMI8658 IMU (X3).
     if (!halTiltSensor.isAvailable()) eraseEntry(StrId::STR_TILT_PAGE_TURN);
     return v;
