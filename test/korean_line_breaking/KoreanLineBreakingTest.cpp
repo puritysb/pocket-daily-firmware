@@ -1,3 +1,4 @@
+#include <Epub/KoreanTypography.h>
 #include <Epub/ParsedText.h>
 #include <Epub/blocks/TextBlock.h>
 #include <Epub/hyphenation/Hyphenator.h>
@@ -7,6 +8,11 @@
 #include <memory>
 #include <string>
 #include <vector>
+
+TEST(KoreanTypography, LanguageTagBoundary) {
+  for (const char* tag : {"ko", "KO", "ko-KR", "ko_KR", "kor", "KOR-kr"}) EXPECT_TRUE(KoreanTypography::matches(tag));
+  for (const char* tag : {"", "k", "kok", "korean", "en", "ja"}) EXPECT_FALSE(KoreanTypography::matches(tag));
+}
 
 namespace {
 
@@ -42,6 +48,15 @@ std::vector<std::vector<std::string>> wordsOf(const std::vector<Line>& lines) {
 }
 
 }  // namespace
+
+TEST(KoreanLineBreaking, SparseHangulLineLimitsSpacingWithoutSplittingWords) {
+  const auto lines = layout({"밥을", "먹고", "타카디아스타제를"}, false, 80);
+  ASSERT_EQ(lines.size(), 2u);
+  ASSERT_EQ(lines.front().words, (std::vector<std::string>{"밥을", "먹고"}));
+  EXPECT_EQ(lines.front().xpos, (std::vector<int16_t>{0, 26}));
+  const auto latin = layout({"ab", "cd", "abcdefgh"}, false, 80);
+  EXPECT_EQ(latin.front().xpos, (std::vector<int16_t>{0, 64}));
+}
 
 TEST(KoreanLineBreaking, HyphenationOffWrapsAtSpacesOnly) {
   Hyphenator::setPreferredLanguage("ko");

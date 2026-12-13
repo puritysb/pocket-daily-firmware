@@ -25,6 +25,10 @@ class SyncUpstreamTests(unittest.TestCase):
         self.git(self.work, "remote", "rename", "origin", "upstream")
         self.git(self.work, "branch", "main")
         self.git(self.work, "switch", "-c", "feature/integration")
+        (self.work / "scripts").mkdir()
+        self.commit(self.work, "scripts/check_crosspoint.py",
+                    'import sys\nprint("AUDIT", *sys.argv[1:])\n')
+        self.commit(self.work, "scripts/ci_local.sh", 'echo "PORT=$CROSSPOINT_PORT"\n')
         self.commit(self.work, "pocket.txt", "product\n")
         self.head = self.git(self.work, "rev-parse", "HEAD").strip()
         self.commit(self.upstream, "reader.txt", "upstream\n")
@@ -57,6 +61,27 @@ class SyncUpstreamTests(unittest.TestCase):
         self.assertEqual((self.work / "reader.txt").read_text(), "upstream\n")
         self.assertEqual((self.work / "pocket.txt").read_text(), "product\n")
         self.assertFalse((self.work / "later.txt").exists())
+
+    def test_gate_failure_stops_before_build(self):
+        (self.work / "scripts/check_crosspoint.py").write_text("raise SystemExit(7)\n")
+        result = self.sync("--verify", "--ref", self.target)
+        self.assertEqual(result.returncode, 7, result.stdout)
+        self.assertNotIn("PORT=1", result.stdout)
+        self.assertUnchanged()
+
+    def test_check_other_branch_uses_its_committed_tree(self):
+        result = self.sync("--check", "--branch", "main")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("--preview --product main", result.stdout)
+        self.assertUnchanged()
+
+    def test_verify_selects_port_suite(self):
+        result = self.sync("--verify", "--ref", self.target)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("AUDIT --target " + self.target, result.stdout)
+        self.assertNotIn("--preview", result.stdout)
+        self.assertIn("PORT=1", result.stdout)
+        self.assertUnchanged()
 
     def test_check_does_not_change_dirty_files(self):
         (self.work / "reader.txt").write_text("user work\n")
@@ -98,6 +123,8 @@ class SyncUpstreamTests(unittest.TestCase):
         self.commit(self.upstream, "preview.txt", "prerelease feature\n")
         result = self.sync("--check")
         self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("build/crosspoint/stable.json --preview", result.stdout)
+        self.assertIn("build/crosspoint/develop.json --preview", result.stdout)
         self.assertIn("0 upstream ancestry commits", result.stdout)
         self.assertIn("Development watch only: 1 commits absent", result.stdout)
         self.assertUnchanged()

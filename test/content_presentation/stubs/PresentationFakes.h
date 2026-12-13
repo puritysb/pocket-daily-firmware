@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 
+#include "HalDisplay.h"
 #include "pocket_daily/ContentViewState.h"
 
 namespace PresentationFake {
@@ -36,7 +37,11 @@ class GfxRenderer {
     PresentationFake::checkedText.emplace_back(text);
     return PresentationFake::missingGlyphs;
   }
-  void displayBuffer() {
+  mutable bool inverted = false;
+  mutable std::vector<int> passes;
+  void invertScreen() const { inverted = !inverted; }
+  void displayBuffer(HalDisplay::RefreshMode mode = HalDisplay::FAST_REFRESH) const {
+    passes.push_back((inverted ? -1 : 1) * (1 + static_cast<int>(mode)));
     ++PresentationFake::displays;
     if (PresentationFake::duringDisplay) PresentationFake::duringDisplay();
   }

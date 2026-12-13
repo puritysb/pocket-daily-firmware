@@ -32,12 +32,12 @@ to adjust brightness and along the right edge to adjust warmth where the
 hardware supports it. The Default Home remains CrossPoint for a fresh
 settings file. Readers with a saved startup setting keep that choice.
 
-Quote capture and sync, Sticky microphone recording, the AI bridge and the
-Sticky sensor strip are development experiments. Shipping configurations omit
-`POCKET_EXPERIMENTAL_READER_TOOLS`, which leaves those controls and LAN routes
-disabled. Sticky AI uses visual feedback, with no buzzer calls. Before enabling
-the experiments for users, design permission and peer authentication for
-recordings and book excerpts, and document what external processing sends.
+Quote capture and sync, Sticky questions (microphone recording and the AI
+bridge) and the Sticky sensor strip were development experiments until
+2026-12-13. Every release environment now defines `POCKET_READER_TOOLS`. Their
+LAN routes stay limited to the paired private Sync session, and the
+[reader tools contract](reader-tools-v1.md) documents what the app sends to
+external services. Sticky AI uses visual feedback, with no buzzer calls.
 
 ### 1.4.0 Same Wi-Fi follow-up (2026-12-10 KST)
 

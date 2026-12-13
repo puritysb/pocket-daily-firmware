@@ -4,6 +4,16 @@
 
 using PocketDaily::SettingsMigration::longPressFromFile;
 
+TEST(ClickSleepMigration, UpgradesOnlyLegacyIgnoreOnce) {
+  using PocketDaily::SettingsMigration::adoptClickSleep;
+  EXPECT_TRUE(adoptClickSleep(true, false, 0));
+  EXPECT_FALSE(adoptClickSleep(false, false, 0));
+  for (uint8_t action = 0; action <= 5; ++action) {
+    EXPECT_FALSE(adoptClickSleep(true, true, action));
+    if (action) EXPECT_FALSE(adoptClickSleep(true, false, action));
+  }
+}
+
 // Stock numbering: KOSync 0, Disabled 1, Bookmark 2, Dictionary 3, Reader Menu 4.
 TEST(LongPressMigration, StockFileKeepsStockMeaning) {
   for (uint8_t v = 0; v <= 4; ++v) EXPECT_EQ(longPressFromFile(v, /*writtenByFork=*/false, false), v);

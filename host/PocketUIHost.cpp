@@ -96,6 +96,8 @@ struct pdui_context {
   PocketUIHost::UserCards cards;
   std::vector<uint8_t> recentCovers[4];
   uint32_t interfaceRevision = 0;
+  bool classicKeys = false;
+  bool moreKey = false;
   uint32_t selectedHomeRow = 0, selectedCalendarDate = 0;
   bool frameValid = false;
   SdCardFont* boundFont = nullptr;
@@ -349,9 +351,15 @@ int32_t pdui_render_home(pdui_context* context, const pdui_profile* profile, uin
     PocketDaily::Home::Row rows[PocketDaily::Home::RECENT_CAP + 2 + PocketDaily::CARD_CAP];
     PocketDaily::Home::HomeView view;
     view.isX3 = isX3Panel(context->panel);
+    view.classicKeys = context->classicKeys;
     view.touchControls = context->interfaceRevision >= 8;
     view.adaptiveTouchControls = context->interfaceRevision >= 9;
-    if (view.adaptiveTouchControls) view.strings.home = "CrossPoint";
+    view.navigationBar = context->interfaceRevision >= 10;
+    view.moreKey = context->moreKey;
+    if (view.navigationBar || view.moreKey)
+      view.strings.home = "More";
+    else if (view.adaptiveTouchControls)
+      view.strings.home = "CrossPoint";
     view.rows = rows;
     view.count =
         PocketUIHost::buildRows(parsed, sample, samples, context->cards, rows, static_cast<int>(std::size(rows)));
@@ -404,7 +412,8 @@ int32_t pdui_render_sleep_brief(pdui_context* context, const pdui_profile* profi
     view.isSleep = true;
     view.sleepCover = (options & PDUI_SLEEP_BOOK_COVER) != 0;
     const auto wakeCue = PowerWakeCue::previewPlacement(isX3Panel(context->panel), context->panel.getDisplayWidth(),
-                                                        context->panel.getDisplayHeight());
+                                                        context->panel.getDisplayHeight(), context->classicKeys,
+                                                        context->interfaceRevision >= 8);
     if ((options & PDUI_SLEEP_WAKE_INDICATOR) &&
         context->renderer.getOrientation() == GfxRenderer::Orientation::Portrait) {
       view.contentTopInset = PowerWakeCue::portraitContentTop(wakeCue);
@@ -523,7 +532,7 @@ int32_t renderReaderLayout(pdui_context* context, const pdui_profile* profile, c
           context->renderer, in, parsed, context->cards, brief, (options & PDUI_SLEEP_BOOK_COVER) != 0, actual,
           (options & PDUI_SLEEP_WAKE_INDICATOR) != 0, cover, coverSize, (options & PDUI_SLEEP_FULL_SCREEN_COVER) != 0,
           (options & PDUI_COVER_FILL_AND_BATTERY) != 0, &recent, context->selectedHomeRow,
-          context->selectedCalendarDate, context->interfaceRevision) ||
+          context->selectedCalendarDate, context->interfaceRevision, context->classicKeys, context->moreKey) ||
       context->font.boundedReadFailed() || !context->panel.guardsIntact())
     return PDUI_RENDER_FAILED;
   context->frameValid = true;
@@ -609,6 +618,22 @@ int32_t pdui_set_recent_cover(pdui_context* context, uint32_t index, const uint8
 int32_t pdui_set_template_headers(pdui_context* context, uint32_t enabled) noexcept {
   if (enabled > 1) return PDUI_INVALID_ARGUMENT;
   return pdui_set_interface_revision(context, enabled ? 5u : 0u);
+}
+
+int32_t pdui_set_more_key(pdui_context* context, uint32_t enabled) noexcept {
+  if (!context || enabled > 1) return PDUI_INVALID_ARGUMENT;
+  const std::lock_guard<std::mutex> lock(renderMutex);
+  context->frameValid = false;
+  context->moreKey = enabled != 0;
+  return PDUI_OK;
+}
+
+int32_t pdui_set_classic_keys(pdui_context* context, uint32_t enabled) noexcept {
+  if (!context || enabled > 1) return PDUI_INVALID_ARGUMENT;
+  const std::lock_guard<std::mutex> lock(renderMutex);
+  context->frameValid = false;
+  context->classicKeys = enabled != 0;
+  return PDUI_OK;
 }
 
 int32_t pdui_set_interface_revision(pdui_context* context, uint32_t revision) noexcept {

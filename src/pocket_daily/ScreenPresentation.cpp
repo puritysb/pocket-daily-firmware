@@ -11,6 +11,7 @@
 #include "components/themes/HeaderPainter.h"
 #include "daily_message.h"
 #include "util/CjkScript.h"
+#include "util/SleepRefresh.h"
 
 namespace PocketDaily::Screen {
 namespace {
@@ -54,6 +55,8 @@ bool ScreenPresentation::enqueue(const Surface surface, const uint32_t generatio
     case Surface::None:
       return false;
   }
+  sceneChanged_ = phase_.load(std::memory_order_acquire) != PresentationPhase::Rendered ||
+                  requested_.surface != surface || requested_.generation != generation;
   requested_ = {};
   requested_.surface = surface;
   requested_.generation = generation;
@@ -64,6 +67,25 @@ bool ScreenPresentation::enqueue(const Surface surface, const uint32_t generatio
   phase_ = PresentationPhase::Queued;
   drawing_.store(true, std::memory_order_release);
   return true;
+}
+
+bool ScreenPresentation::clockRefreshDue(const uint32_t minute) {
+  if (!isHomePreview()) return false;
+  if (preparationPending_) {
+    clockMinute_ = minute;
+    return false;
+  }
+  if (!minute || minute == clockMinute_ || phase_.load(std::memory_order_acquire) != PresentationPhase::Rendered ||
+      busy() || DailyProfile::generation() != requested_.generation)
+    return false;
+  const auto& profile = DailyProfile::current();
+  using DailyProfile::HomeItem;
+  for (unsigned i = 0; i < profile.homeCount && i < DailyProfile::HOME_ITEM_CAP; ++i) {
+    const auto item = profile.homeItems[i];
+    if (item == HomeItem::ClockCompact || item == HomeItem::ReadingDashboard || DailyProfile::isDeskClock(item))
+      return true;
+  }
+  return false;
 }
 
 bool ScreenPresentation::service(GfxRenderer& renderer, const uint32_t freeHeap, const uint32_t largestBlock) {
@@ -137,22 +159,29 @@ bool ScreenPresentation::render(GfxRenderer& renderer) {
   if (!visible()) return false;
   if (preparationPending_) return true;  // incidental paints cannot outrun HTTP cleanup
   // Do not redraw on RSSI/heartbeat changes: a rendered or failed request
-  // keeps the panel until a new request or Back.
+  // keeps the panel until a new request, a clock tick on Home or Back.
   if (phase_.load(std::memory_order_acquire) != PresentationPhase::Queued || !frame_) return true;
   // Pocket Daily paints in portrait; restore the transfer view's orientation.
   const auto orientation = renderer.getOrientation();
   renderer.setOrientation(GfxRenderer::Orientation::Portrait);
   presentedHeaderDrawn_ = false;
+#ifdef POCKET_READER_LAB
+  Home::resetClockProbe();
+#endif
   bool drawn = drawFrame(renderer, *frame_, font_, presentedHeader_.get(), &presentedHeaderDrawn_);
   // A bounded read failure while drawing latches; never certify that frame.
   if (font_ && !sdFontSystem.boundedUiFontReady(font_)) drawn = false;
+#ifdef POCKET_READER_LAB
+  sampledMinute_.store(Home::sampledMinute(renderer));
+#endif
   renderer.setOrientation(orientation);
   if (!drawn) {
     // Keep the physical panel; the partially drawn buffer is never displayed.
     fail(renderer, PresentationFailure::Display);
     return true;
   }
-  renderer.displayBuffer();
+  displaySceneTransition(renderer, sceneChanged_);
+  books_ = frame_->targets.books;
   // Release glyph memory and the paint inputs before admitting the next
   // transfer. E-ink keeps the frame.
   release(renderer);
@@ -176,6 +205,9 @@ Receipt ScreenPresentation::receipt() const {
   Receipt receipt = requested_;
   receipt.phase = phase_.load(std::memory_order_acquire);
   receipt.failure = failure_.load(std::memory_order_acquire);
+#ifdef POCKET_READER_LAB
+  if (receipt.phase == PresentationPhase::Rendered) receipt.sampledMinute = sampledMinute_.load();
+#endif
   return receipt;
 }
 

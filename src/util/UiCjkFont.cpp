@@ -20,8 +20,8 @@ const char* const* prioritiesFor(Script script) {
   // PocketSansKR is the product-owned SD bundle. AgentDeckKR remains a legacy
   // fallback so an existing test card keeps working until its font directory
   // is updated.
-  static const char* const hangul[] = {"PocketSansWorld", "PocketSansKR", "AgentDeckKR", "NotoSansKR",
-                                       "Pretendard",      "BIZUDGothic",  "NotoSansJP",  nullptr};
+  static const char* const hangul[] = {"PocketSansWorld", "PocketGothic", "PocketHangul", "PocketSansKR", "AgentDeckKR",
+                                       "NotoSansKR",      "Pretendard",   "BIZUDGothic",  "NotoSansJP",   nullptr};
   // Japanese families must mirror lib/EpdFont/scripts/sd-fonts.yaml
   // (BIZUDGothic, IPAexMincho, NotoSansJP). IPAexMincho is a Mincho (serif) face
   // and is listed after the gothic families because gothic renders better at

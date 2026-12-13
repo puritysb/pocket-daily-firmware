@@ -52,6 +52,7 @@ class GfxRenderer {
 
   HalDisplay& display;
   RenderMode renderMode;
+  bool ditherImagesInBw = false;
   mutable bool absoluteGrayPlanes = false;
   bool absoluteTextAA = false;
   mutable bool glyphRasterFailed_ = false;
@@ -230,6 +231,10 @@ class GfxRenderer {
     sdFontScale_ = 256;
   }
   int readerFontAtScale(int fontId, uint16_t scale);
+  // Fixed-size UI can borrow the resident face without changing the active reader alias.
+  int unscaledFontId(int fontId) const {
+    return scaledSdBaseFontId_ && fontId == scaledSdFontId_ ? scaledSdBaseFontId_ : fontId;
+  }
   uint16_t getSdCardFontScale(int fontId) const { return fontId == scaledSdFontId_ ? sdFontScale_ : 256; }
   const std::map<int, SdCardFont*>& getSdCardFonts() const { return sdCardFonts_; }
   bool isSdCardFont(int fontId) const { return sdCardFonts_.count(fontId) > 0; }
@@ -482,6 +487,8 @@ class GfxRenderer {
 
   // Grayscale functions
   void setRenderMode(RenderMode mode);
+  void setDitherImagesInBw(bool enabled) { ditherImagesInBw = enabled; }
+  bool imagesDitheredInBw() const { return ditherImagesInBw; }
   RenderMode getRenderMode() const { return renderMode; }
   // Grayscale preconditioning settle pass (no-op on X4). The rect overload
   // takes the gray region in LOGICAL screen coordinates and rotates it to the

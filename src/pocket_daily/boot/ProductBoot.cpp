@@ -20,11 +20,8 @@
 #include "pocket_daily/product_identity.h"
 #endif
 
-// PlatformIO turns the compact Pocket Daily Japanese font into linker data.
-// Keep this subset in firmware so a clean SD card can render the offline deck
-// before the device has ever reached AgentDeck or File Transfer.
-extern const uint8_t pocketJpFontStart[] asm("_binary_assets_fonts_PocketJP_PocketSansJP_12_cpfont_start");
-extern const uint8_t pocketJpFontEnd[] asm("_binary_assets_fonts_PocketJP_PocketSansJP_12_cpfont_end");
+#include "KoreanStarter.generated.h"
+#include "StarterFont.h"
 
 namespace {
 GfxRenderer* bootRenderer = nullptr;
@@ -47,7 +44,7 @@ void loadPersistedState() {
 }
 
 void paintWakeCue(GfxRenderer& renderer, const bool isX3) {
-  if (isX3) PowerWakeCue::draw(renderer, PowerWakeCue::Placement::TopBook, tr(STR_POCKET_WAKE_READ), true);
+  if (isX3) PowerWakeCue::drawOnDevice(renderer, tr(STR_POCKET_WAKE_READ), true);
   const int w = renderer.getScreenWidth();
   const int h = renderer.getScreenHeight();
   const int lineS = renderer.getLineHeight(SMALL_FONT_ID);
@@ -59,7 +56,7 @@ void paintWakeCue(GfxRenderer& renderer, const bool isX3) {
   const int bandH = visibleH + hidden;
   const int top = h - bandH;
   renderer.fillRect(0, top, w, bandH, true);
-  renderer.drawLine(0, top, w, top, 2, false);
+  renderer.drawLine(0, top, w - 1, top, 2, false);
 
   // Same power glyph as the sleep cue, in knockout white.
   const int cx = 26 + hidden;
@@ -124,6 +121,52 @@ DevBootReturn consumeDevBootReturn() {
 #endif
 }
 
+static bool unpackHangul(HalFile& file) {
+  using namespace KoreanStarter;
+  InflateReader reader;
+  constexpr size_t block = 4096;
+  std::unique_ptr<uint8_t[]> buffer(new (std::nothrow) uint8_t[block]);
+  if (!buffer || !reader.init(true)) return false;
+  reader.setSource(compressed, sizeof(compressed));
+  size_t written = 0;
+  uint32_t a = 1, b = 0;
+  while (true) {
+    size_t count = 0;
+    const auto status = reader.readAtMost(buffer.get(), block, &count);
+    if (status == InflateStatus::Error || count > size - written || file.write(buffer.get(), count) != count)
+      return false;
+    for (size_t i = 0; i < count; ++i) {
+      a = (a + buffer[i]) % 65521;
+      b = (b + a) % 65521;
+    }
+    written += count;
+    if (status == InflateStatus::Done) return written == size && ((b << 16) | a) == checksum;
+    if (!count) return false;
+  }
+}
+
+void installKoreanFont() {
+  constexpr char path[] = "/.fonts/PocketHangul/PocketHangul_12.cpfont";
+  constexpr char temp[] = "/.fonts/PocketHangul/.install.tmp";
+  constexpr char notice[] = "/.fonts/PocketHangul/OFL.txt";
+  if (Storage.exists(path) || Storage.exists("/fonts/PocketHangul")) return;
+  for (const char* dir : {"/.fonts", "/.fonts/PocketHangul"}) {
+    if (!Storage.exists(dir) && !Storage.mkdir(dir)) return;
+  }
+  HalFile file;
+  if (!Storage.openFileForWrite("FONT", notice, file)) return;
+  constexpr auto length = sizeof(KoreanStarter::notice) - 1;
+  const bool licensed = file.write(KoreanStarter::notice, length) == length;
+  file.close();
+  if (!licensed || !Storage.openFileForWrite("FONT", temp, file)) return;
+  const bool complete = unpackHangul(file);
+  file.close();
+  if (!complete || !Storage.rename(temp, path)) {
+    Storage.remove(temp);
+    LOG_ERR("FONT", "PocketHangul installation failed");
+  }
+}
+
 void installJapaneseFont() {
   static constexpr char kHiddenRoot[] = "/.fonts";
   static constexpr char kVisibleRoot[] = "/fonts";
@@ -159,21 +202,11 @@ void installJapaneseFont() {
 
   HalFile file;
   if (!Storage.openFileForWrite("FONT", tempPath, file)) return;
-  // Linker-provided symbols are separate declarations even though they bound
-  // one embedded blob. Integer addresses express that contract without the
-  // undefined cross-object pointer subtraction cppcheck correctly rejects.
-  const size_t total = reinterpret_cast<uintptr_t>(pocketJpFontEnd) - reinterpret_cast<uintptr_t>(pocketJpFontStart);
-  size_t written = 0;
-  while (written < total) {
-    const size_t chunk = (total - written) > 4096 ? 4096 : (total - written);
-    const size_t n = file.write(pocketJpFontStart + written, chunk);
-    if (n != chunk) break;
-    written += n;
-  }
+  const bool complete = StarterFont::unpack(file, StarterFont::compressed, sizeof(StarterFont::compressed));
   file.close();
-  if (written != total) {
+  if (!complete) {
     Storage.remove(tempPath);
-    LOG_ERR("FONT", "Pocket JP install incomplete: %u/%u", (unsigned)written, (unsigned)total);
+    LOG_ERR("FONT", "Pocket JP install incomplete");
     return;
   }
   Storage.remove(finalPath);
@@ -186,7 +219,7 @@ void installJapaneseFont() {
   if (Storage.openFileForWrite("FONT", revisionPath, revisionFile)) {
     revisionFile.write(kRevision, sizeof(kRevision) - 1);
   }
-  LOG_INF("FONT", "Installed Pocket Japanese subset (%u bytes)", (unsigned)total);
+  LOG_INF("FONT", "Installed Pocket Japanese subset (%u bytes)", StarterFont::size);
 }
 
 }  // namespace PocketDaily::Boot

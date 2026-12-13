@@ -1110,3 +1110,22 @@ reader/FT plan entries use `fixture`/`path`. Normalize the receipt only after
 checking `target == plan.fixture`, then verify its complete bytes/SHA before one
 DELETE. Do not assume every receipt uses a `path` key, or replay an ambiguous
 cleanup mutation. R13 retains its original failed helper and corrected mapping.
+
+## Enrolled reader validation
+
+The companion checkout's `scripts/reader_lab_build.py` supplies a private
+`LabEnrollment.h` only for explicitly authorized QA builds with
+`POCKET_READER_LAB`. Keep these images local. The first eligible Same Wi-Fi
+session on an enrolled reader uses the native reader to open the pinned
+test book, turn pages and return to Sync. It requires an empty history,
+no open book, a matching book digest and no saved position for that book.
+A removed file's stale path cannot block this trial. Sync hands off before
+starting Wi-Fi, avoiding the usual restart on leaving Sync. The old
+`read1` marker could precede an interrupted launch. The corrected trial
+reserves `read2` once after checking history, file and progress. The QA-only
+`labReading` status reports the phase. Verify the position via the reading
+endpoint. The simulator treats a restart to Home during the trial as a failure.
+The production app has no such operation.
+The local rollout uses the existing developer installer only for enrolled
+X3/X4 development readers. Other boards require SD update confirmation.
+See [screen readback](pocket-screen-present-v1.md) for the QA receipt.

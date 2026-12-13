@@ -88,6 +88,11 @@ the routes. Both routes check `deviceID` first (409 on mismatch), accept only
   The Daily Brief is drawn as a sleep frame without the wake cue; its bottom
   status line says it is a sleep-screen preview and that Back returns to Sync,
   so the panel never claims the reader is powered off while its radio is on.
+- On a touch reader, tapping a displayed book on an idle, rendered Home
+  preview ends Sync. The teardown restart carries a one-use path key.
+  The reader resolves the selected local book and opens its saved position.
+  A missing book returns to Home. A pending firmware offer takes priority.
+  Taps during painting or transfer are ignored.
 - The Home button on a Home preview ends Sync and opens live Pocket Daily
   Home. Back on a Daily Brief or card preview closes that preview and returns
   to the transfer view. A press during drawing waits for the paint to finish.
@@ -120,3 +125,28 @@ the routes. Both routes check `deviceID` first (409 on mismatch), accept only
   returns to Sync and card presentation still works. From the Home preview,
   Home exits Sync. Measure a separate 30-minute idle period for lasting heap
   loss. Check X4 and direct connection separately.
+
+## Clock readback
+
+While a clock Home preview remains active in Sync, the reader checks for a
+minute change and repaints when the server is idle. The companion can read
+the receipt without submitting a new presentation. An enrolled QA build
+advertises `readerLab: 1` in status and includes `sampledMinute` on a rendered
+receipt. Values 0–1439 are minutes since midnight decoded from the four
+portrait clock digits in the framebuffer. A missing clock gives −1 and
+unrecognizable digits give −2. This check cannot detect panel ghosting.
+Clients must accept receipts without that field.
+
+## A4 panel acceptance
+
+On UC8279C, the first Sync preview, a change between Home and Brief, a
+new profile generation, and the first Pocket Daily overview paint use two
+full refreshes. The first displays the inverse and the second restores the
+requested black-and-white frame. A same-generation Home clock tick keeps
+the fast refresh. The extra flash is intentional.
+
+To check the physical panel, show Brief with mountain artwork and then
+Home with the book and Seoul weather. Wait for both refreshes to finish.
+Check the header, the white area around the book and the weather card for
+remnants of the mountain or the previous text. A rendered receipt and a
+clean framebuffer cannot establish optical acceptance.

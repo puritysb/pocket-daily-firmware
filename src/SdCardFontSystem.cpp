@@ -629,14 +629,21 @@ void SdCardFontSystem::endReaderOverlayUiFont(const uint32_t owner) {
   setFallbackEnabled(true);  // drops the bounded face before Symbols resumes
 }
 
-int SdCardFontSystem::ensureAutomaticReaderFontLoaded(GfxRenderer& renderer) {
-  static constexpr char automaticFamily[] = "PocketSansWorld";
+int SdCardFontSystem::ensureAutomaticReaderFontLoaded(GfxRenderer& renderer, bool korean, const char* scriptFamily) {
+  const char* automaticFamily = "PocketSansWorld";
 
   refreshIfDirty();
   setFallbackEnabled(true);
   // An SD family the user chose (an Arabic or Thai face, a Korean serif) wins,
   // as in stock. The world face only stands in for the Latin-only built-ins.
   const char* chosen = SETTINGS.sdFontFamilyName;
+  if (!chosen[0] && scriptFamily && registry_.findFamily(scriptFamily)) automaticFamily = scriptFamily;
+  if (!chosen[0] && korean) {
+    if (registry_.findFamily("PocketGothic"))
+      automaticFamily = "PocketGothic";
+    else if (registry_.findFamily("PocketHangul"))
+      automaticFamily = "PocketHangul";
+  }
   const auto* family = registry_.findFamily(automaticFamily);
   if (!family || (chosen[0] != '\0' && std::strcmp(chosen, automaticFamily) != 0 && registry_.findFamily(chosen))) {
     ensureLoaded(renderer);
@@ -648,8 +655,9 @@ int SdCardFontSystem::ensureAutomaticReaderFontLoaded(GfxRenderer& renderer) {
     return SETTINGS.getReaderFontId();
   }
 
-  worldReaderFallbackEnabled_ = false;
-  worldFallback_.reset();
+  worldReaderFallbackEnabled_ = std::strcmp(automaticFamily, "PocketSansWorld") != 0;
+  if (!worldReaderFallbackEnabled_ || (worldFallback_ && worldFallback_->boundedReadFailed())) worldFallback_.reset();
+  worldFallbackUnavailable_ = false;
   const uint8_t sizeEnum = SETTINGS.fontPointSize;
   const auto* selected = family->findNearestSize(sizeEnum);
   const uint8_t wantedPt = selected ? selected->pointSize : 0;

@@ -56,6 +56,8 @@ class EpubReaderActivity final : public ReaderActivity {
   bool showBookmarkMessage = false;
   bool showDictionaryMessage = false;
   bool showClippingMessage = false;
+  bool clippingSaved = false;
+  bool fontDamaged = false;
   bool showFrontlightMessage = false;
   unsigned long dictionaryMessageTime = 0UL;
   unsigned long clippingMessageTime = 0UL;
@@ -291,6 +293,7 @@ class EpubReaderActivity final : public ReaderActivity {
   std::string moreRowName(int row) const;
   std::string moreRowValue(int row) const;
   void activateMoreRow(int row);
+  void activateOverlayAction(EpubReaderMenuActivity::MenuAction action);
   void openFootnoteSelect(bool reopenMenuOnCancel);
   void openDictionaryWordSelect();
   void openTextSelection(int initialTouchX, int initialTouchY, bool requireDictionary);
@@ -305,7 +308,8 @@ class EpubReaderActivity final : public ReaderActivity {
   void addBookmark();
   void updateBookmarkFlag();
 
-  void navigateToHref(const std::string& href, bool savePosition = false);
+  enum class LinkSource { Footnote, PageTap };
+  void navigateToHref(const std::string& href, LinkSource source);
   void restoreSavedPosition();
 
   void applyOrientation(uint8_t orientation);
@@ -338,6 +342,7 @@ class EpubReaderActivity final : public ReaderActivity {
 
   bool skipLoopDelay() override;
 
+  int getProgressBasisPoints() const override;
   ScreenshotInfo getScreenshotInfo() const override;
   CrossPointPosition getCurrentPosition() const;
 };

@@ -80,7 +80,9 @@ bool visitFrameText(const Frame&, void* context, bool (*visit)(void*, const char
     if (!visit(context, text.c_str())) return false;
   return true;
 }
-bool drawFrame(GfxRenderer&, const Frame&, int cjkFont, HeaderPainter::Inputs* header, bool* headerDrawn) {
+bool drawFrame(GfxRenderer&, const Frame& frame, int cjkFont, HeaderPainter::Inputs* header, bool* headerDrawn) {
+  frame.targets.books.set(0, 20, 70, 500, 330, 41);
+  frame.targets.books.set(1, 20, 410, 500, 80, 42);
   if (headerDrawn) *headerDrawn = ScreenFake::drawsHeader;
   ++ScreenFake::draws;
   ScreenFake::drawnFont = cjkFont;
@@ -150,6 +152,7 @@ class ScreenPresentationTest : public testing::Test {
     ScreenFake::generation = 7;
   }
   void TearDown() override {
+    display.controller = HalDisplay::Controller::Other;
     PresentationFake::duringDisplay = {};
     ScreenFake::duringDraw = {};
   }
@@ -167,6 +170,76 @@ class ScreenPresentationTest : public testing::Test {
   GfxRenderer renderer;
   MappedInputManager input;
 };
+
+TEST_F(ScreenPresentationTest, OnlyVisibleCompletedHomeRoutesBookTaps) {
+  EXPECT_EQ(screen.bookAt(90, 200), 0u);
+  ASSERT_TRUE(screen.enqueue(Surface::Home, ScreenFake::generation));
+  ASSERT_TRUE(screen.service(renderer, 64000, 32000));
+  EXPECT_EQ(screen.bookAt(90, 200), 0u);
+  ASSERT_TRUE(screen.render(renderer));
+  EXPECT_FALSE(screen.holdsInputs());
+  EXPECT_EQ(screen.bookAt(20, 70), 41u);
+  EXPECT_EQ(screen.bookAt(519, 399), 41u);
+  EXPECT_EQ(screen.bookAt(520, 399), 0u);
+  EXPECT_EQ(screen.bookAt(90, 400), 0u);
+  EXPECT_EQ(screen.bookAt(90, 410), 42u);
+  EXPECT_EQ(screen.bookAt(90, 610), 0u);
+  ASSERT_TRUE(screen.enqueue(Surface::Brief, ScreenFake::generation));
+  EXPECT_EQ(screen.bookAt(90, 200), 0u);
+  ASSERT_TRUE(screen.service(renderer, 64000, 32000));
+  ASSERT_TRUE(screen.render(renderer));
+  EXPECT_EQ(screen.bookAt(90, 200), 0u);
+  screen.hide(renderer);
+  EXPECT_EQ(screen.bookAt(90, 200), 0u);
+}
+
+TEST_F(ScreenPresentationTest, A4CleansArtworkTransitionsAndLeavesClockTicksFast) {
+  display.controller = HalDisplay::Controller::UC8279C;
+  ScreenFake::profile.sleepMode = PocketDaily::DailyProfile::SleepMode::Brief;
+  const int full = 1 + HalDisplay::FULL_REFRESH;
+  const int fast = 1 + HalDisplay::FAST_REFRESH;
+  auto paint = [&](Surface surface, std::vector<int> expected) {
+    renderer.passes.clear();
+    ASSERT_TRUE(screen.enqueue(surface, ScreenFake::generation));
+    ASSERT_TRUE(screen.service(renderer, 64000, 32000));
+    ASSERT_TRUE(screen.render(renderer));
+    EXPECT_EQ(renderer.passes, expected);
+    EXPECT_FALSE(renderer.inverted);
+    EXPECT_TRUE(rendered(screen));
+  };
+  paint(Surface::Home, {-full, full});
+  paint(Surface::Home, {fast});
+  paint(Surface::Brief, {-full, full});
+  paint(Surface::Home, {-full, full});
+  ++ScreenFake::generation;
+  paint(Surface::Home, {-full, full});
+  screen.hide(renderer);
+  paint(Surface::Home, {-full, full});
+  display.controller = HalDisplay::Controller::Other;
+  paint(Surface::Brief, {fast});
+}
+
+TEST_F(ScreenPresentationTest, OnlyRefreshVisibleClockAtMinuteBoundary) {
+  using PocketDaily::DailyProfile::HomeItem;
+  ScreenFake::profile.homeCount = 2;
+  ScreenFake::profile.homeItems[0] = HomeItem::ReadingShelf;
+  ScreenFake::profile.homeItems[1] = HomeItem::ClockCompact;
+  ASSERT_TRUE(screen.enqueue(Surface::Home, 7));
+  EXPECT_FALSE(screen.clockRefreshDue(123));
+  ASSERT_TRUE(screen.service(renderer, 64000, 32000));
+  EXPECT_FALSE(screen.clockRefreshDue(124));
+  ASSERT_TRUE(screen.render(renderer));
+  EXPECT_FALSE(screen.clockRefreshDue(123));
+  EXPECT_TRUE(screen.clockRefreshDue(124));
+  ScreenFake::profile.homeCount = 1;
+  EXPECT_FALSE(screen.clockRefreshDue(124));
+  ScreenFake::profile.homeItems[0] = HomeItem::ReadingDashboard;
+  EXPECT_TRUE(screen.clockRefreshDue(124));
+  ++ScreenFake::generation;
+  EXPECT_FALSE(screen.clockRefreshDue(124));
+  screen.hide(renderer);
+  EXPECT_FALSE(screen.clockRefreshDue(125));
+}
 
 TEST_F(ScreenPresentationTest, QueueRecordsOnlySurfaceAndGenerationUntilServicedAfterHttp) {
   EXPECT_FALSE(screen.enqueue(Surface::None, 7));

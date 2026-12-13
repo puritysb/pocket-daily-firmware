@@ -45,11 +45,13 @@ bool validDay(const DayWeather& day) {
          validTemp(day.maxC) && validPercent(day.rainProbability);
 }
 
-bool validWeather(const Weather& w) {
+bool validWeather(const Weather& w, bool preview) {
+  const bool forecastOnly = preview && w.dayCount > 0 && w.tempC == GLANCE_TEMP_NONE;
   if (!validString(w.place, sizeof(w.place), false) || !validString(w.summary, sizeof(w.summary), false) ||
-      !validCode(w.code) || !validTemp(w.tempC) || !validTemp(w.todayMinC) || !validTemp(w.todayMaxC) ||
-      !validHm(w.rainStartHm, sizeof(w.rainStartHm), false) || !validHm(w.rainEndHm, sizeof(w.rainEndHm), false) ||
-      !validPercent(w.rainProbability) || w.dayCount > WEATHER_DAY_CAP)
+      !validCode(w.code) || (!forecastOnly && !validTemp(w.tempC)) || !validTemp(w.todayMinC) ||
+      !validTemp(w.todayMaxC) || !validHm(w.rainStartHm, sizeof(w.rainStartHm), false) ||
+      !validHm(w.rainEndHm, sizeof(w.rainEndHm), false) || !validPercent(w.rainProbability) ||
+      w.dayCount > WEATHER_DAY_CAP)
     return false;
   for (uint8_t i = 0; i < w.dayCount; ++i)
     if (!validDay(w.days[i])) return false;
@@ -122,13 +124,13 @@ void Snapshot::clear() {
   memset(syncedHm, 0, sizeof(syncedHm));
 }
 
-bool valid(const Snapshot& s) {
+static bool validSnapshot(const Snapshot& s, bool preview) {
   const Glance& g = s.glance;
   if (s.savedEpoch < MIN_EPOCH || !inRange(s.utcOffsetMinutes, MIN_UTC_OFFSET_MINUTES, MAX_UTC_OFFSET_MINUTES) ||
       !validHm(s.syncedHm, sizeof(s.syncedHm), true))
     return false;
   if (g.usageCount != 0 || g.wrapupCount != 0 || g.eventCount > Glance::EVENT_CAP) return false;
-  if (g.weather.valid && !validWeather(g.weather)) return false;
+  if (g.weather.valid && !validWeather(g.weather, preview)) return false;
   for (uint8_t i = 0; i < g.eventCount; ++i) {
     const Event& e = g.events[i];
     if (!validHm(e.startHm, sizeof(e.startHm), false) || !validHm(e.endHm, sizeof(e.endHm), false) ||
@@ -137,6 +139,10 @@ bool valid(const Snapshot& s) {
   }
   return g.valid == (g.weather.valid || g.eventCount > 0);
 }
+
+bool valid(const Snapshot& s) { return validSnapshot(s, false); }
+
+bool validForPreview(const Snapshot& s) { return validSnapshot(s, true); }
 
 bool encodeRecord(const Snapshot& s, uint8_t (&bytes)[RECORD_BYTES]) {
   if (!valid(s)) return false;

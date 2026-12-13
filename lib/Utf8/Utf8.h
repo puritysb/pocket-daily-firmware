@@ -116,7 +116,12 @@ inline uint32_t utf8SmallCapsUpper(const uint32_t cp) {
 }
 
 // Returns true for Unicode combining diacritical marks that should not advance the cursor.
+inline bool utf8IsThaiMark(uint32_t cp) {
+  return cp == 0x0e31 || (cp >= 0x0e34 && cp <= 0x0e3a) || (cp >= 0x0e47 && cp <= 0x0e4e);
+}
+
 inline bool utf8IsCombiningMark(const uint32_t cp) {
+  if (utf8IsThaiMark(cp)) return true;
   return (cp >= 0x0300 && cp <= 0x036F)      // Combining Diacritical Marks
          || (cp >= 0x1DC0 && cp <= 0x1DFF)   // Combining Diacritical Marks Supplement
          || (cp >= 0x20D0 && cp <= 0x20FF)   // Combining Diacritical Marks for Symbols

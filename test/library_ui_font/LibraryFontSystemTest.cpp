@@ -494,6 +494,8 @@ std::vector<uint8_t> SdCardFontFamilyInfo::availableSizes() const {
   return files.empty() ? std::vector<uint8_t>{} : std::vector<uint8_t>{files.front().pointSize};
 }
 HalMemory::HeapStats HalMemory::getPsramHeap() { return {}; }
+CrossPointSettings::CrossPointSettings() = default;
+
 int CrossPointSettings::getReaderFontId() const {
   if (sdFontFamilyName[0] && sdFontIdResolver) {
     const int id = sdFontIdResolver(sdFontResolverCtx, sdFontFamilyName, fontPointSize);

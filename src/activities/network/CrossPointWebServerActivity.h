@@ -59,8 +59,8 @@ class CrossPointWebServerActivity final : public Activity {
   unsigned long nearbyHandoffAt = 0;
   unsigned long privateApLastActivityAt = 0;
   bool lastNearbyAuthenticated = false;
-  // Set only when the idle Pocket Sync menu hands off to the update check.
-  bool updateCheckHandoff = false;
+  // Only a handoff before radio startup can leave Pocket Sync without a restart.
+  bool preRadioHandoff = false;
 
   Pocket::NearbySync::Service nearbySync;
   Pocket::NearbySync::ReadingSyncSession readingSync{nearbySync};

@@ -28,9 +28,10 @@ bool renderReaderLayout(GfxRenderer& renderer, const PocketDaily::Preview::Layou
                         const bool sleepCover, const bool actual, const bool wakeIndicator, const uint8_t* cover,
                         const size_t coverSize, const bool fullScreenCover, const bool coverFillAndBattery,
                         const RecentCovers* recent, const uint32_t selected, const uint32_t date,
-                        const uint32_t interfaceRevision) {
+                        const uint32_t interfaceRevision, const bool classicKeys, const bool moreKey) {
   using namespace PocketDaily;
-  const auto wakeCue = PowerWakeCue::previewPlacement(in.isX3, in.physicalWidth, in.physicalHeight);
+  const auto wakeCue =
+      PowerWakeCue::previewPlacement(in.isX3, in.physicalWidth, in.physicalHeight, classicKeys, interfaceRevision >= 8);
   DrawContext context{in, hostEnv(renderer, cards), false, cover, coverSize, recent};
   Home::Env env;
   env.context = &context;
@@ -174,8 +175,11 @@ bool renderReaderLayout(GfxRenderer& renderer, const PocketDaily::Preview::Layou
     }
     Home::HomeView view;
     view.isX3 = in.isX3;
+    view.classicKeys = classicKeys;
+    view.moreKey = moreKey;
     view.touchControls = interfaceRevision >= 8;
     view.adaptiveTouchControls = interfaceRevision >= 9;
+    view.navigationBar = interfaceRevision >= 10;
     view.rows = rows;
     view.count = n;
     if (selected >= static_cast<uint32_t>(std::max(1, n))) return false;
@@ -192,7 +196,9 @@ bool renderReaderLayout(GfxRenderer& renderer, const PocketDaily::Preview::Layou
     view.clock = in.clock;
     Home::renderHome(renderer, view, env);
   }
-  if (brief && actual && wakeIndicator) PowerWakeCue::draw(renderer, wakeCue, in.labels[21]);
+  if (brief && actual && wakeIndicator)
+    PowerWakeCue::draw(renderer, wakeCue, in.labels[21], false,
+                       env.labels.resolve(in.labels[21], SMALL_FONT_ID, EpdFontFamily::BOLD));
   return !context.failed;
 }
 }  // namespace PocketUIHost

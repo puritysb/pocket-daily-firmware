@@ -633,8 +633,7 @@ void SleepActivity::renderDefaultSleepScreen() const {
     renderer.invertScreen();
   }
 
-  if (SETTINGS.sleepWakeIndicator)
-    PowerWakeCue::draw(renderer, PowerWakeCue::devicePlacement(), tr(STR_POCKET_WAKE_READ));
+  if (SETTINGS.sleepWakeIndicator) PowerWakeCue::drawOnDevice(renderer, tr(STR_POCKET_WAKE_READ));
 
   displaySleepFrame(renderer, HalDisplay::HALF_REFRESH);
 }
@@ -666,8 +665,7 @@ void SleepActivity::renderBitmapSleepScreen(const Bitmap& bitmap, const bool pre
     renderer.invertScreen();
   }
 
-  if (SETTINGS.sleepWakeIndicator)
-    PowerWakeCue::draw(renderer, PowerWakeCue::devicePlacement(), tr(STR_POCKET_WAKE_READ));
+  if (SETTINGS.sleepWakeIndicator) PowerWakeCue::drawOnDevice(renderer, tr(STR_POCKET_WAKE_READ));
 
   const bool absolute = hasGreyscale && renderer.grayscaleCapabilities(sleepGrayscaleMode(renderer)).supported();
   if (absolute) {
@@ -695,8 +693,7 @@ void SleepActivity::renderBitmapSleepScreen(const Bitmap& bitmap, const bool pre
         ready = false;
         break;
       }
-      if (SETTINGS.sleepWakeIndicator)
-        PowerWakeCue::draw(renderer, PowerWakeCue::devicePlacement(), tr(STR_POCKET_WAKE_READ));
+      if (SETTINGS.sleepWakeIndicator) PowerWakeCue::drawOnDevice(renderer, tr(STR_POCKET_WAKE_READ));
       if (plane == GfxRenderer::GRAYSCALE_LSB)
         renderer.copyGrayscaleLsbBuffers();
       else
@@ -749,8 +746,7 @@ bool SleepActivity::renderTransparentOverlayPng(const std::string& path) const {
   LOG_DBG("SLP", "Rendering transparent PNG overlay: %s (%dx%d)", path.c_str(), dimensions.width, dimensions.height);
 
   if (!converter.decodeToFramebuffer(path, renderer, config)) return false;
-  if (SETTINGS.sleepWakeIndicator)
-    PowerWakeCue::draw(renderer, PowerWakeCue::devicePlacement(), tr(STR_POCKET_WAKE_READ));
+  if (SETTINGS.sleepWakeIndicator) PowerWakeCue::drawOnDevice(renderer, tr(STR_POCKET_WAKE_READ));
   const bool absolute = renderer.grayscaleCapabilities(sleepGrayscaleMode(renderer)).supported();
   if (absolute) {
     if (!renderer.displayGrayscaleBase(sleepGrayscaleMode(renderer))) return false;
@@ -765,8 +761,7 @@ bool SleepActivity::renderTransparentOverlayPng(const std::string& path) const {
     renderer.setRenderMode(GfxRenderer::BW);
     return true;
   }
-  if (SETTINGS.sleepWakeIndicator)
-    PowerWakeCue::draw(renderer, PowerWakeCue::devicePlacement(), tr(STR_POCKET_WAKE_READ));
+  if (SETTINGS.sleepWakeIndicator) PowerWakeCue::drawOnDevice(renderer, tr(STR_POCKET_WAKE_READ));
   renderer.copyGrayscaleLsbBuffers();
 
   if (!absolute) renderer.clearScreen(0x00);
@@ -775,8 +770,7 @@ bool SleepActivity::renderTransparentOverlayPng(const std::string& path) const {
     renderer.setRenderMode(GfxRenderer::BW);
     return true;
   }
-  if (SETTINGS.sleepWakeIndicator)
-    PowerWakeCue::draw(renderer, PowerWakeCue::devicePlacement(), tr(STR_POCKET_WAKE_READ));
+  if (SETTINGS.sleepWakeIndicator) PowerWakeCue::drawOnDevice(renderer, tr(STR_POCKET_WAKE_READ));
   renderer.copyGrayscaleMsbBuffers();
 
   renderer.displayGrayBuffer();
@@ -898,8 +892,7 @@ void SleepActivity::renderCoverSleepScreen() const {
 void SleepActivity::renderLastScreenSleepScreen() const {
   const auto pageHeight = renderer.getScreenHeight();
   renderer.drawImage(MoonIcon, 0, pageHeight - MOONICON_HEIGHT, MOONICON_WIDTH, MOONICON_HEIGHT);
-  if (SETTINGS.sleepWakeIndicator)
-    PowerWakeCue::draw(renderer, PowerWakeCue::devicePlacement(), tr(STR_POCKET_WAKE_READ));
+  if (SETTINGS.sleepWakeIndicator) PowerWakeCue::drawOnDevice(renderer, tr(STR_POCKET_WAKE_READ));
   // The moon and optional wake cue differ, so a differential FAST
   // update adds it without the flashing clean pass (which sweeps the panel
   // through the inverse — a full white flash on a night-mode page).
@@ -934,14 +927,12 @@ void SleepActivity::renderTitleSleepScreen(const std::string& title, const std::
     renderer.drawText(authorFont, textX, y + 20, renderer.truncatedText(authorFont, author.c_str(), textW).c_str(),
                       true);
   }
-  if (SETTINGS.sleepWakeIndicator)
-    PowerWakeCue::draw(renderer, PowerWakeCue::devicePlacement(), tr(STR_POCKET_WAKE_READ));
+  if (SETTINGS.sleepWakeIndicator) PowerWakeCue::drawOnDevice(renderer, tr(STR_POCKET_WAKE_READ));
   displaySleepFrame(renderer, HalDisplay::HALF_REFRESH);
 }
 
 void SleepActivity::renderBlankSleepScreen() const {
   renderer.clearScreen();
-  if (SETTINGS.sleepWakeIndicator)
-    PowerWakeCue::draw(renderer, PowerWakeCue::devicePlacement(), tr(STR_POCKET_WAKE_READ));
+  if (SETTINGS.sleepWakeIndicator) PowerWakeCue::drawOnDevice(renderer, tr(STR_POCKET_WAKE_READ));
   displaySleepFrame(renderer, HalDisplay::HALF_REFRESH);
 }

@@ -5,6 +5,7 @@
 #include <memory>
 
 #include "ContentPresentation.h"
+#include "home/BookTouch.h"
 
 class GfxRenderer;
 namespace HeaderPainter {
@@ -29,6 +30,9 @@ struct Receipt {
   Content::PresentationFailure failure = Content::PresentationFailure::None;
   uint32_t heap = 0;  // deferred admission sample, 0 before it
   uint32_t block = 0;
+#ifdef POCKET_READER_LAB
+  int16_t sampledMinute = -1;
+#endif
 };
 
 struct Frame;  // per-paint inputs (ScreenFrame.h)
@@ -53,6 +57,12 @@ class ScreenPresentation {
   bool render(GfxRenderer& renderer);
   bool visible() const { return phase_.load(std::memory_order_acquire) != Content::PresentationPhase::Idle; }
   // Main-task input only. The request identity is written on the main task.
+  // Main-task only, immediately before service() or while a Home is retained.
+  bool clockRefreshDue(uint32_t minute);
+  // Caller holds the render lock. A queued, failed or hidden frame has no active targets.
+  uint32_t bookAt(int x, int y) const {
+    return isHomePreview() && phase_.load() == Content::PresentationPhase::Rendered ? books_.keyAt(x, y) : 0;
+  }
   bool isHomePreview() const { return visible() && requested_.surface == Surface::Home; }
   bool busy() const { return drawing_.load(std::memory_order_acquire); }
   void hide(GfxRenderer& renderer);
@@ -71,6 +81,7 @@ class ScreenPresentation {
   // One per-paint bundle (ScreenFrame.h), allocated in service() and freed
   // after the paint or on any failure. Never retained while idle.
   std::unique_ptr<Frame> frame_;
+  Home::BookTouchMap books_{};
   // Cold, bounded header receipt only while this Sync presentation exists.
   // No framebuffer, cards or full scene remain resident after painting.
   std::unique_ptr<HeaderPainter::Inputs> presentedHeader_;
@@ -78,8 +89,13 @@ class ScreenPresentation {
   int font_ = 0;  // bounded CJK UI font, 0 when every drawn string is Latin
   // <=24B activity-owned request metadata; retained after failure so a lost
   // POST is recoverable by GET.
+  uint32_t clockMinute_ = 0;
+#ifdef POCKET_READER_LAB
+  std::atomic<int16_t> sampledMinute_{-1};
+#endif
   Receipt requested_{};
   static_assert(sizeof(Receipt) <= 24, "Bound deferred screen presentation metadata");
+  bool sceneChanged_ = true;
   bool preparationPending_ = false;
   std::atomic<Content::PresentationPhase> phase_{Content::PresentationPhase::Idle};
   std::atomic<Content::PresentationFailure> failure_{Content::PresentationFailure::None};

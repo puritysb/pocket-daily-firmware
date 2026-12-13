@@ -27,6 +27,8 @@ struct Snapshot {
 // Field rules shared by the JSON parser and the record decoder: counts, ranges,
 // "HH:MM" / ISO dates, strict UTF-8 without controls, non-empty event titles.
 bool valid(const Snapshot& snapshot);
+// Local day rollover retains the forecast but has no current observation.
+bool validForPreview(const Snapshot& snapshot);
 
 // Strict document parser (PocketGlanceJson.cpp): any unknown or missing key,
 // wrong type, out-of-range value, oversize string or bad schema rejects the

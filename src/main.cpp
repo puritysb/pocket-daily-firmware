@@ -53,6 +53,7 @@
 #include "pocket_daily/boot/TrialReader.h"
 #include "pocket_daily/dev/ScreenCapture.h"
 #include "pocket_daily/dev/WakeClockTrace.h"
+#include "pocket_daily/home/HomeInputs.h"
 #include "pocket_daily/nearby_sync/DevSleepCycle.h"
 #include "pocket_daily/nearby_sync/ExchangeWindow.h"
 #include "pocket_daily/nearby_sync/ExchangeWindowMemory.h"
@@ -226,13 +227,14 @@ void armSilentReboot(const uint32_t target) {
 
 // Returns instead of rebooting when sleep supersedes the reboot; callers keep
 // running in that case.
-static void silentRestartTo(const uint32_t target, const char* targetName) {
+static void silentRestartTo(const uint32_t target, const char* targetName, uint32_t bookKey = 0) {
   if (deepSleepInProgress) return;  // sleeping supersedes the heap-defrag reboot
   if (target == SILENT_REBOOT_TARGET_READER) {
     APP_STATE.savedReaderNavigation = activityManager.readerNavigation();
     APP_STATE.saveToFile();
   }
   armSilentReboot(target);
+  silentRebootPayload |= bookKey << 1;
   LOG_DBG("MAIN", "Silent restart (target=%s)", targetName);
   // E-ink retains the previous frame until the target's first paint lands
   // (~2-3s). Without an overlay, users don't see the reboot and fire input
@@ -245,6 +247,10 @@ static void silentRestartTo(const uint32_t target, const char* targetName) {
 }
 
 void silentRestart() { silentRestartTo(SILENT_REBOOT_TARGET_HOME, "home"); }
+
+void silentRestartToPreviewBook(uint32_t key) {
+  silentRestartTo(PocketDaily::Boot::kRebootTargetPocketDaily, "preview-book", key);
+}
 
 void silentRestartToReader() { silentRestartTo(SILENT_REBOOT_TARGET_READER, "reader"); }
 
@@ -619,6 +625,10 @@ void setup() {
   const bool isSilentReboot = (silentRebootMagic == SILENT_REBOOT_MAGIC);
   const uint32_t snapshotTarget =
       (isSilentReboot && silentRebootTarget <= SILENT_REBOOT_TARGET_MAX) ? silentRebootTarget : 0;
+  const uint32_t previewBookKey =
+      snapshotTarget == PocketDaily::Boot::kRebootTargetPocketDaily && HalSystem::isSoftwareRestart()
+          ? silentRebootPayload >> 1
+          : 0;
   const bool silentRebootLightOn = isSilentReboot && (silentRebootPayload & SILENT_REBOOT_LIGHT_ON) != 0;
   resumedHomeWifiClock = snapshotTarget == SILENT_REBOOT_TARGET_AFTER_HOME_WIFI && HalSystem::isSoftwareRestart();
   if (resumedHomeWifiClock) {
@@ -687,6 +697,7 @@ void setup() {
   // the same order the inline code used to run.
   PocketDaily::Boot::begin(renderer, deepSleepInProgress);
   PocketDaily::Boot::installJapaneseFont();
+  PocketDaily::Boot::installKoreanFont();
 
   HalSystem::checkPanic();
 
@@ -921,6 +932,7 @@ void setup() {
   // Pocket seam: true when this boot is a transfer session's teardown restart
   // landing on the Pocket Daily or Library shell (staged-firmware offer).
   bool landsOnShell = false;
+  bool offerBeforeReading = false;
   if (recoveryFirmwareMode) {
     // Skip normal home/reader routing: jump straight into the SD firmware picker.
     activityManager.replaceActivity(
@@ -989,8 +1001,17 @@ void setup() {
     activityManager.goToReaderFrom(restoredNavigation.reader, APP_STATE.openEpubPath);
   } else if (resume == BootResume::Silent &&
              (snapshotTarget == PocketDaily::Boot::kRebootTargetPocketDaily || resumedHomeWifiClock)) {
-    activityManager.goToPocketDaily();
-    landsOnShell = true;
+    // A staged update still gets the first confirmation after Sync. A deleted
+    // or changed shelf must never redirect the tap to another book.
+    if (previewBookKey) offerBeforeReading = PocketDaily::StagedFirmware::consumeOffer(true, true);
+    const auto* book =
+        previewBookKey && !offerBeforeReading ? PocketDaily::Home::resolvePreviewBook(previewBookKey) : nullptr;
+    if (book) {
+      activityManager.goToReaderFrom(ReaderReturn::PocketDaily, *book);
+    } else {
+      activityManager.goToPocketDaily();
+      landsOnShell = true;
+    }
   } else if (resume == BootResume::Silent && snapshotTarget == PocketDaily::Boot::kRebootTargetPocketNearbySync) {
     activityManager.goToPocketNearbySync();
   } else if (resume == BootResume::Silent && snapshotTarget == SILENT_REBOOT_TARGET_CLOCK_WIFI) {
@@ -1047,7 +1068,7 @@ void setup() {
   // published in the session that just restarted gets the SD updater's
   // confirmation on top of the shell; validation runs with the radio off.
   // Nothing is flashed without the reader's explicit Confirm.
-  if (PocketDaily::StagedFirmware::consumeOffer(resume == BootResume::Silent, landsOnShell)) {
+  if (offerBeforeReading || PocketDaily::StagedFirmware::consumeOffer(resume == BootResume::Silent, landsOnShell)) {
     auto offer = makeUniqueNoThrow<SdFirmwareUpdateActivity>(renderer, mappedInputManager,
                                                              PocketDaily::StagedFirmware::kPublishPath);
     if (offer)
@@ -1080,7 +1101,9 @@ void setup() {
     Pocket::NearbySync::Window::arm(Pocket::NearbySync::Window::Trigger::WAKE, activityManager.renderCount());
   }
 
-  allowSleepAt = millis() + 2000;
+  // The wake release is consumed separately. A new click after Home appears
+  // should not wait for the long-press startup guard.
+  allowSleepAt = millis() + (SETTINGS.shortPwrBtn == CrossPointSettings::SLEEP ? 120 : 2000);
   // Edge-latch the power button from here on: a busy activity can block a
   // loop iteration for seconds, and a press-and-release inside that window is
   // invisible to the polled check below (this is why the power button felt
@@ -1261,6 +1284,7 @@ void loop() {
   // arrive after setup, so consume that one input frame rather than making it
   // a page turn, refresh, or other short power-button action.
   if (wakePowerReleasePending && !gpio.isPressed(HalGPIO::BTN_POWER)) {
+    gpio.clearPowerHoldLatch();
     wakePowerReleasePending = false;
     return;
   }

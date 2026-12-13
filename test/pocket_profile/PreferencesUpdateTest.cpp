@@ -18,6 +18,21 @@ bool parse(const std::string& json, PreferencesUpdate& out, std::string* reason 
 }
 }  // namespace
 
+TEST(PreferencesUpdate, LibraryViewIsOptionalAndBinary) {
+  PreferencesUpdate u;
+  ASSERT_TRUE(parse(R"({"fontSize":1})", u));
+  EXPECT_FALSE(u.hasLibraryView);
+  ASSERT_TRUE(parse(R"({"libraryView":1})", u));
+  EXPECT_TRUE(u.hasLibraryView);
+  EXPECT_EQ(u.libraryView, 1);
+  ASSERT_TRUE(parse(R"({"libraryView":0})", u));
+  EXPECT_TRUE(u.hasLibraryView);
+  EXPECT_EQ(u.libraryView, 0);
+  EXPECT_FALSE(parse(R"({"libraryView":2,"fontSize":2})", u));
+  EXPECT_FALSE(parse(R"({"libraryView":"1"})", u));
+  EXPECT_FALSE(parse(R"({"libraryView":-1})", u));
+}
+
 TEST(PreferencesUpdate, AcceptsTheCompanionsFullDocument) {
   PreferencesUpdate u;
   ASSERT_TRUE(parse(R"({"startupApp":1,"pocketDailySleepCover":1,"sleepTimeoutMinutes":10,"fontSize":1})", u));

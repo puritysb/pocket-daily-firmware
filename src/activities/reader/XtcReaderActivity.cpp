@@ -368,5 +368,6 @@ ScreenshotInfo XtcReaderActivity::getScreenshotInfo() const {
   } else {
     info.currentPage = currentPage + 1;
   }
+  info.endProgressPercent = info.progressPercent;
   return info;
 }

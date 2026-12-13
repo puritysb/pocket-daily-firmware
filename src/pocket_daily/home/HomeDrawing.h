@@ -33,7 +33,7 @@ inline constexpr int kRoundedPanelWidth = 552;
 inline constexpr int kRoundedPanelHeight = 768;
 inline constexpr PanelInsets kRoundedPanelInsets{24, 8, 16, 8};
 PanelInsets panelInsets(const GfxRenderer& renderer);
-enum class TouchActionLayout { FourSlots, FullWidth, Adaptive };
+enum class TouchActionLayout { FourSlots, FullWidth, Adaptive, Navigation };
 // Geometry shared by the touch footer and the activity's tap routing.
 int touchActionsTop(const GfxRenderer& renderer, TouchActionLayout layout = TouchActionLayout::FourSlots);
 int touchActionAt(const GfxRenderer& renderer, int x, int y, TouchActionLayout layout = TouchActionLayout::FourSlots);

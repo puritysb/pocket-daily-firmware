@@ -52,6 +52,7 @@ uint8_t readRecentBooks(BookSummary (&books)[RECENT_CAP], char (*paths)[RECENT_P
 // The book Continue Reading resumes: the open book, otherwise the most recent
 // book still on the card (what stock Home shows first). Empty when none.
 std::string continueReadingPath();
+const std::string* resolvePreviewBook(uint32_t key);
 const RecentBook* readOpenBook(OpenBook& out);
 
 // Draws the PBM image of one of the active companion cards fitted into the box

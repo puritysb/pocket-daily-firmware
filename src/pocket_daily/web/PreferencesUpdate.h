@@ -30,6 +30,8 @@ struct PreferencesUpdate {
   bool hasScreenMargin = false;
   uint8_t screenMargin = 0;
 
+  bool hasLibraryView = false;
+  uint8_t libraryView = 0;
   bool hasStartupApp = false;
   uint8_t startupApp = 0;
   bool hasSleepWakeIndicator = false;

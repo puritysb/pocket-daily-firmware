@@ -8,6 +8,7 @@
 #include <Logging.h>
 #include <MemoryManager.h>
 #include <SdCardFont.h>
+#include <ShapingTokens.h>
 #include <TtfEpdFont.h>
 #include <Utf8.h>
 
@@ -37,6 +38,13 @@ uint8_t resolveSdCardStyle(const SdCardFont& font, const EpdFontFamily::Style st
 
 namespace {
 const char* resolveVisualText(const char* text, std::string& visualBuffer, BidiUtils::BidiBaseDir baseDir);
+
+// Keep Unicode in page caches and selections. Only replace it for measurement,
+// prewarming and drawing, using the same face and the same visual order.
+const char* shapeVisual(const EpdFontData* data, const char* visual, std::string& storage) {
+  if (data && data->shapeHandler && data->shapeHandler(data->glyphMissCtx, visual, &storage)) return storage.c_str();
+  return visual;
+}
 
 // Appends the shaped visual form of every RTL token in `text` to `shapedOut`.
 // getTextAdvanceX() measures the bidi-reordered, Arabic-shaped codepoint stream,
@@ -1164,7 +1172,10 @@ void GfxRenderer::drawText(const int fontId, const int x, const int y, const cha
   const uint16_t scale = getSdCardFontScale(resolvedFontId);
 
   std::string visual;
-  const char* renderedText = resolveVisualText(text, visual, baseDir);
+  const auto face = fontMap.find(resolvedFontId);
+  if (face == fontMap.end()) return;
+  std::string tokens;
+  const char* renderedText = shapeVisual(face->second.getData(style), resolveVisualText(text, visual, baseDir), tokens);
 
   // Baseline from the resolved font; when the string was redirected to the
   // fallback, the caller positioned this line with the REQUESTED font's
@@ -1206,11 +1217,26 @@ void GfxRenderer::drawText(const int fontId, const int x, const int y, const cha
   uint32_t cp;
   bool hasPrev = false;
   uint32_t prevKernCp = 0;  // previous base codepoint when it came from this font (kerning), else 0
+  shaping::PendingGlyph position;
   while ((cp = utf8NextCodepoint(reinterpret_cast<const uint8_t**>(&textCursor)))) {
+    if (renderedText == tokens.c_str() && position.consume(cp)) continue;
     if (utf8IsInvisible(cp)) {
       continue;
     }
 
+    if (utf8IsThaiMark(cp)) {
+      // Noto Thai marks are positioned relative to the pen after the base.
+      const GlyphRef mark = resolveGlyph(font, cp, style, allowFallback);
+      if (!mark.glyph || !hasPrev) continue;
+      const bool below = cp >= 0xe38 && cp <= 0xe3a;
+      const int pen = lastBaseX + fp4::toPixel(fontScale::metric(prevAdvanceFP, scale));
+      const int top = fontScale::metric(mark.glyph->top, scale);
+      const int height = fontScale::extent(mark.glyph->height, scale);
+      const int lift = below ? 0 : std::max(0, lastBaseTop + height + 1 - top);
+      renderCharImpl<TextRotation::None>(*this, renderMode, mark, pen, yPos - lift, black, scale);
+      if (!below) lastBaseTop = top + lift;
+      continue;
+    }
     if (utf8IsCombiningMark(cp) || BidiUtils::isTransparentMark(cp)) {
       const GlyphRef mark = resolveGlyph(font, cp, style, allowFallback);
       if (!mark.glyph) continue;  // an uncovered mark adds nothing to its cluster
@@ -1242,7 +1268,7 @@ void GfxRenderer::drawText(const int fontId, const int x, const int y, const cha
     lastBaseLeft = glyph ? fontScale::metric(glyph->left, scale) : 0;
     lastBaseWidth = glyph ? fontScale::extent(glyph->width, scale) : 0;
     lastBaseTop = glyph ? fontScale::metric(glyph->top, scale) : 0;
-    prevAdvanceFP = glyph ? glyph->advanceX : missingGlyphAdvanceFP(primaryData);  // 12.4 fixed-point
+    prevAdvanceFP = position.advanceOr(glyph ? glyph->advanceX : missingGlyphAdvanceFP(primaryData));
 
     if (isSupSub) {
       // Halve the advance so the cursor advances by the same amount the scaled glyph
@@ -1250,6 +1276,9 @@ void GfxRenderer::drawText(const int fontId, const int x, const int y, const cha
       prevAdvanceFP = (prevAdvanceFP + 1) / 2;
     }
 
+    const int inkX = lastBaseX + fontScale::metric(position.dx, scale);
+    const int inkY = yPos + fontScale::metric(position.dy, scale);
+    position.reset();
     if (!glyph) {
       renderMissingMark<TextRotation::None>(*this, renderMode, primaryData, lastBaseX, yPos, black, isSupSub, scale);
     } else if (isSupSub) {
@@ -1259,10 +1288,10 @@ void GfxRenderer::drawText(const int fontId, const int x, const int y, const cha
       else
         renderCharImpl<TextRotation::None>(*this, renderMode, ref, lastBaseX, yPos, black, scale / 2);
     } else {
-      renderCharImpl<TextRotation::None>(*this, renderMode, ref, lastBaseX, yPos, black, scale);
+      renderCharImpl<TextRotation::None>(*this, renderMode, ref, inkX, inkY, black, scale);
     }
     hasPrev = true;
-    prevKernCp = ref.primary ? cp : 0;
+    prevKernCp = ref.primary && !shaping::isGlyphToken(cp) ? cp : 0;
     // One glyph per emoji cluster: modifiers, joiners and joined pictographs are consumed here.
     utf8SkipEmojiClusterTail(reinterpret_cast<const unsigned char**>(&textCursor), clusterBase);
   }
@@ -2024,15 +2053,48 @@ bool GfxRenderer::drawBitmap1Bit(const Bitmap& bitmap, const int x, const int y,
   // For 1-bit BMP, output is still 2-bit packed (for consistency with readNextRow)
   const int outputRowSize = (bitmap.getWidth() + 3) / 4;
   const auto rowBytesSize = static_cast<size_t>(bitmap.getRowBytes());
-  auto rowScratch = makeUniqueNoThrow<uint8_t[]>(static_cast<size_t>(outputRowSize) + rowBytesSize);
+  // The cover-fit path used to OR all black source dots into each
+  // destination pixel. A dithered photograph then became a black rectangle.
+  // One bounded destination scanline shares the existing heap allocation:
+  // panel width varies, and a full scanline is too large for the render stack.
+  const bool reduce = allowUpscale && scale < 1.0f && bitmap.getWidth() <= 2048 && bitmap.getHeight() <= 2048;
+  const int dw = reduce ? std::max(1, static_cast<int>(bitmap.getWidth() * scale)) : 0;
+  const int dh = reduce ? std::max(1, static_cast<int>(bitmap.getHeight() * scale)) : 0;
+  auto rowScratch = makeUniqueNoThrow<uint32_t[]>(dw + (outputRowSize + rowBytesSize + 3) / 4);
   if (!rowScratch) {
     LOG_ERR("GFX", "!! Failed to allocate 1-bit BMP row buffers");
 
     return false;
   }
 
-  auto* outputRow = rowScratch.get();
-  auto* rowBytes = rowScratch.get() + outputRowSize;
+  auto* ink = rowScratch.get();
+  auto* outputRow = reinterpret_cast<uint8_t*>(ink + dw);
+  auto* rowBytes = outputRow + outputRowSize;
+  if (reduce) {
+    constexpr uint8_t order[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
+    const int width = bitmap.getWidth(), height = bitmap.getHeight();
+    for (int line = 0; line < dh; ++line) {
+      const int dy = bitmap.isTopDown() ? line : dh - 1 - line;
+      const int rows = (dy + 1) * height / dh - dy * height / dh;
+      std::fill_n(ink, dw, 0u);
+      for (int n = 0; n < rows; ++n) {
+        if (bitmap.readNextRow(outputRow, rowBytes) != BmpReaderError::Ok) return false;
+        int src = 0;
+        for (int dx = 0; dx < dw; ++dx) {
+          const int end = (dx + 1) * width / dw;
+          for (; src < end; ++src) {
+            if (((outputRow[src / 4] >> (6 - (src % 4) * 2)) & 3) < 3) ++ink[dx];
+          }
+        }
+      }
+      for (int dx = 0; dx < dw; ++dx) {
+        const auto area = static_cast<uint32_t>(rows * ((dx + 1) * width / dw - dx * width / dw));
+        if (ink[dx] * 32 > area * (2u * order[dy % 4][dx % 4] + 1)) drawPixel(x + dx, y + dy, true);
+      }
+    }
+    preserveImagePolarity(x, y, dw, dh);
+    return true;
+  }
 
   for (int bmpY = 0; bmpY < bitmap.getHeight(); bmpY++) {
     // Read rows sequentially using readNextRow
@@ -2658,11 +2720,14 @@ int GfxRenderer::getTextAdvanceX(const int fontId, const char* text, EpdFontFami
   const bool allowFallback = fallbackAllowed(fontId);
   const EpdFontData* primaryData = font.getData(style);
 
+  std::string tokens;
+  text = shapeVisual(primaryData, text, tokens);
+  const bool shaped = text == tokens.c_str();
   // Advance table fast-path for SD card fonts during layout.
   // No kerning/ligature lookup — consistent with previous metadataOnly behavior
   // where kern/lig data was not loaded.
   auto sdIt = sdCardFonts_.find(resolvedFontId);
-  if (mode == TextMeasureMode::Layout && sdIt != sdCardFonts_.end() && sdIt->second->hasAdvanceTable()) {
+  if (!shaped && mode == TextMeasureMode::Layout && sdIt != sdCardFonts_.end() && sdIt->second->hasAdvanceTable()) {
     const SdCardFont& sdFont = *sdIt->second;
     int32_t widthFP = 0;
     int trackingPx = 0;
@@ -2699,11 +2764,22 @@ int GfxRenderer::getTextAdvanceX(const int fontId, const char* text, EpdFontFami
   uint32_t prevKernCp = 0;
   int widthPx = 0;
   int32_t prevAdvanceFP = 0;  // 12.4 fixed-point: prev glyph's advance + next kern for snap
+  shaping::PendingGlyph position;
   while ((cp = utf8NextCodepoint(reinterpret_cast<const uint8_t**>(&text)))) {
+    if (shaped && position.consume(cp)) continue;
     if (BidiUtils::isTransparentMark(cp) || utf8IsCombiningMark(cp) || utf8IsInvisible(cp)) {
       continue;
     }
     const uint32_t clusterBase = cp;
+    // The shaper supplied the advance. Do not fetch an SD bitmap just to measure it.
+    if (shaped && shaping::isGlyphToken(cp) && position.advanceFP >= 0) {
+      if (hasPrev) widthPx += fp4::toPixel(fontScale::metric(prevAdvanceFP, scale));
+      prevAdvanceFP = isSupSub ? (position.advanceFP + 1) / 2 : position.advanceFP;
+      hasPrev = true;
+      prevKernCp = 0;
+      position.reset();
+      continue;
+    }
     cp = font.applyLigatures(cp, text, style);
     const GlyphRef ref = resolveGlyph(font, cp, style, allowFallback);
 
@@ -2715,7 +2791,8 @@ int GfxRenderer::getTextAdvanceX(const int fontId, const char* text, EpdFontFami
                  trackingBetween(prevKernCp, cp, tracking);  // snap 12.4 fixed-point to nearest pixel
     }
 
-    prevAdvanceFP = ref.glyph ? ref.glyph->advanceX : missingGlyphAdvanceFP(primaryData);
+    prevAdvanceFP = position.advanceOr(ref.glyph ? ref.glyph->advanceX : missingGlyphAdvanceFP(primaryData));
+    position.reset();
     if (isSupSub) {
       prevAdvanceFP = (prevAdvanceFP + 1) / 2;
     }

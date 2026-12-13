@@ -92,6 +92,15 @@ earlier revision. Actual Sleep frames show the wake cue only when enabled.
 The connected Sync presentation omits the wake cue. The snapshot schema and
 C ABI are unchanged.
 
+Readers with `homeNavigation: 1` use label 14 for More. The home key and
+the explicit Home command follow the saved startupApp, initially Pocket Daily.
+Touch readers with `homeInterfaces: 10` use one 88px row for Library, Sync,
+and More. Insets and gaps are excluded from hit testing. The full-width Back
+footer and card choices use separate layouts. Physical readers retain revision
+7 so existing apps do not infer touch support. The app sets the host-only
+`pdui_set_more_key` flag on physical readers advertising homeNavigation 1.
+Missing capability means the old key labels. The PDLI schema stays at 5.
+
 Touch readers with `homeInterfaces: 9` use a two-column action grid in
 portrait and a single row in landscape. Buttons share their geometry with tap
 routing and wrap labels to two centered lines when needed. The device reserves
@@ -128,7 +137,13 @@ resolves the currently configured shelf entry, keeping the existing identity,
 key/size, chunk and admission checks. Omitting `book` retains the open-book
 cover behavior. Stored recent-book paths may contain `thumb_[HEIGHT].bmp`.
 The shared resolver first chooses a nonempty full `cover.bmp` within 128 KiB,
-then expands the thumbnail template using the active theme's cover height.
+then checks the 576-pixel Home thumbnail and the active theme's cover height,
+falling back to the library's 192-pixel thumbnail. Direct EPUB opens also
+prepare Home and library thumbnails from loaded metadata when missing.
+When the automatic shelf has no history, Home and Sync can preview a local EPUB
+from the root or /Books/ (up to 64 directory entries each). The preview uses
+the filename stem and does not create a position or an entry in the reading
+endpoint. Manual shelf selection takes precedence.
 Metadata capture, device painting and indexed HTTP access use that same resolved
 path; a template string is never treated as an existing bitmap filename.
 The app checks the complete cover CRC against its descriptor;

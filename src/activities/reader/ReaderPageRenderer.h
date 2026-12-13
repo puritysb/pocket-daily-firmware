@@ -16,6 +16,7 @@ struct Options {
   int marginTop = 0;
   int marginLeft = 0;
   bool textAntiAliasing = false;
+  bool ditherImages = false;
   // Pages between HALF (ghost-cleanup) refreshes (CrossPointSettings::getRefreshFrequency()).
   int refreshFrequency = 15;
   // Draws the status bar into the BW frame (BW pass only). May be null.

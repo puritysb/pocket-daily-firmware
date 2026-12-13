@@ -1,0 +1,151 @@
+diff --git a/src/pocket_daily/web/PocketStatus.cpp b/src/pocket_daily/web/PocketStatus.cpp
+index a533e062..f624cbe9 100644
+--- a/src/pocket_daily/web/PocketStatus.cpp
++++ b/src/pocket_daily/web/PocketStatus.cpp
+@@ -175,7 +175,7 @@ String buildStatusJson(const StatusInputs& in) {
+     w["closedBlock"] = sync->closedBlock;
+   }
+   if (in.stream && in.stream->listening()) {
+-    doc["uploadStreamPort"] = in.stream->port();
++    doc["uploadStreamPort"] = std::atoi(std::getenv("CROSSPOINT_SIM_HTTP_PORT")) + 2;
+     // The stream keeps an interrupted staging file and accepts `Resume: 1`.
+     doc["uploadStreamResume"] = true;
+     doc["uploadStreamWindow"] = PocketDaily::UploadStream::FLOW_WINDOW_BYTES;
+--- a/src/network/FirmwareFlasher.cpp
++++ b/src/network/FirmwareFlasher.cpp
+@@ -89,13 +89,5 @@
+-  // esp_partition_read hits SPI flash; cache the running slot's chip_id so we
+-  // only pay that cost once per boot. The running image is immutable at
+-  // runtime, so a function-local static is safe here.
+-  static uint16_t cached = [] {
+-    const esp_partition_t* run = esp_ota_get_running_partition();
+-    if (!run) return static_cast<uint16_t>(0xFFFF);
+-    uint16_t id = 0xFFFF;
+-    // chip_id sits at offset 12 of esp_image_header_t. memcpy target is a
+-    // uint16_t local, so RISC-V alignment is guaranteed.
+-    if (esp_partition_read(run, 12, &id, sizeof(id)) != ESP_OK) return static_cast<uint16_t>(0xFFFF);
+-    return id;
+-  }();
+-  return cached;
++#if FREEINK_DEVICE_X4 || FREEINK_DEVICE_X3
++  return 5;
++#else
++  return 9;
++#endif
+@@ -290,79 +282,2 @@
+-Result flashFromSdPath(const char* sdPath, ProgressCb onProgress, void* ctx, bool alreadyValidated) {
+-  if (PocketDaily::TrialLease::active()) return Result::TRIAL_ACTIVE;
+-  // Resolve destination first so we can size-check during validation. The full image-integrity
+-  // pass below verifies header, segment table, XOR checksum and SHA256 trailer end-to-end before
+-  // we touch otadata, so a truncated/corrupted .bin can never become the next boot target.
+-  const esp_partition_t* dest = esp_ota_get_next_update_partition(nullptr);
+-  if (!dest) {
+-    LOG_ERR("FLASH", "no next-update partition");
+-    return Result::NO_PARTITION;
+-  }
+-
+-  // When the caller already ran validateImageFile() against this same partition
+-  // size (e.g. SdFirmwareUpdateActivity validates before the confirmation
+-  // prompt), skip the redundant integrity scan. We still keep the partition
+-  // lookup so the rest of the flashing path stays unchanged.
+-  if (!alreadyValidated) {
+-    const Result validateRes = validateImageFile(sdPath, dest->size);
+-    if (validateRes != Result::OK) {
+-      LOG_ERR("FLASH", "image validation failed: %s", resultName(validateRes));
+-      return validateRes;
+-    }
+-  }
+-
+-  HalFile file;
+-  if (!Storage.openFileForRead("FLASH", sdPath, file) || !file) {
+-    LOG_ERR("FLASH", "open failed: %s", sdPath);
+-    return Result::OPEN_FAIL;
+-  }
+-
+-  const size_t firmwareSize = file.fileSize();
+-  LOG_INF("FLASH", "src=%s size=%u dest=%s @0x%x partsize=%u", sdPath, static_cast<unsigned>(firmwareSize), dest->label,
+-          static_cast<unsigned>(dest->address), static_cast<unsigned>(dest->size));
+-
+-  uint8_t* buffer = g_stagingBuf;  // static — the flash path must never depend on heap state
+-
+-  // Interleave erase + write so the progress bar advances 0→100% smoothly
+-  // rather than stalling for several seconds during a single up-front erase.
+-  size_t streamPos = 0;
+-  size_t erasedUpto = 0;
+-  while (streamPos < firmwareSize) {
+-    if (streamPos >= erasedUpto) {
+-      size_t eraseLen = std::min<size_t>(BLK, dest->size - streamPos);
+-      eraseLen = (eraseLen + SEC - 1) & ~(SEC - 1);
+-      eraseLen = std::min<size_t>(eraseLen, dest->size - streamPos);
+-      if (esp_partition_erase_range(dest, streamPos, eraseLen) != ESP_OK) {
+-        LOG_ERR("FLASH", "erase @%u (len=%u) failed", static_cast<unsigned>(streamPos),
+-                static_cast<unsigned>(eraseLen));
+-        file.close();
+-        return Result::ERASE_FAIL;
+-      }
+-      erasedUpto = streamPos + eraseLen;
+-    }
+-
+-    const size_t want = std::min<size_t>(CHUNK, firmwareSize - streamPos);
+-    const int read = file.read(buffer, want);
+-    if (read <= 0 || static_cast<size_t>(read) != want) {
+-      LOG_ERR("FLASH", "read @%u: got=%d want=%u", static_cast<unsigned>(streamPos), read, static_cast<unsigned>(want));
+-      file.close();
+-      return Result::READ_FAIL;
+-    }
+-    if (esp_partition_write(dest, streamPos, buffer, want) != ESP_OK) {
+-      LOG_ERR("FLASH", "write @%u failed", static_cast<unsigned>(streamPos));
+-      file.close();
+-      return Result::WRITE_FAIL;
+-    }
+-    streamPos += want;
+-    if (onProgress) onProgress(streamPos, firmwareSize, ctx);
+-    delay(1);
+-  }
+-  file.close();
+-
+-  if (!ota_boot::switchTo(dest)) {
+-    LOG_ERR("FLASH", "otadata switch failed");
+-    return Result::OTADATA_FAIL;
+-  }
+-  return Result::OK;
+-}
+-
+-}  // namespace firmware_flash
++Result flashFromSdPath(const char*, ProgressCb, void*, bool) { return Result::NO_PARTITION; }
++}  // namespace firmware_flash
+--- a/src/pocket_daily/boot/ProductBoot.cpp
++++ b/src/pocket_daily/boot/ProductBoot.cpp
+@@ -195,2 +195,5 @@
+ void silentRestartToPocketDaily() {
+   if (deepSleepLatch && *deepSleepLatch) return;  // sleeping supersedes the heap-defrag reboot
++  // The native ESP.restart stub returns. A physical reader never resumes
++  // a queued book after this exit, so fail the reading trial immediately.
++  if (std::getenv("POCKET_LAB_BOOK_SHA")) std::_Exit(86);
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -251,2 +251,10 @@
+ void silentRestartToPreviewBook(uint32_t key) {
+   silentRestartTo(PocketDaily::Boot::kRebootTargetPocketDaily, "preview-book", key);
++  // Native ESP.restart returns. Carry only the real restart record into the
++  // next isolated process, never a fabricated book path or page.
++  if (std::getenv("POCKET_SIM_PREVIEW_RESTART")) {
++    const uint32_t record[] = {silentRebootMagic, silentRebootTarget, silentRebootPayload};
++    FILE* file = std::fopen("preview.rtc", "wb");
++    if (!file || std::fwrite(record, sizeof(record), 1, file) != 1 || std::fclose(file)) std::_Exit(87);
++    std::_Exit(0);
++  }
+@@ -624,1 +632,10 @@
++  bool previewRestart = false;
++  if (std::getenv("POCKET_SIM_PREVIEW_RESTART")) {
++    if (FILE* file = std::fopen("preview.rtc", "rb")) {
++      uint32_t record[3]{};
++      if (std::fread(record, sizeof(record), 1, file) != 1 || std::fclose(file) || std::remove("preview.rtc")) std::_Exit(88);
++      silentRebootMagic = record[0]; silentRebootTarget = record[1]; silentRebootPayload = record[2];
++      previewRestart = true;
++    }
++  }
+   const bool isSilentReboot = (silentRebootMagic == SILENT_REBOOT_MAGIC);
+@@ -629,1 +646,1 @@
+-      snapshotTarget == PocketDaily::Boot::kRebootTargetPocketDaily && HalSystem::isSoftwareRestart()
++      snapshotTarget == PocketDaily::Boot::kRebootTargetPocketDaily && (previewRestart || HalSystem::isSoftwareRestart())

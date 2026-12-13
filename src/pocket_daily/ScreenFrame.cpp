@@ -260,7 +260,13 @@ bool visitFrameText(const Frame& frame, void* context, bool (*visit)(void* conte
       } else if (!visitStrings(context, visit, {s.study, s.empty})) {
         return false;
       }
-      if (profile.weather == DailyProfile::WeatherPanel::Off) return true;
+      // The book + agenda template draws its own event band without weather.
+      if (profile.weather == DailyProfile::WeatherPanel::Off) {
+        if (!profile.nextEvent || !first || (!first->reading && first->shelfIndex < 0)) return true;
+        if (!g.eventCount) return visitStrings(context, visit, {s.noEvents});
+        GlanceFormat::formatEventLine(line, sizeof(line), g.events[0]);
+        return visitStrings(context, visit, {line});
+      }
       if (g.weather.valid &&
           !visitStrings(context, visit, {g.weather.place[0] ? g.weather.place : s.weather, g.weather.summary}))
         return false;
@@ -372,6 +378,10 @@ bool drawFrame(GfxRenderer& renderer, const Frame& frame, const int cjkFont, Hea
       view.classicKeys = BoardConfig::isX4Classic();
       view.touchControls = gpio.hasTouchPanel();
       view.adaptiveTouchControls = view.touchControls;
+      view.navigationBar = view.touchControls;
+      view.moreKey = !view.touchControls;
+      if (view.touchControls) view.touchTargets = &frame.targets;
+      view.openBookKey = frame.book.pathKey;
       view.rows = frame.rows;
       view.count = frame.rowCount;
       view.recentBooks = frame.recentBooks;

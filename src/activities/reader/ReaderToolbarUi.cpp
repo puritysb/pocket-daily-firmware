@@ -16,7 +16,7 @@ namespace fui = freeink::ui;
 
 namespace {
 constexpr fui::ActionId ACTION_DISMISS = 1;  // tap anywhere on the page above the sheet
-constexpr fui::ActionId ACTION_TOOL = 2;     // value = 0 Contents, 1 Text, 2 More
+constexpr fui::ActionId ACTION_TOOL = 2;     // value = 0 Contents, 1 Text, 2 More, or ExitTool
 constexpr fui::ActionId ACTION_PREV = 3;     // scrub row: previous chapter
 constexpr fui::ActionId ACTION_NEXT = 4;     // scrub row: next chapter
 constexpr fui::ActionId ACTION_SCRUB = 5;    // progress track: dragPermille along the book
@@ -32,7 +32,8 @@ constexpr int16_t kScrubGap = 12;     // air between the buttons and the track
 // pill. The whole slot is the tap target; the row height sets its size.
 constexpr int16_t kToolRowH = 80;
 constexpr int16_t kToolPillInset = 10;
-constexpr int kToolCount = 3;
+constexpr int kToolCount = ReaderToolbarUi::ExitHome;
+constexpr int16_t kExitHeight = 60;
 // Bottom sheet height for the panels. ListNav fits whole rows in the remaining
 // list area; any spare pixels stay between the list and the switcher.
 constexpr int kPanelHeightPercent = 62;
@@ -131,11 +132,12 @@ void ReaderToolbarUi::buildToolRow(UiScreen& screen, const fui::LayoutAnchor anc
 void ReaderToolbarUi::buildToolbar(UiScreen& screen) {
   const auto& tokens = screen.theme();
 
-  // Sheet height from its content: scrub row, meta line, tool row, and the
+  // Sheet height from its content: optional exit buttons, scrub row, meta line, tool row, and the
   // air between them (a full spaceLg under the scrub row, so the progress
   // track and its chapter buttons don't crowd the meta line).
   const int16_t metaH = screen.target().lineHeight(tokens.smallText.font);
-  const int16_t contentH = static_cast<int16_t>(tokens.spaceMd + kScrubButton + tokens.spaceLg + metaH +
+  const int16_t exitBand = model_.showExitButtons ? kExitHeight + tokens.spaceMd : 0;
+  const int16_t contentH = static_cast<int16_t>(exitBand + tokens.spaceMd + kScrubButton + tokens.spaceLg + metaH +
                                                 tokens.spaceSm + kToolRowH + tokens.spaceSm);
   fui::SheetProps sheetProps;
   sheetProps.anchor = fui::SheetEdge::Bottom;
@@ -150,6 +152,20 @@ void ReaderToolbarUi::buildToolbar(UiScreen& screen) {
   screen.sheet(sheetProps, static_cast<int16_t>(contentH + grabberBand));
   screen.insetContent(fui::Insets{0, tokens.spaceLg, 0, tokens.spaceLg});
   screen.spacer(tokens.spaceMd);
+
+  if (model_.showExitButtons) {
+    const auto row = screen.takeTop(kExitHeight, tokens.spaceMd);
+    const int16_t width = (row.width - tokens.spaceMd) / 2;
+    auto label = tokens.bodyText;
+    label.align = fui::TextAlign::Center;
+    for (const auto tool : {ExitHome, ExitLibrary}) {
+      const int16_t x = tool == ExitHome ? row.x : row.x + row.width - width;
+      const fui::Rect button{x, row.y, width, row.height};
+      screen.target().stroke(button, fui::Paint::solid(fui::Color::Black), 2, tokens.controlRadius);
+      screen.target().text(button, tool == ExitHome ? tr(STR_GO_HOME_BUTTON) : tr(STR_LIBRARY), label);
+      screen.frame().hit(button, ACTION_TOOL, tool, fui::InputTouch);
+    }
+  }
 
   // Scrub row: < [progress track + knob: tap/drag to jump] >
   {

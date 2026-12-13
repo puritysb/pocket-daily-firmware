@@ -17,13 +17,17 @@ Daily product code is downstream-only and never goes upstream.**
 ## Pulling upstream — merge, never rebase
 
 ```bash
-./scripts/sync-upstream.sh --check   # report master and develop ancestry
+./scripts/sync-upstream.sh --check   # compare stable and development sources
 ./scripts/sync-upstream.sh --dry-run --ref <release-tag-or-commit>
 # In a clean, explicitly selected integration branch:
 ./scripts/sync-upstream.sh --branch <existing-branch> --ref <release-tag-or-commit>
-# Resolve, verify default + gh_release + host + strict cppcheck + app contracts.
+# Resolve, review the file and feature differences, and update scripts/crosspoint.json.
+./scripts/sync-upstream.sh --verify --ref <release-tag-or-commit>
 # The script never switches branches, commits, rebases, or pushes.
 ```
+
+Follow [the port checks](../../../docs/crosspoint-compatibility.md) to review
+divergent files and run the Mac companion against all seven simulator models.
 
 Choose a published, non-prerelease tag from the
 [CrossPoint releases page](https://github.com/crosspoint-reader/crosspoint-reader/releases)

@@ -99,10 +99,13 @@ class SyncRoutesTest(unittest.TestCase):
         callers = [p for p in (root / "src").rglob("*.cpp") if "resumeReader(" in p.read_text()]
         self.assertEqual(sorted(p.name for p in callers),
                          ["KOReaderSyncActivity.cpp", "ReaderActivity.cpp", "ReaderNavigation.cpp"])
-        # The first front button leads to CrossPoint Home and says so.
-        self.assertIn("if (gpio.wasReleased(HalGPIO::BTN_BACK) && backPressMs != 0) activityManager.goHome();", pocket)
-        self.assertIn("GUI.drawButtonHints(renderer, tr(STR_POCKET_HOME)", pocket)
-        self.assertNotIn("mapLabels(tr(STR_POCKET_HOME)", pocket)
+        # Back opens More, not the optional CrossPoint launcher.
+        settings = (root / "src/CrossPointSettings.h").read_text()
+        self.assertIn("uint8_t startupApp = STARTUP_POCKET_DAILY;", settings)
+        self.assertNotIn("backPressMs != 0) activityManager.goHome();", pocket)
+        self.assertIn("GUI.drawButtonHints(renderer, tr(STR_TOOL_MORE)", pocket)
+        self.assertIn("view.launcherLabel = tr(STR_POCKET_HOME)", pocket)
+        self.assertIn("viewChoice == 2", pocket)
         self.assertNotIn("STR_POCKET_LIBRARY", pocket)
 
     def test_stock_screens_do_not_host_reading_sync_windows(self):

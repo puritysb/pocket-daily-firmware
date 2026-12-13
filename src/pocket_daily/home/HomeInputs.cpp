@@ -20,6 +20,7 @@
 #include "pocket_daily/ContentViewState.h"
 #include "pocket_daily/PocketReadingShelf.h"
 #include "pocket_daily/home/GlanceFormat.h"
+#include "pocket_daily/home/ShelfCover.h"
 
 namespace PocketDaily::Home {
 namespace {
@@ -88,7 +89,7 @@ Strings deviceStrings() {
   s.nextEvent = tr(STR_POCKET_NEXT_EVENT);
   s.today = tr(STR_POCKET_TODAY);
   s.noEvents = tr(STR_POCKET_NO_EVENTS);
-  s.home = tr(STR_POCKET_HOME);
+  s.home = tr(STR_TOOL_MORE);
   s.select = tr(STR_SELECT);
   s.library = tr(STR_LIBRARY);
   s.articles = tr(STR_ARTICLES);
@@ -130,6 +131,7 @@ const RecentBook* readOpenBook(OpenBook& out) {
   if (openPath.empty()) return nullptr;
 
   out.valid = true;
+  out.pathKey = bookKey(openPath.c_str());
   const RecentBook* found = nullptr;
   for (const auto& book : RECENT_BOOKS.getBooks()) {
     if (book.path != openPath) continue;
@@ -177,7 +179,10 @@ bool resolveBookCoverPath(const RecentBook& book, char* path, const size_t capac
     full.replace(thumb, std::string::npos, "/cover.bmp");
     if (accept(full)) return true;
   }
-  return accept(UITheme::getCoverThumbPath(book.coverBmpPath, UITheme::getInstance().getMetrics().homeCoverHeight));
+  if (accept(UITheme::getCoverThumbPath(book.coverBmpPath, HOME_THUMB_HEIGHT))) return true;
+  const int height = UITheme::getInstance().getMetrics().homeCoverHeight;
+  if (accept(UITheme::getCoverThumbPath(book.coverBmpPath, height))) return true;
+  return height != SHELF_THUMB_HEIGHT && accept(UITheme::getCoverThumbPath(book.coverBmpPath, SHELF_THUMB_HEIGHT));
 }
 
 uint8_t readRecentBookEntries(const RecentBook* (&entries)[RECENT_CAP]) {
@@ -193,6 +198,9 @@ uint8_t readRecentBookEntries(const RecentBook* (&entries)[RECENT_CAP]) {
   };
   if (selection->automatic) {
     for (const auto& book : RECENT_BOOKS.getBooks()) append(book);
+    if (!count) {
+      if (const auto* suggestion = librarySuggestion()) append(*suggestion);
+    }
   } else {
     for (uint8_t i = 0; i < selection->count; ++i) {
       for (const auto& book : RECENT_BOOKS.getBooks()) {
@@ -204,6 +212,22 @@ uint8_t readRecentBookEntries(const RecentBook* (&entries)[RECENT_CAP]) {
     }
   }
   return count;
+}
+
+const std::string* resolvePreviewBook(uint32_t key) {
+  if (!key) return nullptr;
+  const auto matches = [key](const std::string& path) {
+    return bookKey(path.c_str()) == key && Storage.exists(path.c_str());
+  };
+  if (matches(APP_STATE.openEpubPath)) return &APP_STATE.openEpubPath;
+  for (const auto& book : RECENT_BOOKS.getBooks())
+    if (matches(book.path)) return &book.path;
+  // A fresh device can display a library suggestion before its first read.
+  const RecentBook* entries[RECENT_CAP]{};
+  const auto count = readRecentBookEntries(entries);
+  for (uint8_t i = 0; i < count; ++i)
+    if (matches(entries[i]->path)) return &entries[i]->path;
+  return nullptr;
 }
 
 uint8_t readRecentBooks(BookSummary (&books)[RECENT_CAP], char (*paths)[RECENT_PATH_BYTES],
@@ -218,6 +242,7 @@ uint8_t readRecentBooks(BookSummary (&books)[RECENT_CAP], char (*paths)[RECENT_P
     const auto& recent = *entries[i];
     auto& book = books[count];
     book.valid = true;
+    book.pathKey = bookKey(recent.path.c_str());
     const char* slash = strrchr(recent.path.c_str(), '/');
     copyBookText(book.title, recent.title.empty() ? (slash ? slash + 1 : recent.path.c_str()) : recent.title.c_str());
     copyBookText(book.author, recent.author.c_str());

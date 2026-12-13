@@ -227,6 +227,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           submodules: recursive
+          fetch-depth: 0
 
       - name: Install build tools
         run: |
@@ -241,6 +242,9 @@ jobs:
 
       - name: Check integration boundaries and sync safety
         run: |
+          git fetch --no-tags https://github.com/crosspoint-reader/crosspoint-reader.git refs/heads/master:refs/remotes/upstream/master
+          python3 scripts/check_crosspoint.py
+          python3 -m unittest discover -s scripts -p test_check_crosspoint.py
           python3 scripts/check_seam.py
           python3 -m unittest discover -s scripts -p test_check_seam.py
           python3 scripts/check_crosspoint_plugin.py

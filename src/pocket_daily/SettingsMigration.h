@@ -5,6 +5,13 @@
 // Settings numbering the fork changed and must read back from older files.
 namespace PocketDaily::SettingsMigration {
 
+// Old builds always serialized Ignore (0), including untouched settings.
+// Once upgraded, even an explicit return to Ignore must survive reboot.
+constexpr bool adoptClickSleep(bool supported, bool marked, uint8_t action) {
+  return supported && !marked && action == 0;
+}
+inline constexpr const char* kClickSleepKey = "clickSleepDefaults";
+
 // Long-press Confirm (CrossPointSettings::LONG_PRESS_MENU_FUNCTION). Stock
 // CrossPoint stores KOSync 0, Disabled 1, Bookmark 2, Dictionary 3, Reader
 // Menu 4. Fork files carried a Bilingual Toggle, removed on 2026-10-31: files
@@ -12,7 +19,8 @@ namespace PocketDaily::SettingsMigration {
 // fork-only "startupApp" key) inserted it at 3 and shifted Dictionary to 4 and
 // Reader Menu to 5. A retired Bilingual Toggle reads as Disabled.
 constexpr const char* kLongPressOrderKey = "longPressMenuOrder";
-constexpr uint8_t kLongPressOrder = 1;
+// Version 2 assigns the retired value 5 to clipping. Only version 1 used it for bilingual.
+constexpr uint8_t kLongPressOrder = 2;
 constexpr uint8_t kLongPressDisabled = 1;
 
 constexpr uint8_t longPressFromFile(const uint8_t stored, const bool writtenByFork, const bool hasOrderMarker) {

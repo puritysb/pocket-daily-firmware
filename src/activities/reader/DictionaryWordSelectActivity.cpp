@@ -183,6 +183,11 @@ void DictionaryWordSelectActivity::moveVertical(const int direction) {
 }
 
 void DictionaryWordSelectActivity::performLookup() {
+  if (words.empty()) return;
+  if (selectionContext.definitionPage) {
+    finishWithSelection(ClippingResult::Action::Lookup);
+    return;
+  }
   if (SETTINGS.dictionaryName[0] == '\0') {
     popup = Popup::Error;
     popupMsg = StrId::STR_DICT_NO_DICT_SET;
@@ -218,7 +223,7 @@ void DictionaryWordSelectActivity::performLookup() {
     popup = Popup::None;
     startActivityForResult(
         std::make_unique<DictionaryDefinitionActivity>(renderer, mappedInput, std::move(headword),
-                                                       std::move(definition), dict.definitionsAreHtml()),
+                                                       std::move(definition), dict.definitionsAreHtml(), &dict),
         [this](const ActivityResult&) { requestUpdate(); });
     return;
   }
@@ -289,7 +294,7 @@ std::string DictionaryWordSelectActivity::buildSelectedText() const {
   for (int i = startIdx; i <= endIdx; ++i) {
     tokens.emplace_back(words[i].text);
   }
-  return ClippingStore::joinWords(tokens);
+  return ClippingStore::joinWords(tokens, ClippingEntry::MAX_TEXT_BYTES + 4);
 }
 
 void DictionaryWordSelectActivity::finishWithSelection(const ClippingResult::Action action) {
@@ -306,6 +311,13 @@ void DictionaryWordSelectActivity::finishWithSelection(const ClippingResult::Act
   ClippingResult out;
   out.action = action;
   out.text = buildSelectedText();
+  if (out.text.size() > ClippingEntry::MAX_TEXT_BYTES) {
+    popup = Popup::Error;
+    popupMsg = StrId::STR_CLIPPING_TOO_LONG;
+    popupTime = millis();
+    requestUpdate();
+    return;
+  }
   out.startWordIndex = static_cast<uint16_t>(startIdx);
   out.endWordIndex = static_cast<uint16_t>(endIdx);
   out.wordCount = static_cast<uint16_t>(endIdx - startIdx + 1);
@@ -363,7 +375,7 @@ void DictionaryWordSelectActivity::drawActionBar() const {
   renderer.fillRect(0, barTop, screenW, 2, true);
 
   const int buttonCount = selectionContext.allowAskAi ? 4 : 3;
-  const char* labels[4] = {tr(STR_LOOKUP), rangeMode ? "Single" : "Range", "Save", "Ask AI"};
+  const char* labels[4] = {tr(STR_LOOKUP), rangeMode ? tr(STR_CANCEL) : tr(STR_SELECT), tr(STR_CLIP), "Ask AI"};
 
   const int textH = renderer.getLineHeight(UI_12_FONT_ID);
   const int textY = barTop + (visibleH - textH) / 2;
@@ -423,7 +435,12 @@ void DictionaryWordSelectActivity::loop() {
     return;
   }
   if (mappedInput.wasReleased(MappedInputManager::Button::Confirm) && !words.empty()) {
-    if (rangeMode && selectionContext.allowClipping) {
+    if (selectionContext.allowClipping && !rangeMode) {
+      rangeAnchor = selected;
+      rangeMode = true;
+      snapshotIdx = -1;
+      requestUpdate();
+    } else if (rangeMode && selectionContext.allowClipping) {
       finishWithSelection(ClippingResult::Action::Clip);
     } else {
       performLookup();
@@ -538,8 +555,9 @@ void DictionaryWordSelectActivity::drawHints() const {
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
     return;
   }
-  const auto labels = mappedInput.mapDirectionalLabels(tr(STR_BACK), tr(STR_LOOKUP), tr(STR_DIR_LEFT),
-                                                       tr(STR_DIR_RIGHT), tr(STR_DIR_UP), tr(STR_DIR_DOWN));
+  const auto labels = mappedInput.mapDirectionalLabels(
+      tr(STR_BACK), selectionContext.allowClipping ? (rangeMode ? tr(STR_CLIP) : tr(STR_SELECT)) : tr(STR_LOOKUP),
+      tr(STR_DIR_LEFT), tr(STR_DIR_RIGHT), tr(STR_DIR_UP), tr(STR_DIR_DOWN));
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
 }
 

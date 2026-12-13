@@ -10,6 +10,8 @@
 #include "activities/Activity.h"
 #include "util/ButtonNavigator.h"
 
+class Dictionary;
+
 // Paged viewer for one dictionary definition. HTML definitions are laid out
 // through the EPUB chapter parser into styled Pages; anything else (plain
 // text, or HTML too damaged to parse) is word-wrapped once on entry and each
@@ -17,11 +19,13 @@
 class DictionaryDefinitionActivity final : public Activity {
  public:
   explicit DictionaryDefinitionActivity(GfxRenderer& renderer, MappedInputManager& mappedInput, std::string headword,
-                                        std::string definition, bool htmlDefinition = false)
+                                        std::string definition, bool htmlDefinition = false,
+                                        Dictionary* source = nullptr)
       : Activity("DictionaryDefinition", renderer, mappedInput),
         headword(std::move(headword)),
         definition(std::move(definition)),
-        htmlDefinition(htmlDefinition) {}
+        htmlDefinition(htmlDefinition),
+        dictionary(source) {}
 
   void onEnter() override;
   void onExit() override;
@@ -48,11 +52,23 @@ class DictionaryDefinitionActivity final : public Activity {
   int measureSpan(int fontId, const char* text, size_t len) const;
   void drawBody(int fontId, int x, int startY) const;
 
-  const std::string headword;
+  std::string headword;
   // Not const: onEnter() normalizes embedded NULs (StarDict multi-type
   // separators) to newlines so C-string APIs see the whole text.
   std::string definition;
   const bool htmlDefinition;
+  Dictionary* dictionary;  // Owned by the original word selector below us on the activity stack.
+  struct Visit {
+    std::string word;
+    int page;
+  };
+  std::vector<Visit> history;
+  void layoutEntry();
+  void selectWord(int x, int y);
+  void lookupWord(const std::string& word, bool returning);
+  std::unique_ptr<Page> plainPage() const;
+  unsigned long noticeAt = 0;
+  const char* notice = nullptr;
   // Styled path: reader-identical Pages laid out from the HTML definition.
   // Empty means the plain-text span path below is active.
   std::vector<std::unique_ptr<Page>> pages;

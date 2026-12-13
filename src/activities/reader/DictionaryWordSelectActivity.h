@@ -20,6 +20,7 @@ class DictionaryWordSelectActivity final : public Activity {
     int initialTouchY = -1;
     bool allowClipping = false;
     bool allowAskAi = false;
+    const Page* definitionPage = nullptr;
   };
 
   explicit DictionaryWordSelectActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
@@ -31,7 +32,8 @@ class DictionaryWordSelectActivity final : public Activity {
                                         std::unique_ptr<Page> page, int marginLeft, int marginTop,
                                         SelectionContext context)
       : Activity("DictionaryWordSelect", renderer, mappedInput),
-        page(std::move(page)),
+        ownedPage(std::move(page)),
+        page(context.definitionPage ? context.definitionPage : ownedPage.get()),
         marginLeft(marginLeft),
         marginTop(marginTop),
         selectionContext(context) {}
@@ -70,7 +72,8 @@ class DictionaryWordSelectActivity final : public Activity {
   void drawRangeHighlights();
   void drawHints() const;
 
-  std::unique_ptr<Page> page;
+  std::unique_ptr<Page> ownedPage;
+  const Page* page;
   const int marginLeft;
   const int marginTop;
   const SelectionContext selectionContext;

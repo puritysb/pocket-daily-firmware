@@ -1,6 +1,6 @@
 #include <BoardConfig.h>
 
-#if defined(POCKET_EXPERIMENTAL_READER_TOOLS) && FREEINK_DEVICE_STICKY
+#if defined(POCKET_READER_TOOLS) && FREEINK_DEVICE_STICKY
 #include <GfxRenderer.h>
 #include <Logging.h>
 #include <esp_heap_caps.h>
@@ -46,7 +46,7 @@ void StickyAiActivity::onExit() {
 void StickyAiActivity::refreshFromDisk() {
   if (AiStore::loadPending(pendingRequest)) {
     state = State::Pending;
-    statusNote = "Waiting for Pocket Daily App on Same Wi-Fi...";
+    statusNote = "Waiting for an answer. Sync with Pocket Daily to receive it.";
     return;
   }
   if (AiStore::loadLatestAnswer(latestAnswer)) {
@@ -142,7 +142,7 @@ void StickyAiActivity::submitPrompt(const char* promptText, const bool hasAudio,
 
   pendingRequest = std::move(req);
   state = State::Pending;
-  statusNote = "Queued for Pocket Daily App. Open Sync or stay on Same Wi-Fi.";
+  statusNote = "Saved. Sync with Pocket Daily on your phone or Mac to answer it.";
   lastPollMs = millis();
   requestUpdate();
 }

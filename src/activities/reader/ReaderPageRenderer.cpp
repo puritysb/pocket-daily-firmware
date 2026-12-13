@@ -130,6 +130,11 @@ __attribute__((noinline)) static void renderPage(GfxRenderer& renderer, const Pa
   const int left = options.marginLeft;
   const int top = options.marginTop;
 
+  struct DitherScope {
+    GfxRenderer& renderer;
+    ~DitherScope() { renderer.setDitherImagesInBw(false); }
+  } ditherScope{renderer};
+  renderer.setDitherImagesInBw(options.ditherImages);
   auto* fcm = renderer.getFontCacheManager();
   if (page.hasImagesNeedingDecode()) {
     // Decode cold images before page glyphs fragment the decoder's contiguous
@@ -154,7 +159,7 @@ __attribute__((noinline)) static void renderPage(GfxRenderer& renderer, const Pa
   Perf::sampleHeap();
   clock.close(&Timings::prewarmUs);
 
-  const bool pageHasImages = page.hasImages();
+  const bool pageHasImages = !options.ditherImages && page.hasImages();
   const bool needsTextGrayscale = options.textAntiAliasing;
   const bool needsAnyGrayscale = needsTextGrayscale || pageHasImages;
   if (pageHasImages) Perf::addFlags(Perf::FLAG_IMAGES);

@@ -3,12 +3,14 @@
 #include <FontCacheManager.h>
 #include <GfxRenderer.h>
 #include <I18n.h>
+#include <Memory.h>
 
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
 
 #include "CrossPointSettings.h"
+#include "DictionaryWordSelectActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "util/DictHtmlPages.h"
@@ -34,6 +36,11 @@ constexpr size_t MAX_STYLED_HTML_BYTES = 16 * 1024;
 
 void DictionaryDefinitionActivity::onEnter() {
   Activity::onEnter();
+  layoutEntry();
+}
+void DictionaryDefinitionActivity::layoutEntry() {
+  pages.clear();
+  lines.clear();
   // Normalize StarDict multi-type separators so the wrap loop and the
   // C-string font APIs below both see the whole definition.
   std::replace(definition.begin(), definition.end(), '\0', '\n');
@@ -197,8 +204,102 @@ void DictionaryDefinitionActivity::wrapText() {
   currentPage = 0;
 }
 
+std::unique_ptr<Page> DictionaryDefinitionActivity::plainPage() const {
+  auto page = makeUniqueNoThrow<Page>();
+  if (!page) return nullptr;
+  const int font = SETTINGS.getReaderFontId();
+  const int first = currentPage * linesPerPage;
+  for (int i = first; i < std::min(first + linesPerPage, static_cast<int>(lines.size())); ++i) {
+    const auto& l = lines[i];
+    const auto line = definition.substr(l.start, l.len);
+    std::vector<std::string> words;
+    std::vector<int16_t> positions;
+    size_t start = line.find_first_not_of(" \t");
+    while (start != std::string::npos) {
+      const auto end = line.find_first_of(" \t", start);
+      words.push_back(line.substr(start, end - start));
+      positions.push_back(measureSpan(font, line.c_str(), start));
+      start = line.find_first_not_of(" \t", end);
+    }
+    if (words.empty()) continue;
+    auto block = makeUniqueNoThrow<TextBlock>(words, positions,
+                                              std::vector<EpdFontFamily::Style>(words.size(), EpdFontFamily::REGULAR),
+                                              std::vector<uint8_t>{}, std::vector<uint16_t>{});
+    if (!block || !block->valid()) return nullptr;
+    auto row = makeUniqueNoThrow<PageLine>(std::move(block), 0, (i - first) * renderer.getLineHeight(font));
+    if (!row) return nullptr;
+    page->elements.push_back(std::move(row));
+  }
+  return page;
+}
+
+void DictionaryDefinitionActivity::lookupWord(const std::string& word, bool returning) {
+  std::string body, matched;
+  Dictionary::LookupResult result = Dictionary::LookupResult::NotFound;
+  if (!returning && history.size() >= 6)
+    notice = tr(STR_DICT_HISTORY_FULL);
+  else if (!dictionary->lookup(word.c_str(), body, matched, &result))
+    notice = returning
+                 ? tr(STR_DICT_RESTORE_FAILED)
+                 : (result == Dictionary::LookupResult::NotFound ? tr(STR_DICT_NOT_FOUND) : tr(STR_DICT_READ_FAILED));
+  else {
+    RenderLock lock(*this);
+    const int target = returning ? history.back().page : 0;
+    if (returning)
+      history.pop_back();
+    else
+      history.push_back({std::move(headword), currentPage});
+    headword = std::move(matched);
+    definition = std::move(body);
+    notice = nullptr;
+    layoutEntry();
+    currentPage = std::min(target, totalPages - 1);
+    return;
+  }
+  if (returning) history.pop_back();
+  noticeAt = millis();
+  requestUpdate();
+}
+
+void DictionaryDefinitionActivity::selectWord(int x, int y) {
+  const auto& m = UITheme::getInstance().getMetrics();
+  const auto orientation = renderer.getOrientation();
+  const int left = SIDE_PADDING + (orientation == GfxRenderer::LandscapeClockwise ? m.sideButtonHintsWidth : 0);
+  const int top =
+      m.topPadding + m.headerHeight + (orientation == GfxRenderer::PortraitInverted ? m.buttonHintsHeight : 0);
+  DictionaryWordSelectActivity::SelectionContext ctx;
+  ctx.initialTouchX = x;
+  ctx.initialTouchY = y;
+  std::unique_ptr<Page> temp;
+  if (pages.empty()) temp = plainPage();
+  ctx.definitionPage = pages.empty() ? temp.get() : pages[currentPage].get();
+  if (!ctx.definitionPage) return;
+  auto picker = makeUniqueNoThrow<DictionaryWordSelectActivity>(renderer, mappedInput, std::move(temp), left, top, ctx);
+  if (!picker) return;
+  startActivityForResult(std::move(picker), [this](const ActivityResult& result) {
+    if (!result.isCancelled && std::holds_alternative<ClippingResult>(result.data))
+      lookupWord(std::get<ClippingResult>(result.data).text, false);
+    else
+      requestUpdate();
+  });
+}
+
 void DictionaryDefinitionActivity::loop() {
+  if (notice && millis() - noticeAt > 1500) {
+    notice = nullptr;
+    requestUpdate();
+  }
+  int x = -1, y = -1;
+  if (dictionary &&
+      (mappedInput.wasReleased(MappedInputManager::Button::Confirm) || mappedInput.wasScreenLongPress(x, y))) {
+    selectWord(x, y);
+    return;
+  }
   if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
+    if (!history.empty()) {
+      lookupWord(history.back().word, true);
+      return;
+    }
     finish();
     return;
   }
@@ -291,8 +392,12 @@ void DictionaryDefinitionActivity::render(RenderLock&&) {
   scope.endScanAndPrewarm();
   drawBody(fontId, contentX + SIDE_PADDING, bodyStartY);
 
-  const auto labels =
-      mappedInput.mapLabels(tr(STR_BACK), "", (currentPage > 0 ? "<" : ""), (currentPage + 1 < totalPages ? ">" : ""));
+  const auto labels = mappedInput.mapLabels(tr(STR_BACK), dictionary ? tr(STR_LOOKUP) : "",
+                                            (currentPage > 0 ? "<" : ""), (currentPage + 1 < totalPages ? ">" : ""));
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
+  if (notice) {
+    GUI.drawPopup(renderer, notice);
+    return;
+  }
   renderer.displayBuffer();
 }

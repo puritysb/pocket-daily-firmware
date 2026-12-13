@@ -16,6 +16,7 @@ class GfxRenderer;
 namespace StatusBarTitle {
 
 struct Placement {
+  int fontId = 0;
   int y = 0;                                            // drawText y
   EpdFontFamily::Style style = EpdFontFamily::REGULAR;  // SUP = half-scale glyphs
   int scale = 1;                                        // 2 when half-scaled
@@ -25,6 +26,6 @@ struct Placement {
 Placement place(const GfxRenderer& renderer, int titleFontId, int smallFontId, int textY);
 
 // Drawn width of `text` for a placement (half-scaled advances halve the width).
-int width(const GfxRenderer& renderer, int titleFontId, const char* text, const Placement& placement);
+int width(const GfxRenderer& renderer, const char* text, const Placement& placement);
 
 }  // namespace StatusBarTitle

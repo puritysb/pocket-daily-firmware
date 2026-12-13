@@ -38,13 +38,14 @@
 #include "pocket_daily/home/HomeDrawing.h"
 #include "pocket_daily/home/HomeInputs.h"
 #include "pocket_daily/home/HomeRenderer.h"
+#include "pocket_daily/home/ShelfCover.h"
 #include "pocket_daily/learning_pack.h"
 #include "pocket_daily/nearby_sync/ExchangeWindow.h"
 #include "util/CjkScript.h"
 #include "util/PowerWakeCue.h"
 #include "util/SleepRefresh.h"
 #include "util/UiCjkFont.h"
-#if defined(POCKET_EXPERIMENTAL_READER_TOOLS) && FREEINK_DEVICE_STICKY
+#if defined(POCKET_READER_TOOLS) && FREEINK_DEVICE_STICKY
 #include "activities/pocket_daily/StickyAiActivity.h"
 #endif
 
@@ -130,7 +131,7 @@ bool hasCJK(const char* s) {
 
 void PocketDailyActivity::onEnter() {
   Activity::onEnter();
-#if defined(POCKET_EXPERIMENTAL_READER_TOOLS) && FREEINK_CAP_TEMP_HUMIDITY
+#if defined(POCKET_READER_TOOLS) && FREEINK_CAP_TEMP_HUMIDITY
   envSensor.begin();
 #endif
 #ifdef ENABLE_DEV_REMOTE_FLASH
@@ -178,6 +179,7 @@ void PocketDailyActivity::onEnter() {
   }
 
   if (profile.usesRecentBooks()) {
+    PocketDaily::Home::prepareLibrarySuggestion();
     // Larger than a task frame; allocate once before rendering, and release on exit.
     recentShelf = makeUniqueNoThrow<RecentShelf>();
     if (recentShelf)
@@ -434,12 +436,16 @@ void PocketDailyActivity::handleButtons() {
   int tapY = 0;
   int footer = -1;
   bool tapContent = false;
+  int tappedShelf = -1;
   float touchX = 0;
   float touchY = 0;
   if (touchControls && gpio.wasTouchTap(touchX, touchY)) {
     RenderLock lock(*this);
     if (mappedInput.wasScreenTapped(tapX, tapY)) {
-      constexpr auto layout = PocketDaily::HomeDraw::TouchActionLayout::Adaptive;
+      using Layout = PocketDaily::HomeDraw::TouchActionLayout;
+      const auto layout = viewMode == ViewMode::Card          ? Layout::Adaptive
+                          : choosingView || dashboardCalendar ? Layout::FullWidth
+                                                              : Layout::Navigation;
       const auto orientation = renderer.getOrientation();
       if (touchFooterLandscape) {
         // The activity owns portrait coordinates even while its desk clock is painted sideways.
@@ -449,7 +455,7 @@ void PocketDailyActivity::handleButtons() {
         renderer.setOrientation(GfxRenderer::Orientation::LandscapeClockwise);
       }
       footer = PocketDaily::HomeDraw::touchActionAt(renderer, tapX, tapY, layout);
-#if defined(POCKET_EXPERIMENTAL_READER_TOOLS) && FREEINK_DEVICE_STICKY
+#if defined(POCKET_READER_TOOLS) && FREEINK_DEVICE_STICKY
       if (!choosingView && viewMode == ViewMode::Overview && tapY < 48 && tapX >= renderer.getScreenWidth() - 104) {
         renderer.setOrientation(orientation);
         openStickyAi();
@@ -458,6 +464,29 @@ void PocketDailyActivity::handleButtons() {
 #endif
       tapContent = tapY < PocketDaily::HomeDraw::touchActionsTop(renderer, layout) &&
                    tapY >= UITheme::getInstance().getMetrics().topPadding;
+      if (layout == Layout::Navigation) {
+        // Keep card choices and the full-width Back key independent of Home.
+        if (footer == 0)
+          footer = 1;
+        else if (footer == 1)
+          footer = 3;
+      }
+      if (viewMode == ViewMode::Overview && !choosingView && tapContent) {
+        const auto day = touchTargets.dayAt(tapX, tapY);
+        if (day) {
+          dashboardCalendar = touchTargets.bookTop >= 0 || dashboardCalendar;
+          browsingCalendar = true;
+          calendarSelection = day;
+          renderer.setOrientation(orientation);
+          requestUpdate();
+          return;
+        }
+        if (touchTargets.books.reading) {
+          tappedShelf = touchTargets.books.indexAt(tapX, tapY);
+          tapContent = tappedShelf >= 0;
+        } else if (touchTargets.cellW > 0 || dashboardCalendar)
+          tapContent = false;
+      }
       renderer.setOrientation(orientation);
     }
   }
@@ -518,10 +547,11 @@ void PocketDailyActivity::handleButtons() {
       } else if (browsingCalendar) {
         RenderLock lock(*this);
         browsingCalendar = false;
+        dashboardCalendar = false;
         calendarOffset = 0;
         calendarSelection = 0;
         requestUpdate();
-      } else {
+      } else if (crossPointHold) {
         activityManager.goHome();
       }
       return;
@@ -556,30 +586,46 @@ void PocketDailyActivity::handleButtons() {
   uint8_t starts[4]{};
   const int sections = PocketDaily::Home::homeSectionStarts(groups, n, starts, 4);
   if (n > 0 && groups[selected] == static_cast<uint8_t>(PocketDaily::Home::Section::Reading)) readingCursor = selected;
-  if (choosingView && sections < 2) choosingView = false;
+  const int choices = 3 + (sections > 1 ? sections : 0);
   const auto swipe = touchControls ? mappedInput.wasSwipe() : MappedInputManager::SwipeDir::None;
   const bool previous = mappedInput.wasReleased(Btn::Up) || swipe == MappedInputManager::SwipeDir::Right;
   const bool next = mappedInput.wasReleased(Btn::Down) || swipe == MappedInputManager::SwipeDir::Left;
   const bool confirm = touchControls ? mappedInput.wasReleased(Btn::Confirm) : gpio.wasReleased(HalGPIO::BTN_CONFIRM);
   if (choosingView) {
     if (previous || next) {
-      viewChoice = (viewChoice + (previous ? sections - 1 : 1)) % sections;
+      viewChoice = (viewChoice + (previous ? choices - 1 : 1)) % choices;
       requestUpdate();
       return;
     }
     int tappedView = -1;
     if (tapContent) {
       RenderLock lock(*this);
-      for (int i = 0; i < sections; ++i) {
+      for (int i = 0; i < choices; ++i) {
         if (tapY >= touchViewTargets[i][0] && tapY < touchViewTargets[i][1]) tappedView = i;
       }
     }
-    if (confirm || footer == 2 || tappedView >= 0) {
+    if (confirm || tappedView >= 0) {
       if (tappedView >= 0) viewChoice = tappedView;
       choosingView = false;
       browsingCalendar = false;
       calendarSelection = 0;
-      overviewCursor = starts[std::min<int>(viewChoice, sections - 1)];
+      if (viewChoice == 0) {
+        activityManager.goToSettings();
+        return;
+      }
+      if (viewChoice == 1) {
+        activityManager.goToFileBrowser();
+        return;
+      }
+      if (viewChoice == 2) {
+        activityManager.goHome();
+        return;
+      }
+      if (viewChoice >= choices) {
+        requestUpdate();
+        return;
+      }
+      overviewCursor = starts[viewChoice - 3];
       if (groups[overviewCursor] == static_cast<uint8_t>(PocketDaily::Home::Section::Reading) && readingCursor >= 0 &&
           readingCursor < n && groups[readingCursor] == groups[overviewCursor])
         overviewCursor = readingCursor;
@@ -592,7 +638,13 @@ void PocketDailyActivity::handleButtons() {
       return;
     }
   }
-  if ((!touchControls && gpio.wasReleased(HalGPIO::BTN_LEFT)) || (footer == 2 && sections > 1)) {
+  if (footer == 2 || (!touchControls && !browsingCalendar && backPressMs && gpio.wasReleased(HalGPIO::BTN_BACK))) {
+    choosingView = true;
+    viewChoice = 0;
+    requestUpdate();
+    return;
+  }
+  if (!touchControls && gpio.wasReleased(HalGPIO::BTN_LEFT)) {
     if (sections < 2) {
       activityManager.goToLibrary();
       return;
@@ -600,11 +652,11 @@ void PocketDailyActivity::handleButtons() {
     choosingView = true;
     viewChoice = 0;
     for (int i = 0; i < sections; ++i)
-      if (groups[starts[i]] == groups[selected]) viewChoice = i;
+      if (groups[starts[i]] == groups[selected]) viewChoice = i + 3;
     requestUpdate();
     return;
   }
-  if (n > 0 && rows[selected].calendarPage && browsingCalendar) {
+  if (n > 0 && (rows[selected].calendarPage || dashboardCalendar) && browsingCalendar) {
     if (previous || next) {
       RenderLock lock(*this);
       calendarSelection = PocketDaily::Agenda::shiftDate(calendarSelection, next ? 1 : -1);
@@ -614,6 +666,7 @@ void PocketDailyActivity::handleButtons() {
     if ((gpio.wasReleased(HalGPIO::BTN_BACK) && backPressMs != 0) || confirm || tapContent) {
       RenderLock lock(*this);
       browsingCalendar = false;
+      dashboardCalendar = false;
       calendarOffset = 0;
       calendarSelection = 0;
       requestUpdate();
@@ -643,7 +696,7 @@ void PocketDailyActivity::handleButtons() {
     DevButtonTrace::action(DevButtonTrace::HomeSelect);
 #endif
     if (rows[selected].shelfPage) {
-      const auto index = rows[selected].shelfIndex;
+      const auto index = tappedShelf >= 0 ? tappedShelf : rows[selected].shelfIndex;
       if (recentShelf && index < recentShelf->count && Storage.exists(recentShelf->paths[index]))
         activityManager.goToReaderFrom(ReaderReturn::PocketDaily, recentShelf->paths[index]);
       else
@@ -686,10 +739,6 @@ void PocketDailyActivity::handleButtons() {
     resumeReading();
     return;
   }
-
-  // The CrossPoint button opens that home once; the guard ignores a stale
-  // release from a prior activity.
-  if (gpio.wasReleased(HalGPIO::BTN_BACK) && backPressMs != 0) activityManager.goHome();
 }
 
 bool PocketDailyActivity::closePocketCard(const PocketDaily::Card& card) {
@@ -885,6 +934,12 @@ void PocketDailyActivity::renderOverview(const OverviewRow* rows, int n) {
   view.classicKeys = BoardConfig::isX4Classic();
   view.touchControls = gpio.hasTouchPanel();
   view.adaptiveTouchControls = view.touchControls;
+  view.navigationBar = view.touchControls;
+  if (view.touchControls) view.touchTargets = &touchTargets;
+  view.moreKey = !view.touchControls;
+  view.launcherLabel = tr(STR_POCKET_HOME);
+  view.settingsLabel = tr(STR_SETTINGS_TITLE);
+  view.filesLabel = tr(STR_BROWSE_FILES);
   touchFooterLandscape = view.touchControls && !choosingView && (fullClock || profile.deskClock()) &&
                          profile.clockPage() == HomeItem::ClockLandscape;
   if (view.touchControls && choosingView) view.viewTargets = touchViewTargets;
@@ -944,13 +999,14 @@ void PocketDailyActivity::renderOverview(const OverviewRow* rows, int n) {
 #endif
   }
   PocketDaily::Home::renderHome(renderer, view, homeEnv());
-#if defined(POCKET_EXPERIMENTAL_READER_TOOLS) && FREEINK_DEVICE_STICKY
+#if defined(POCKET_READER_TOOLS) && FREEINK_DEVICE_STICKY
   if (!choosingView) drawStickyTopStrip();
 #endif
 #ifdef ENABLE_DEV_REMOTE_FLASH
   const uint32_t refreshStart = millis();
 #endif
-  renderer.displayBuffer();
+  displaySceneTransition(renderer, firstOverviewPaint);
+  firstOverviewPaint = false;
 #ifdef ENABLE_DEV_REMOTE_FLASH
   PocketDaily::WakeClockTrace::firstHome(view.clock.date, view.clock.minute);
   Pocket::NearbySync::Window::noteHomePaint(refreshStart - composeStart, millis() - refreshStart);
@@ -961,7 +1017,7 @@ int PocketDailyActivity::drawAppCardImage(const char* cardId, int x, int y, int 
   return PocketDaily::Home::drawContentCardImage(renderer, appContent, cardId, x, y, width, height);
 }
 
-#if defined(POCKET_EXPERIMENTAL_READER_TOOLS) && FREEINK_DEVICE_STICKY
+#if defined(POCKET_READER_TOOLS) && FREEINK_DEVICE_STICKY
 void PocketDailyActivity::openStickyAi() {
   PocketDaily::StickyAiActivity::Context ctx;
   ctx.isBookMode = false;
@@ -985,7 +1041,7 @@ void PocketDailyActivity::drawStickyTopStrip() const {
   renderer.drawText(UI_12_FONT_ID, pillX + std::max(4, (pillW - tw) / 2), pillY + std::max(2, (pillH - th) / 2),
                     aiLabel, false, EpdFontFamily::BOLD);
 
-#if defined(POCKET_EXPERIMENTAL_READER_TOOLS) && FREEINK_CAP_TEMP_HUMIDITY
+#if defined(POCKET_READER_TOOLS) && FREEINK_CAP_TEMP_HUMIDITY
   float tempC = 0.0f;
   float humidityPct = 0.0f;
   if (envSensor.present() && const_cast<EnvironmentSensor&>(envSensor).read(tempC, humidityPct)) {
@@ -1142,7 +1198,7 @@ void PocketDailyActivity::renderGlance(GlanceReason reason) {
   if (!isSleep && gpio.hasTouchPanel())
     view.contentBottomInset =
         renderer.getScreenHeight() -
-        PocketDaily::HomeDraw::touchActionsTop(renderer, PocketDaily::HomeDraw::TouchActionLayout::Adaptive);
+        PocketDaily::HomeDraw::touchActionsTop(renderer, PocketDaily::HomeDraw::TouchActionLayout::Navigation);
   view.headerMeta = glanceHeaderMeta[0] ? glanceHeaderMeta : nullptr;
   view.glance = &g;
   view.reading = {renderReadingSnapshot.valid, renderReadingSnapshot.title, renderReadingSnapshot.author,
@@ -1165,8 +1221,7 @@ void PocketDailyActivity::renderGlance(GlanceReason reason) {
   }
   PocketDaily::Home::renderBrief(renderer, view, homeEnv());
   if (isSleep) {
-    if (SETTINGS.sleepWakeIndicator)
-      PowerWakeCue::draw(renderer, PowerWakeCue::devicePlacement(), tr(STR_POCKET_WAKE_READ));
+    if (SETTINGS.sleepWakeIndicator) PowerWakeCue::drawOnDevice(renderer, tr(STR_POCKET_WAKE_READ));
     // X4's HALF is its native absolute clean waveform, also used by the
     // stock Sleep Cover. X3 uses FULL to erase the prior image.
     displaySleepFrame(renderer, gpio.deviceIsX3() ? HalDisplay::FULL_REFRESH : HalDisplay::HALF_REFRESH);
@@ -1174,10 +1229,11 @@ void PocketDailyActivity::renderGlance(GlanceReason reason) {
     // The empty carousel routes physical Confirm to Sync. These four actions
     // use physical buttons, so applying the logical reader remap mislabels them.
     if (gpio.hasTouchPanel())
-      PocketDaily::HomeDraw::drawTouchActions(renderer, homeEnv().labels, tr(STR_POCKET_HOME), tr(STR_LIBRARY), nullptr,
-                                              tr(STR_POCKET_SYNC), PocketDaily::HomeDraw::TouchActionLayout::Adaptive);
+      PocketDaily::HomeDraw::drawTouchActions(renderer, homeEnv().labels, tr(STR_LIBRARY), tr(STR_POCKET_SYNC),
+                                              tr(STR_TOOL_MORE), nullptr,
+                                              PocketDaily::HomeDraw::TouchActionLayout::Navigation);
     else
-      GUI.drawButtonHints(renderer, tr(STR_POCKET_HOME), tr(STR_POCKET_SYNC), tr(STR_LIBRARY), tr(STR_POCKET_SYNC));
+      GUI.drawButtonHints(renderer, tr(STR_TOOL_MORE), tr(STR_POCKET_SYNC), tr(STR_LIBRARY), tr(STR_POCKET_SYNC));
     renderer.displayBuffer();
   }
 }
@@ -1233,7 +1289,7 @@ void PocketDailyActivity::render(RenderLock&&) {
   // With neither a book nor a card row, the personal glance remains useful as
   // an offline face (weather/today). It never outranks items that can be
   // opened.
-  if (!halClock.needsTimeCheck() && n == 0 && (glanceSnapshot.glance.valid || !continuePath.empty())) {
+  if (!choosingView && !halClock.needsTimeCheck() && n == 0 && (glanceSnapshot.glance.valid || !continuePath.empty())) {
     clockRefresh.store(ClockRefresh::Off);
     renderGlance(GlanceReason::Ambient);
     ambientGlanceShown = true;

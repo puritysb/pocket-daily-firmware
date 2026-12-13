@@ -26,9 +26,12 @@ class ReaderToolbarUi : public UiAppHost {
  public:
   enum class Event { None = 0, Dismiss = 1, Tool = 2, PrevChapter = 3, NextChapter = 4, Scrub = 5, Row = 6 };
 
+  enum ExitTool : int16_t { ExitHome = 3, ExitLibrary = 4 };
+
   struct Model {
     bool panel = false;  // false = toolbar, true = a Contents/Text/More panel
     // Toolbar
+    bool showExitButtons = false;
     const char* chapterTitle = nullptr;
     const char* pageInfo = nullptr;  // "12/40   51%"
     int progressPermille = 0;        // 0..1000 book progress (scrub handle)

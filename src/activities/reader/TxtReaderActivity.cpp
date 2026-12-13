@@ -49,7 +49,9 @@ void TxtReaderActivity::initializeReader(GfxRenderer& renderer) {
   // Store current settings for cache validation
   cachedFontId = sdFontSystem.ensureAutomaticReaderFontLoaded(renderer);
   cachedScreenMargin = SETTINGS.screenMargin;
-  cachedParagraphAlignment = SETTINGS.paragraphAlignment;
+  cachedParagraphAlignment = SETTINGS.paragraphAlignment == CrossPointSettings::LANGUAGE_DEFAULT
+                                 ? static_cast<uint8_t>(CrossPointSettings::JUSTIFIED)
+                                 : SETTINGS.paragraphAlignment;
 
   // Calculate viewport dimensions
   renderer.getOrientedViewableTRBL(&cachedOrientedMarginTop, &cachedOrientedMarginRight, &cachedOrientedMarginBottom,
@@ -538,5 +540,6 @@ ScreenshotInfo TxtReaderActivity::getScreenshotInfo() const {
   info.totalPages = totalPages;
   info.progressPercent = totalPages > 0 ? static_cast<int>((currentPage + 1) * 100.0f / totalPages + 0.5f) : 0;
   if (info.progressPercent > 100) info.progressPercent = 100;
+  info.endProgressPercent = info.progressPercent;
   return info;
 }
