@@ -2090,6 +2090,13 @@ void handleDevReaderCapture(WebServer& server, const RouteDeps& d) {
     return;
   }
   const String action = server.arg("action");
+  if (action == "archive-failed-library") {
+    const bool ready = server.method() == HTTP_POST && server.arg("backupConfirmed") == "true" &&
+                       !(d.host.httpUploadBusy && d.host.httpUploadBusy(d.host.self)) &&
+                       !(d.stream && d.stream->receiving());
+    server.send(ready && DevCapture::archiveFailedLibrary(run) ? 204 : 409, "text/plain", "");
+    return;
+  }
   if (action == "library-walk") {
     handleLibraryAdmission(server, run);
     return;

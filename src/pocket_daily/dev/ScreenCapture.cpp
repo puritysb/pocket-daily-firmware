@@ -17,6 +17,7 @@
 
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
+#include "FailedLibraryArchive.h"
 #include "ReaderBenchmark.h"
 #include "RecentBooksStore.h"
 #include "activities/Activity.h"
@@ -990,6 +991,40 @@ bool libraryOpenOwned(std::string_view path) {
   return true;
 }
 uint32_t libraryFrameRun(bool original) { return readTicket(original ? LIBRARY_ORIGINAL_RUN : LIBRARY_OWNED_RUN); }
+bool archiveFailedLibrary(uint32_t run) {
+  const uint32_t owner = savedRun();
+  if (!run || activeRun || activeLibrary || Storage.exists(REQUEST) || Storage.exists(FIXTURE) ||
+      Storage.exists(WALK_PERFORMANCE) || readTicket(ACTION) != LIBRARY_ACTION_TICKET ||
+      !archiveFrameMatches(run, owner, Storage.exists(PATH), Storage.exists(META)) || libraryFrameRun(true) != run ||
+      libraryFrameRun(false) != run || !loadLibrary(run))
+    return false;
+  WalkEvidence result;
+  BuildFailureLog::Entry failure;
+  if (!loadWalk(result) || !loadWalkFailure(run, failure) ||
+      !archivableFailure(run, libraryEvidence, result, readTicket(WALK_PAGES), failure.step, failure.detail))
+    return false;
+  epub_image_diagnostics::Snapshot images;
+  if (!loadImageDiagnostics(run, images) || !images.complete || !paintCleanupReady(run)) return false;
+  static constexpr const char* files[] = {PATH,
+                                          META,
+                                          LIBRARY_ORIGINAL_PATH,
+                                          LIBRARY_ORIGINAL_RUN,
+                                          LIBRARY_OWNED_PATH,
+                                          LIBRARY_OWNED_RUN,
+                                          WALK_RESULT,
+                                          WALK_PAGES,
+                                          WALK_ERROR,
+                                          WALK_ERROR_RUN,
+                                          WALK_IMAGES,
+                                          WALK_IMAGES_RUN,
+                                          WALK_PAINT,
+                                          WALK_PAINT_RUN,
+                                          ACTION,
+                                          LIBRARY_RECORD,
+                                          LIBRARY_RUN};
+  // The generic screen pair may already have been cleared after download.
+  return archiveRecords(Storage, run, files, owner ? 0 : 2);
+}
 bool acknowledgeLibrary(uint32_t run) {
   if (activeRun || readTicket(ACTION) != LIBRARY_ACTION_TICKET || !loadLibrary(run) ||
       libraryEvidence.phase != LibraryPhase::Cleaned || !libraryPreserved() || savedRun() != run ||

@@ -988,6 +988,19 @@ is never replayed automatically. Both deletion gates recheck matching request,
 action, page, Walk, image and paint ownership. Do not start another trial until
 any retained or partially removed evidence has been reviewed.
 
+For a reviewed terminal Library build failure with all three captures,
+run `python3 scripts/dev_archive_failed_library.py --config CONFIG --original
+PLAN_JSON --expected-version DEV_VERSION --output NEW_DIRECTORY` to compare
+device evidence with the original trial and back up current state. This is
+read-only by default. Only after explicit authorization, use a fresh output
+directory and add `--archive` on a supporting developer build. The device
+renames the matching records with a run-specific `.bak` suffix, retaining
+the admission marker until last. If the generic screen pair was already
+cleared, the original report must verify the saved final capture. A partial
+or foreign pair blocks the operation. A collision or ownership mismatch blocks
+the operation. If the reply is lost, inspect readiness and backups before
+any new action. Never replay the request automatically.
+
 Prepare with `python3 scripts/dev_library_walk.py plan --help`; planning reads
 only local configuration and freezes unchanged fixture bytes. `run` requires
 `--execute --backup-confirmed --no-unrecovered-transfers`; `observe --execute`
