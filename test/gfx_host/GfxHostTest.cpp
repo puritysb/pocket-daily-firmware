@@ -339,6 +339,33 @@ struct StatusFonts {
 // title in the reader's SD font used the same y, so its baseline (y + 29) fell below the
 // panel edge in landscape (X3 photo, 2026-09-28). It must stay inside the status lane,
 // unclipped, in every orientation; a title font that fits keeps its old placement.
+TEST(GfxHostStatusBarTitle, LargeReaderScaleDoesNotMoveTheChapterBelowThePanel) {
+  StatusFonts fonts;
+  HalDisplay panel(800, 480);
+  GfxRenderer renderer(panel);
+  renderer.begin();
+  renderer.insertFont(1, EpdFontFamily(&fonts.smallFont));
+  renderer.insertFont(2, EpdFontFamily(&fonts.bigFont));
+  for (int scale : {256, 320, 384, 512}) {
+    const int readerFont = renderer.readerFontAtScale(2, scale);
+    ASSERT_NE(readerFont, 0);
+    for (int o = 0; o < 4; ++o) {
+      renderer.setOrientation(static_cast<GfxRenderer::Orientation>(o));
+      const int bottom = renderer.getScreenHeight();
+      const int y = bottom - 23;
+      const auto fit = StatusBarTitle::place(renderer, readerFont, 1, y);
+      renderer.clearScreen();
+      renderer.drawText(fit.fontId, 100, fit.y, "二", true, fit.style);
+      const int ink = inkIn(renderer, y, bottom);
+      renderer.clearScreen();
+      renderer.drawText(2, 100, 100, "二", true, EpdFontFamily::SUP);
+      EXPECT_GT(ink, 0);
+      EXPECT_EQ(ink, inkIn(renderer, 0, bottom)) << scale << " orientation " << o;
+      EXPECT_EQ(renderer.getSdCardFontScale(readerFont), scale);
+    }
+  }
+}
+
 TEST(GfxHostStatusBarTitle, ReaderSizeCjkTitleStaysInsideTheStatusLane) {
   StatusFonts fonts;
   constexpr int SMALL = 1, BIG = 2;
@@ -370,7 +397,7 @@ TEST(GfxHostStatusBarTitle, ReaderSizeCjkTitleStaysInsideTheStatusLane) {
     renderer.clearScreen();
     renderer.drawText(BIG, 100, 200, "\xE4\xBA\x8C", true, fit.style);
     EXPECT_EQ(inkIn(renderer, 0, renderer.getScreenHeight()), ink) << o;
-    EXPECT_EQ(StatusBarTitle::width(renderer, BIG, "\xE4\xBA\x8C", fit),
+    EXPECT_EQ(StatusBarTitle::width(renderer, "\xE4\xBA\x8C", fit),
               (renderer.getTextWidth(BIG, "\xE4\xBA\x8C") + 1) / 2);
 
     // A font whose line box fits the lane (the small font itself, or any flash title font) is unchanged.

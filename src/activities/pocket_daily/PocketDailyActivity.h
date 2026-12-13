@@ -16,7 +16,7 @@
 #include <cstring>
 #include <memory>
 #include <string>
-#if defined(POCKET_EXPERIMENTAL_READER_TOOLS) && FREEINK_CAP_TEMP_HUMIDITY
+#if defined(POCKET_READER_TOOLS) && FREEINK_CAP_TEMP_HUMIDITY
 #include <EnvironmentSensor.h>
 #endif
 
@@ -143,10 +143,10 @@ class PocketDailyActivity final : public Activity {
   bool closePocketCard(const PocketDaily::Card& card);
   void renderOverview(const OverviewRow* rows, int n);
   void renderPocketCard(const PocketDaily::Card& card);
-#if defined(POCKET_EXPERIMENTAL_READER_TOOLS) && FREEINK_CAP_TEMP_HUMIDITY
+#if defined(POCKET_READER_TOOLS) && FREEINK_CAP_TEMP_HUMIDITY
   EnvironmentSensor envSensor;
 #endif
-#if defined(POCKET_EXPERIMENTAL_READER_TOOLS) && FREEINK_DEVICE_STICKY
+#if defined(POCKET_READER_TOOLS) && FREEINK_DEVICE_STICKY
   void openStickyAi();
   void drawStickyTopStrip() const;
 #endif
@@ -161,7 +161,9 @@ class PocketDailyActivity final : public Activity {
   static constexpr uint32_t kDecisionCooldownMs = 400;  // debounce a card choice
 
   ViewMode viewMode = ViewMode::Overview;
-  int touchViewTargets[4][2]{};
+  int touchViewTargets[7][2]{};
+  PocketDaily::Home::TouchTargets touchTargets;
+  bool dashboardCalendar = false;
   bool touchFooterLandscape = false;
   enum class ClockRefresh : uint8_t { Off, Day, Minute, Animated, Dashboard };
   std::atomic<ClockRefresh> clockRefresh{ClockRefresh::Off};
@@ -171,6 +173,7 @@ class PocketDailyActivity final : public Activity {
   std::atomic<int16_t> dailyMessageOffset{INT16_MIN};
   time_t dailyMessageMinute = 0;
   uint32_t dailyMessageDate = 0;
+  bool firstOverviewPaint = true;  // render task only
   uint16_t lastDeskMinute = 1440;  // render task only
 #ifdef ENABLE_DEV_REMOTE_FLASH
   time_t lastDeskSecondEpoch = 0;  // render task only

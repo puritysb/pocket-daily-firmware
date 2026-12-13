@@ -174,12 +174,13 @@ inline void rollToLocalDay(Glance& glance, const char* savedIso, const char* tod
       w.dayCount = static_cast<uint8_t>(count - first);
       const DayWeather& today = w.days[0];
       w.code = today.code;
+      memset(w.summary, 0, sizeof(w.summary));
       snprintf(w.summary, sizeof(w.summary), "%s", today.summary);
       w.tempC = GLANCE_TEMP_NONE;
       w.todayMinC = today.minC;
       w.todayMaxC = today.maxC;
-      w.rainStartHm[0] = '\0';
-      w.rainEndHm[0] = '\0';
+      memset(w.rainStartHm, 0, sizeof(w.rainStartHm));
+      memset(w.rainEndHm, 0, sizeof(w.rainEndHm));
       w.rainProbability = today.rainProbability;
       if (w.dayCount >= 2)
         w.tomorrow = w.days[1];

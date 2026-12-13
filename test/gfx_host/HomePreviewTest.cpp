@@ -125,6 +125,16 @@ class HomePreview : public testing::TestWithParam<std::pair<uint32_t, uint32_t>>
 };
 }  // namespace
 
+TEST_P(HomePreview, ClassicRockerPlacementResetsWhenSwitchingBackToX4) {
+  const auto original = home(defaults());
+  ASSERT_EQ(pdui_set_classic_keys(context.get(), 2), PDUI_INVALID_ARGUMENT);
+  ASSERT_EQ(pdui_set_classic_keys(context.get(), 1), PDUI_OK);
+  const auto classic = home(defaults());
+  EXPECT_EQ(classic != original, GetParam().first == 800);
+  ASSERT_EQ(pdui_set_classic_keys(context.get(), 0), PDUI_OK);
+  EXPECT_EQ(home(defaults()), original);
+}
+
 TEST_P(HomePreview, DefaultHomeAndBriefDrawDeterministically) {
   const auto first = home(defaults());
   EXPECT_GT(ink(first), 2000u);
@@ -144,6 +154,11 @@ TEST_P(HomePreview, SelectsAdaptiveHomeWithoutChangingEarlierPreviewRevisions) {
   const auto adaptiveTouch = home(defaults());
   EXPECT_NE(adaptiveTouch, earlierTouch);
   EXPECT_NE(adaptiveTouch, buttons);
+  ASSERT_EQ(pdui_set_interface_revision(context.get(), 10), PDUI_OK);
+  const auto navigation = home(defaults());
+  EXPECT_NE(navigation, adaptiveTouch);
+  ASSERT_EQ(pdui_set_interface_revision(context.get(), 9), PDUI_OK);
+  EXPECT_EQ(home(defaults()), adaptiveTouch);
   ASSERT_EQ(pdui_set_interface_revision(context.get(), 8), PDUI_OK);
   EXPECT_EQ(home(defaults()), earlierTouch);
   ASSERT_EQ(pdui_set_interface_revision(context.get(), 7), PDUI_OK);
@@ -657,7 +672,8 @@ TEST(HomeTouchControls, A4CornersHideNoInk) {
     }
     EXPECT_EQ(hidden, 0);
   };
-  for (const auto layout : {Drawing::TouchActionLayout::Adaptive, Drawing::TouchActionLayout::FullWidth}) {
+  for (const auto layout : {Drawing::TouchActionLayout::Adaptive, Drawing::TouchActionLayout::FullWidth,
+                            Drawing::TouchActionLayout::Navigation}) {
     for (int rotation = 0; rotation < 4; ++rotation) {
       renderer.setOrientation(static_cast<GfxRenderer::Orientation>(rotation));
       renderer.clearScreen();
@@ -707,6 +723,52 @@ TEST(HomeTouchControls, A4CornersHideNoInk) {
   for (int y = 752; y < 768; ++y)
     for (int x = 0; x < 552; ++x) below += portraitInk(renderer, x, y);
   EXPECT_EQ(below, 0);
+}
+
+TEST(HomeTouchControls, NavigationBarHasThreeTargetsAndNoDeadRow) {
+  namespace Drawing = PocketDaily::HomeDraw;
+  constexpr auto layout = Drawing::TouchActionLayout::Navigation;
+  for (int width : {480, 552}) {
+    HalDisplay panel(width == 480 ? 800 : 768, width);
+    GfxRenderer renderer(panel);
+    renderer.begin();
+    PocketUIHost::registerUiFonts(renderer);
+    for (int rotation = 0; rotation < 4; ++rotation) {
+      renderer.setOrientation(static_cast<GfxRenderer::Orientation>(rotation));
+      const auto in = Drawing::panelInsets(renderer);
+      const int w = renderer.getScreenWidth() - in.left - in.right;
+      const int y = renderer.getScreenHeight() - in.bottom - 88;
+      ASSERT_EQ(Drawing::touchActionsTop(renderer, layout), y);
+      renderer.clearScreen();
+      Drawing::drawTouchActions(renderer, {}, "Library", "Sync", "More", nullptr, layout);
+      for (int slot = 0; slot < 3; ++slot) {
+        const int x = in.left + w * slot / 3;
+        EXPECT_EQ(Drawing::touchActionAt(renderer, x + 5, y + 42, layout), -1);
+        EXPECT_EQ(Drawing::touchActionAt(renderer, x + 6, y + 4, layout), slot);
+        EXPECT_EQ(Drawing::touchActionAt(renderer, x + w / 6, y + 83, layout), slot);
+        EXPECT_EQ(Drawing::touchActionAt(renderer, x + w / 6, y + 84, layout), -1);
+      }
+      EXPECT_TRUE(panel.guardsIntact());
+    }
+  }
+}
+
+TEST(HomeTouchControls, CalendarRejectsClockPaddingAndUnusedDates) {
+  PocketDaily::Home::TouchTargets targets;
+  EXPECT_EQ(targets.dayAt(48, 200), 0u);
+  targets.gridX = 20;
+  targets.gridY = 200;
+  targets.cellW = 60;
+  targets.cellH = 36;
+  targets.first = 1;
+  targets.days = 31;
+  targets.month = 20261200;
+  EXPECT_EQ(targets.dayAt(200, 100), 0u);
+  EXPECT_EQ(targets.dayAt(21, 201), 0u);
+  EXPECT_EQ(targets.dayAt(80, 200), 20261201u);
+  EXPECT_EQ(targets.dayAt(200, 344), 20261231u);
+  EXPECT_EQ(targets.dayAt(260, 344), 0u);
+  EXPECT_EQ(targets.dayAt(440, 255), 0u);
 }
 
 TEST(HomeTouchControls, AdaptiveFooterFitsTranslatedLabelsAndUsesTheSameGridForTaps) {
@@ -840,12 +902,15 @@ TEST(SleepWakeCue, RemainsAtPhysicalPowerSwitchAndRestoresEveryOrientation) {
   using PowerWakeCue::Placement;
   for (const auto [width, height, placement] : {std::tuple{792, 528, Placement::TopBook},
                                                 {800, 480, Placement::RightPower},
+                                                {800, 480, Placement::X4RightPower},
                                                 {768, 552, Placement::TopRightPower},
                                                 {960, 540, Placement::CenteredPower}}) {
     HalDisplay panel(width, height);
     GfxRenderer renderer(panel);
     renderer.begin();
-    EXPECT_EQ(PowerWakeCue::previewPlacement(width == 792, width, height), placement);
+    const bool classic = placement == Placement::RightPower;
+    EXPECT_EQ(PowerWakeCue::previewPlacement(width == 792, width, height, classic, false), placement);
+    EXPECT_EQ(PowerWakeCue::previewPlacement(width == 792, height, width, false, classic), placement);
     std::vector<uint8_t> portrait;
     for (int rotation = 0; rotation < 4; ++rotation) {
       const auto orientation = static_cast<GfxRenderer::Orientation>(rotation);
@@ -859,16 +924,26 @@ TEST(SleepWakeCue, RemainsAtPhysicalPowerSwitchAndRestoresEveryOrientation) {
       EXPECT_TRUE(panel.guardsIntact());
       EXPECT_NE(std::count(pixels.begin(), pixels.end(), 0xFF), pixels.size());
     }
-    if (placement == Placement::TopRightPower) {
-      renderer.setOrientation(GfxRenderer::Orientation::Portrait);
-      constexpr int widthToCheck = 128;
-      const int heightToCheck = PowerWakeCue::portraitContentTop(placement);
-      std::vector<uint8_t> area(renderer.getRegionByteSize(0, 0, widthToCheck, heightToCheck));
-      ASSERT_TRUE(renderer.copyRegionToBuffer(208, 0, widthToCheck, heightToCheck, area.data(), area.size()));
-      EXPECT_TRUE(std::all_of(area.begin(), area.end(), [](uint8_t value) { return value == 0xFF; }));
-      ASSERT_TRUE(renderer.copyRegionToBuffer(renderer.getScreenWidth() - widthToCheck, 0, widthToCheck, heightToCheck,
-                                              area.data(), area.size()));
-      EXPECT_TRUE(std::any_of(area.begin(), area.end(), [](uint8_t value) { return value != 0xFF; }));
+    if (placement != Placement::CenteredPower) {
+      // Scan actual ink along the physical edge. Portrait maps (x,y) to (y,height-1-x).
+      const bool side = placement == Placement::RightPower || placement == Placement::X4RightPower;
+      int first = width;
+      int last = -1;
+      for (int i = 0; i < (side ? width : height); ++i) {
+        const int px = side ? i : 0;
+        const int py = side ? 4 : height - 1 - i;
+        if (!(portrait[py * (width / 8) + px / 8] & (0x80 >> (px % 8)))) {
+          first = std::min(first, i);
+          last = i;
+        }
+      }
+      ASSERT_GT(last, first);
+      const int center = (first + last) / 2;
+      if (placement == Placement::TopBook) EXPECT_EQ(center, 458);
+      if (placement == Placement::TopRightPower) EXPECT_EQ(center, 416);
+      if (placement == Placement::X4RightPower) EXPECT_NEAR(center, 168, 1);
+      if (placement == Placement::RightPower) EXPECT_NEAR(center, 74, 1);
+      if (side) EXPECT_LT(last, PowerWakeCue::portraitContentTop(placement));
     } else if (placement == Placement::CenteredPower) {
       renderer.setOrientation(GfxRenderer::Orientation::Portrait);
       constexpr int margin = 80;
@@ -886,6 +961,7 @@ TEST(SleepWakeCue, BriefSectionsStartBelowTheWakeTab) {
   using PowerWakeCue::Placement;
   for (const auto [width, height, placement] : {std::tuple{792, 528, Placement::TopBook},
                                                 {800, 480, Placement::RightPower},
+                                                {800, 480, Placement::X4RightPower},
                                                 {768, 552, Placement::TopRightPower},
                                                 {960, 540, Placement::CenteredPower}}) {
     HalDisplay panel(width, height);

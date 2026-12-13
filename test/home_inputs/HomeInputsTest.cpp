@@ -11,6 +11,10 @@
 #include "pocket_daily/PocketReadingShelf.h"
 #include "pocket_daily/TextValidation.h"
 #include "pocket_daily/home/HomeInputs.h"
+namespace PocketDaily::Home {
+const RecentBook* suggestionFixture = nullptr;
+const RecentBook* librarySuggestion() { return suggestionFixture; }
+}  // namespace PocketDaily::Home
 namespace PocketDaily::ReadingShelf {
 Selection testSelection;
 bool load(Selection& out) {
@@ -224,6 +228,11 @@ TEST_F(HomeInputsTest, ManualShelfKeepsExactOrderAndCoverAssociationSkippingMiss
   ASSERT_EQ(Home::readRecentBooks(books, paths, covers), 2);
   EXPECT_STREQ(books[0].title, "Beta");
   EXPECT_STREQ(paths[0], "/b.epub");
+  ASSERT_NE(Home::resolvePreviewBook(books[0].pathKey), nullptr);
+  EXPECT_EQ(*Home::resolvePreviewBook(books[0].pathKey), "/b.epub");
+  FakeSD::files.erase("/b.epub");
+  EXPECT_EQ(Home::resolvePreviewBook(books[0].pathKey), nullptr);
+  EXPECT_EQ(Home::resolvePreviewBook(0), nullptr);
   EXPECT_STREQ(covers[0], "/b.bmp");
   EXPECT_STREQ(books[1].title, "Alpha");
   EXPECT_STREQ(paths[1], "/a.epub");
@@ -263,4 +272,36 @@ TEST_F(HomeInputsTest, CacheTemplatesResolvePerBookToFullCoverOrConfiguredThumbn
   char tiny[8] = "stale";
   EXPECT_FALSE(Home::resolveBookCoverPath(RECENT_BOOKS.books[0], tiny, sizeof(tiny)));
   EXPECT_STREQ(tiny, "");
+}
+
+TEST_F(HomeInputsTest, FallsBackToLibraryThumbnailWithoutReplacingFullCover) {
+  const RecentBook book{"/book.epub", "Book", "Writer", "/cache/thumb_[HEIGHT].bmp"};
+  char path[PocketDaily::Home::RECENT_PATH_BYTES]{};
+  FakeSD::files["/cache/thumb_192.bmp"] = {};
+  EXPECT_FALSE(PocketDaily::Home::resolveBookCoverPath(book, path, sizeof(path)));
+  for (const auto* expected :
+       {"/cache/thumb_192.bmp", "/cache/thumb_320.bmp", "/cache/thumb_576.bmp", "/cache/cover.bmp"}) {
+    FakeSD::files[expected] = {'x'};
+    ASSERT_TRUE(PocketDaily::Home::resolveBookCoverPath(book, path, sizeof(path)));
+    EXPECT_STREQ(path, expected);
+  }
+}
+
+TEST_F(HomeInputsTest, SuggestionIsAutomaticOnlyAndNeverDisplacesRealHistory) {
+  using namespace PocketDaily;
+  const RecentBook unread{"/unread.epub", "Unread", "", ""};
+  FakeSD::files[unread.path] = {'x'};
+  const RecentBook* entries[Home::RECENT_CAP]{};
+  Home::suggestionFixture = &unread;
+  EXPECT_EQ(Home::readRecentBookEntries(entries), 1);
+  EXPECT_EQ(entries[0], &unread);
+  EXPECT_TRUE(RECENT_BOOKS.books.empty());
+  ReadingShelf::testSelection.automatic = false;
+  EXPECT_EQ(Home::readRecentBookEntries(entries), 0);
+  ReadingShelf::testSelection.automatic = true;
+  FakeSD::files["/read.epub"] = {'y'};
+  RECENT_BOOKS.books = {{"/read.epub", "Read", "", ""}};
+  EXPECT_EQ(Home::readRecentBookEntries(entries), 1);
+  EXPECT_EQ(entries[0], &RECENT_BOOKS.books[0]);
+  Home::suggestionFixture = nullptr;
 }

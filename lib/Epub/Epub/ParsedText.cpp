@@ -2,6 +2,7 @@
 
 #include <BidiUtils.h>
 #include <GfxRenderer.h>
+#include <IndicScripts.h>
 #include <Logging.h>
 #include <Memory.h>
 #include <Utf8.h>
@@ -190,7 +191,9 @@ std::vector<Hyphenator::BreakInfo> hangulLineEndBreaks(const std::string& word) 
   while (*ptr) {
     const size_t offset = static_cast<size_t>(ptr - start);
     const uint32_t cur = utf8NextCodepoint(&ptr);
-    if ((utf8IsHangul(prev) || utf8IsHangul(cur)) && cjkBoundaryAllowsBreak(prev, cur)) {
+    const bool thai = prev >= 0xe01 && prev <= 0xe4e && !(prev >= 0xe40 && prev <= 0xe44) &&
+                      ((cur >= 0xe01 && cur <= 0xe2e) || (cur >= 0xe40 && cur <= 0xe44));
+    if (thai || ((utf8IsHangul(prev) || utf8IsHangul(cur)) && cjkBoundaryAllowsBreak(prev, cur))) {
       breaks.push_back({offset, false});
     }
     prev = cur;
@@ -232,14 +235,21 @@ std::vector<size_t> cjkCharacterBreakByteOffsets(const std::string& text) {
   return allowedOffsets;
 }
 
-int computeJustifyExtra(const int spareSpace, const size_t gapCount) {
+int computeJustifyExtra(const int spareSpace, const size_t gapCount, const int naturalGaps,
+                        const std::vector<std::string>& words) {
   if (gapCount < MIN_JUSTIFY_GAPS || spareSpace <= 0) return 0;
-  // Distribute the spare space evenly across gaps. Do NOT bail out to 0 when the
-  // per-gap stretch is large: a sparse line (few words on a wide page) legitimately
-  // needs big gaps to reach the margin. Returning 0 there disables justification for
-  // that line, leaving it right-aligned (RTL) / left-aligned (LTR) — the mismatched
-  // alignment bug. Match the un-capped behavior of the old code.
-  return spareSpace / static_cast<int>(gapCount);
+  const int extra = spareSpace / static_cast<int>(gapCount);
+  // A long Korean word can wrap intact on a narrow screen. Allow up to
+  // 1.5 extra spaces per gap on those lines, preserving other scripts' justification.
+  const int limit = std::max(0, naturalGaps) * 3 / (2 * static_cast<int>(gapCount));
+  if (extra <= limit) return extra;
+  for (const auto& word : words) {
+    const auto* ptr = reinterpret_cast<const unsigned char*>(word.c_str());
+    while (*ptr) {
+      if (utf8IsHangul(utf8NextCodepoint(&ptr))) return limit;
+    }
+  }
+  return extra;
 }
 
 // Removes every soft hyphen in-place so rendered glyphs match measured widths.
@@ -1294,11 +1304,23 @@ bool ParsedText::hyphenateWordAtIndex(const size_t wordIndex, const int availabl
   // Iterate over each legal breakpoint and retain the widest prefix that still fits.
   for (const auto& info : breakInfos) {
     const size_t offset = info.byteOffset;
+    bool needsHyphen = info.requiresInsertedHyphen;
+    if (offset && offset < word.size()) {
+      const auto* start = reinterpret_cast<const unsigned char*>(word.c_str());
+      const auto* after = start + offset;
+      const auto* before = after - 1;
+      while (before > start && (*before & 0xc0) == 0x80) --before;
+      const auto prev = utf8NextCodepoint(&before);
+      const auto cur = utf8NextCodepoint(&after);
+      if ((prev >= 0xe01 && prev <= 0xe4e) || indic::scriptOf(prev)) needsHyphen = false;
+      if (!indic::syllableBreakAllowed(prev, cur) || utf8IsThaiMark(cur) || (prev >= 0xe40 && prev <= 0xe44) ||
+          cur == 0xe32 || cur == 0xe33 || cur == 0xe30)
+        continue;
+    }
     if (offset == 0 || offset >= word.size()) {
       continue;
     }
 
-    const bool needsHyphen = info.requiresInsertedHyphen;
     const int prefixWidth = measureFocusWordWidth(renderer, fontId, word.substr(0, offset), style,
                                                   focusBoundaryBefore(focusBoundary, offset),
                                                   blockStyle.characterSpacing, wordSpacingPercent, needsHyphen);
@@ -1487,7 +1509,7 @@ void ParsedText::extractLine(const size_t breakIndex, const int pageWidth, const
   // extraEndOffset reserves space for any ruby group at the right edge of the line.
   const int spareSpace = effectivePageWidth - extraStartOffset - extraEndOffset - lineWordWidthSum - totalNaturalGaps;
   const int justifyExtra = (effectiveAlignment == CssTextAlign::Justify && !isLastLine)
-                               ? computeJustifyExtra(spareSpace, actualGapCount)
+                               ? computeJustifyExtra(spareSpace, actualGapCount, totalNaturalGaps, lineWords)
                                : 0;
 
   // BiDi processing: reorder words with UAX#9 in full-line context.
@@ -1571,9 +1593,10 @@ void ParsedText::extractLine(const size_t breakIndex, const int pageWidth, const
 
     const int reorderedSpare =
         effectivePageWidth - extraStartOffset - extraEndOffset - reorderedWordWidthSum - reorderedNaturalGaps;
-    const int reorderedJustifyExtra = (effectiveAlignment == CssTextAlign::Justify && !isLastLine)
-                                          ? computeJustifyExtra(reorderedSpare, reorderedGapCount)
-                                          : 0;
+    const int reorderedJustifyExtra =
+        (effectiveAlignment == CssTextAlign::Justify && !isLastLine)
+            ? computeJustifyExtra(reorderedSpare, reorderedGapCount, reorderedNaturalGaps, reorderedWordsScratch)
+            : 0;
 
     const int justifyContribution = (effectiveAlignment == CssTextAlign::Justify && !isLastLine)
                                         ? reorderedJustifyExtra * static_cast<int>(reorderedGapCount)

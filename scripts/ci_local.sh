@@ -29,6 +29,9 @@ LOGS="build/ci-local"
 mkdir -p "$LOGS"
 step() { printf '\n== %s\n' "$1"; }
 
+step "CrossPoint release compatibility"
+python3 scripts/check_crosspoint.py
+
 step "clang-format 21 (changed files since ${BASE:0:8})"
 FORMAT="${CLANG_FORMAT:-}"
 if [[ -z "$FORMAT" ]]; then
@@ -73,12 +76,33 @@ if [[ "$BUILD" -eq 1 ]]; then
     ./scripts/pio.sh run -e "$env" >"$LOGS/build-$env.log" 2>&1 || { tail -40 "$LOGS/build-$env.log"; exit 1; }
     warnings="$(grep -c 'warning:' "$LOGS/build-$env.log" || true)"
     grep -E 'RAM:|Flash:' "$LOGS/build-$env.log" | head -2
+    python3 scripts/firmware_space.py ".pio/build/$env/firmware.bin" | tee "$LOGS/space-$env.json"
     if [[ "$warnings" -ne 0 ]]; then
       grep 'warning:' "$LOGS/build-$env.log" | head -20
       echo "$env: $warnings compiler warnings" >&2
       exit 1
     fi
   done
+fi
+
+if [[ "${CROSSPOINT_PORT:-0}" == 1 ]] || ! git diff --quiet "$BASE" -- scripts/crosspoint.json; then
+  if [[ "$BUILD" -eq 1 ]]; then
+    step "Release images and partition limits for all seven profiles"
+    python3 scripts/check_reader_images.py
+  fi
+  step "CrossPoint port acceptance on seven simulated readers"
+  (cd "$ROOT/../pocket-daily" && python3 scripts/verify_simulated_readers.py --mac)
+  python3 scripts/simulator/check_reader_actions.py
+  python3 scripts/simulator/check_clippings.py
+  step "Script fonts, OpenType shaping and multilingual page turns"
+  (cd "$ROOT/../pocket-daily" && python3 scripts/verify_simulated_readers.py --mac --reuse --world)
+  reading_python="${READING_PYTHON:-python3}"
+  "$reading_python" scripts/simulator/check_script_shapes.py --corpus
+  screens="$(mktemp -d "$ROOT/build/reading-XXXXXXXX")"
+  reading_args=(--out "$screens")
+  if [[ -n "${READING_BEFORE:-}" ]]; then reading_args+=(--before "$READING_BEFORE"); fi
+  "$reading_python" scripts/simulator/check_global_reading.py "${reading_args[@]}"
+  echo "Reading gallery at $screens/index.html"
 fi
 
 step "local CI passed"

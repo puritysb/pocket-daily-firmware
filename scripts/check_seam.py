@@ -24,6 +24,13 @@ EXCEPTIONS = {
     "src/pocket_daily/boot/TrialLease.cpp": {
         "network/OtaBootSwitch.h": "image-bound recovery selects the preserved, whole-hash-validated return slot",
     },
+    "src/pocket_daily/boot/LabSession.cpp": {
+        "RecentBooksStore.h": "require empty history before the enrolled first read",
+        "CrossPointState.h": "refuse a trial when an existing book can resume",
+        "activities/ActivityManager.h": "open the enrolled book and return to sync",
+        "activities/RenderLock.h": "sample rendered position under the existing lock",
+        "activities/reader/EpubReaderActivity.h": "turn real pages and observe their positions",
+    },
     "src/pocket_daily/boot/TrialReader.cpp": {
         "activities/ActivityManager.h": "bounded owned-book acceptance uses normal reader open and leave transitions",
         "activities/RenderLock.h": "completed-page evidence observes the single framebuffer under its render lock",

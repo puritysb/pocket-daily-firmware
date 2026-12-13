@@ -4,7 +4,7 @@
 set -euo pipefail
 
 usage() {
-  echo "Usage: $0 [--branch EXISTING_BRANCH] [--ref RELEASE_TAG_OR_COMMIT] [--check | --dry-run]"
+  echo "Usage: $0 [--branch EXISTING_BRANCH] [--ref RELEASE_TAG_OR_COMMIT] [--check | --dry-run | --verify]"
 }
 branch=""
 ref=""
@@ -15,7 +15,7 @@ while [[ $# -gt 0 ]]; do
       [[ $# -ge 2 && -n "$2" && "$2" != -* ]] || { usage >&2; exit 2; }
       if [[ "$1" == --branch ]]; then branch="$2"; else ref="$2"; fi
       shift 2 ;;
-    --check|--dry-run)
+    --check|--dry-run|--verify)
       [[ "$mode" == merge ]] || { usage >&2; exit 2; }
       mode="${1#--}"; shift ;;
     --help|-h) usage; exit 0 ;;
@@ -52,12 +52,32 @@ git merge-base --is-ancestor "$target" upstream/master || {
 }
 pending=$(git rev-list --count "$branch..$target")
 echo "==> $branch: $pending upstream ancestry commits; target $target"
+crosspoint_audit() {
+  python3 scripts/check_crosspoint.py --target "$1" --report "build/crosspoint/$2.json" "${@:3}"
+}
+if [[ "$mode" == verify ]]; then
+  [[ "$branch" == "$current" ]] || { echo "Verify the checked-out branch only." >&2; exit 1; }
+  crosspoint_audit "$target" audit
+  CROSSPOINT_PORT=1 bash scripts/ci_local.sh
+  exit 0
+fi
+
+# Inspect the selected branch. Include local edits only for the active checkout.
+crosspoint_preview() {
+  if [[ "$branch" == "$current" ]]; then
+    crosspoint_audit "$1" "$2" --preview
+  else
+    crosspoint_audit "$1" "$2" --preview --product "$branch"
+  fi
+}
+crosspoint_preview "$target" stable
 if [[ "$mode" == check ]]; then
   git log --oneline "$branch..$target"
   # Stable ancestry alone does not describe the development backlog. Report it
   # separately without allowing a prerelease ref into the merge path below.
   if git rev-parse --verify -q refs/remotes/upstream/develop >/dev/null; then
     development=$(git rev-parse refs/remotes/upstream/develop)
+    crosspoint_preview "$development" develop
     development_pending=$(git rev-list --count "$branch..$development")
     echo "==> Development watch only: $development_pending commits absent from $branch ancestry; target $development"
     echo "==> This is not a missing-fixes count: downstream equivalents need source review."
@@ -73,7 +93,10 @@ if [[ "$mode" == dry-run ]]; then
   exit $?
 fi
 
+echo "After resolving changes, review build/crosspoint/stable.json and update scripts/crosspoint.json."
+echo "Run scripts/sync-upstream.sh --verify --ref $target before committing."
 git merge --no-ff --no-commit "$target"
 echo "==> Merge prepared, not committed. Resolve both reader and product contracts."
 echo "==> Run default + gh_release builds, strict cppcheck, host and companion contract checks."
 echo "==> Hardware acceptance remains required; commit/push only when authorized."
+crosspoint_audit "$target" audit

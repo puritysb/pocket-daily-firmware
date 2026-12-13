@@ -1,0 +1,353 @@
+--- a/src/Arduino.h
++++ b/src/Arduino.h
+@@ -77,0 +78,6 @@
++inline void enableLoopWDT() {}
++inline void feedLoopWDT() {}
++#include "esp_random.h"
++#define CONFIG_LWIP_TCP_MSS 1440
++
++inline void disableLoopWDT() {}
+@@ -78,0 +85 @@
++  uint64_t getEfuseMac() { const char* v = std::getenv("CROSSPOINT_SIM_MAC"); return v ? std::strtoull(v, nullptr, 16) : 0x0000A1B2C3D4ULL; }
+--- a/src/BoardConfig.h
++++ b/src/BoardConfig.h
+@@ -353 +353 @@
+-                                         {24, 24, 8, 24},
++                                         {24, 8, 16, 8},
+@@ -358,0 +359,2 @@
++                                         40, // bottomCornerRadius
++                                         6,  // statusBarOffsetY
+--- a/src/HalClock.h
++++ b/src/HalClock.h
+@@ -16,0 +17,10 @@
++  bool needsTimeCheck() const { return false; }
++  void confirmSystemTime() {}
++  struct CompanionTime { time_t epoch; int16_t offsetMinutes; };
++  static constexpr int16_t UNSPECIFIED_OFFSET = INT16_MIN;
++  static constexpr uint32_t COMPANION_MIN_EPOCH = 1735689600;
++  static constexpr uint32_t COMPANION_MAX_EPOCH = 4102444800;
++  static constexpr bool supportsCompanionTime() { return true; }
++  CompanionTime companion_{0, UNSPECIFIED_OFFSET};
++  bool setCompanionTime(uint32_t epoch, int16_t offset) { companion_ = {static_cast<time_t>(epoch), offset}; return true; }
++  CompanionTime companionTime(time_t systemTime) const { return companion_.epoch ? companion_ : CompanionTime{systemTime, UNSPECIFIED_OFFSET}; }
+--- a/src/HalDisplay.h
++++ b/src/HalDisplay.h
+@@ -87,0 +88,3 @@
++  bool releaseFrameBufferForSleep() { return false; }
++  bool releaseFrameBufferForRemote() { return true; }
++  bool restoreFrameBufferAfterRemote() { return true; }
+--- a/src/HalGPIO.cpp
++++ b/src/HalGPIO.cpp
+@@ -1072 +1072,3 @@
+-bool HalGPIO::verifyPowerButtonWakeup() { return true; }
++bool HalGPIO::verifyPowerButtonWakeup() {
++  return std::getenv("POCKET_SIM_RELEASED_WAKE") == nullptr;
++}
+@@ -1074,0 +1075,14 @@
++
++const char* HalGPIO::deviceModel() const {
++#if defined(SIMULATOR_DEVICE_X4_PRO)
++  return "xteink_x4_pro";
++#elif defined(SIMULATOR_DEVICE_X4_CLASSIC)
++  return "xteink_x4_classic";
++#elif defined(SIMULATOR_DEVICE_STICKY)
++  return "sticky";
++#elif defined(SIMULATOR_DEVICE_EEGO_A4)
++  return "eego_a4";
++#else
++  return deviceIsX3() ? "X3" : "X4";
++#endif
++}
+--- a/src/HalGPIO.h
++++ b/src/HalGPIO.h
+@@ -62,0 +63,3 @@
++  void attachPowerButtonLatch() {}
++  bool consumePowerHold(uint32_t ms) { return getPowerButtonHeldTime() >= ms; }
++  void clearPowerHoldLatch() {}
+@@ -76,0 +80,2 @@
++  bool hasTouchPanel() const { return hasTouch(); }
++  const char* deviceModel() const;
+--- a/src/HalPowerManager.h
++++ b/src/HalPowerManager.h
+@@ -34,0 +35,7 @@
++  void setBleClockRequired(bool) {}
++  bool armRecoveryTimer(uint32_t) const { return false; }
++  bool bleStandbySupported() const { return false; }
++  bool beginBleStandby() { return false; }
++  bool endBleStandby() { return true; }
++  uint32_t bleStandbySleepCount() const { return 0; }
++  uint32_t bleStandbySleepMillis() const { return 0; }
+@@ -74,0 +82 @@
++    void release() {}
+--- a/src/HalStorage.cpp
++++ b/src/HalStorage.cpp
+@@ -609,0 +610,5 @@
++
++HalFile::DirectoryRead HalFile::openNextEntry(HalFile& entry) {
++  entry = openNextFile();
++  return entry ? DirectoryRead::Record : DirectoryRead::End;
++}
+--- a/src/HalStorage.h
++++ b/src/HalStorage.h
+@@ -31,0 +32,4 @@
++  enum class FilesystemFormat { Unavailable, Fat, ExFat };
++  FilesystemFormat filesystemFormat() const { return FilesystemFormat::Fat; }
++  struct SpaceChunk { uint64_t totalBytes = 0, freeBytes = 0; uint32_t nextCluster = 0; bool supported = false; };
++  bool spaceChunk(uint32_t, SpaceChunk& r, void (*)()) { r = {32ULL << 30, 16ULL << 30, 0, true}; return true; }
+@@ -118,0 +123,5 @@
++  void setWriteBuffer(uint8_t*, size_t) {}
++  bool preAllocate(size_t) { return true; }
++  enum class DirectoryRead { Record, End, Error };
++  DirectoryRead openNextEntry(HalFile& entry);
++  DirectoryRead readDirectoryRecord(uint8_t (&)[32]) { return DirectoryRead::Error; }
+--- a/src/HalSystem.h
++++ b/src/HalSystem.h
+@@ -19,0 +20,6 @@
++inline void feedWatchdogIfRegistered() {}
++inline void setCrashBreadcrumb(const char*) {}
++inline const char* getPreviousBootBreadcrumb() { return ""; }
++inline const char* getResetReasonName() { return "power-on"; }
++inline bool isRebootFromCrash() { return false; }
++inline bool isSoftwareRestart() { return false; }
+--- a/src/HardwareSerial.h
++++ b/src/HardwareSerial.h
+@@ -20,0 +21 @@
++  int availableForWrite() { return 4096; }
+--- a/src/NetworkClient.cpp
++++ b/src/NetworkClient.cpp
+@@ -115 +115,19 @@
+-uint8_t NetworkClient::connected() { return (impl_ && simSocketValid(impl_->fd)) ? 1 : 0; }
++#include <sys/ioctl.h>
++int NetworkClient::fd() const { return impl_ ? impl_->fd : -1; }
++int NetworkClient::available() {
++  int n = 0;
++  if (!impl_ || impl_->fd < 0 || ::ioctl(impl_->fd, FIONREAD, &n) < 0) return 0;
++  return n;
++}
++int NetworkClient::read(uint8_t *buf, size_t size) {
++  if (!impl_ || impl_->fd < 0) return -1;
++  const ssize_t n = ::recv(impl_->fd, buf, size, MSG_DONTWAIT);
++  return n > 0 ? static_cast<int>(n) : -1;
++}
++int NetworkClient::read() { uint8_t b; return read(&b, 1) == 1 ? b : -1; }
++uint8_t NetworkClient::connected() {
++  if (!impl_ || impl_->fd < 0) return 0;
++  char c;
++  const ssize_t n = ::recv(impl_->fd, &c, 1, MSG_PEEK | MSG_DONTWAIT);
++  return n > 0 || (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK));
++}
+--- a/src/NetworkClient.h
++++ b/src/NetworkClient.h
+@@ -39,2 +39,10 @@
+-  virtual int available() { return 0; }
+-  virtual int read() { return -1; }
++  virtual int available();
++  virtual int read();
++  int read(uint8_t *buf, size_t size);
++  int readBytes(uint8_t *buf, size_t size) { return read(buf, size); }
++  int fd() const;
++  void setTimeout(uint32_t) {}
++  void setConnectionTimeout(uint32_t) {}
++  int setNoDelay(bool) { return 1; }
++  struct Ip { String toString() const { return String("127.0.0.1"); } };
++  Ip remoteIP() const { return {}; }
+--- /dev/null
++++ b/src/NetworkServer.h
+@@ -0,0 +1,32 @@
++#pragma once
++#include <arpa/inet.h>
++#include <fcntl.h>
++#include <sys/socket.h>
++#include <unistd.h>
++#include "NetworkClient.h"
++#include "SimulatorNetworkPorts.h"
++class NetworkServer {
++  int fd_ = -1; uint16_t port_; int pending_ = -1;
++ public:
++  explicit NetworkServer(uint16_t port, uint8_t = 4) : port_(port) {}
++  ~NetworkServer() { stop(); }
++  void setNoDelay(bool) {}
++  void begin() {
++    fd_ = ::socket(AF_INET, SOCK_STREAM, 0);
++    int yes = 1; ::setsockopt(fd_, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(yes));
++    sockaddr_in a{}; a.sin_family = AF_INET; a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
++    a.sin_port = htons(crosspoint_simulator::mapFirmwarePort(port_));
++    if (::bind(fd_, reinterpret_cast<sockaddr*>(&a), sizeof(a)) || ::listen(fd_, 4)) { ::close(fd_); fd_ = -1; return; }
++    ::fcntl(fd_, F_SETFL, O_NONBLOCK);
++  }
++  void stop() { if (pending_ >= 0) ::close(pending_); if (fd_ >= 0) ::close(fd_); pending_ = fd_ = -1; }
++  operator bool() const { return fd_ >= 0; }
++  bool hasClient() { if (pending_ < 0 && fd_ >= 0) pending_ = ::accept(fd_, nullptr, nullptr); return pending_ >= 0; }
++  NetworkClient accept() {
++    if (!hasClient()) return NetworkClient();
++    const int c = pending_; pending_ = -1;
++    const int f = ::fcntl(c, F_GETFL); ::fcntl(c, F_SETFL, f & ~O_NONBLOCK);
++    int yes = 1; ::setsockopt(c, SOL_SOCKET, SO_NOSIGPIPE, &yes, sizeof(yes));
++    return NetworkClient(c);
++  }
++};
+--- a/src/PNGdec.h
++++ b/src/PNGdec.h
+@@ -1,0 +2,6 @@
++#include <cstddef>
++#include <cstdint>
++#define PNG_EXTERNAL_WORKSPACE_VERSION 1
++#define PNG_DECODE_WINDOW_BYTES 32768
++#define PNG_DECODE_ROWS_ALIGNMENT 16
++struct inflate_state { uint64_t unused; };
+@@ -59,0 +66,2 @@
++  bool setDecodeWorkspace(void*, size_t, uint8_t*, size_t, uint8_t*, size_t) { return true; }
++
+--- a/src/SimulatorNetworkPorts.h
++++ b/src/SimulatorNetworkPorts.h
+@@ -31,0 +32,2 @@
++  if (firmwarePort == 82)
++    return httpPort() + 2;
+--- a/src/WebServer.cpp
++++ b/src/WebServer.cpp
+@@ -937 +937 @@
+-NetworkClient WebServer::client() { return _currentClient; }
++NetworkClient &WebServer::client() { return _currentClient; }
+--- a/src/WebServer.h
++++ b/src/WebServer.h
+@@ -143 +143,2 @@
+-  NetworkClient client();
++  NetworkClient &client();
++  String version() const { return String("HTTP/1.1"); }
+--- a/src/WiFi.h
++++ b/src/WiFi.h
+@@ -70,0 +71 @@
++struct wifi_ap_record_t { uint8_t ssid[33]; int8_t rssi; int authmode; uint8_t primary; uint8_t bssid[6]; };
+@@ -272,0 +274,9 @@
++  void *getScanInfoByIndex(int i) {
++    static wifi_ap_record_t record;
++    const auto &networks = configuredNetworks();
++    if (i < 0 || i >= static_cast<int>(networks.size())) return nullptr;
++    record = {};
++    snprintf(reinterpret_cast<char *>(record.ssid), sizeof(record.ssid), "%s", networks[i].ssid.c_str());
++    record.rssi = networks[i].rssi; record.authmode = networks[i].auth;
++    return &record;
++  }
+--- /dev/null
++++ b/src/esp_attr.h
+@@ -0,0 +1,5 @@
++#pragma once
++#define RTC_NOINIT_ATTR
++#define RTC_DATA_ATTR
++#define IRAM_ATTR
++#define DRAM_ATTR
+--- a/src/esp_err.h
++++ b/src/esp_err.h
+@@ -8 +8 @@
+-#define ESP_ERR_NO_MEM -1
++#define ESP_ERR_NO_MEM 0x101
+--- a/src/esp_http_client.h
++++ b/src/esp_http_client.h
+@@ -20,0 +21,2 @@
++  HTTP_METHOD_HEAD,
++  HTTP_METHOD_MAX = 24,
+@@ -56,0 +59 @@
++  bool disable_auto_redirect = false;
+@@ -223,0 +227 @@
++inline int esp_http_client_write(esp_http_client_handle_t, const char*, int) { return -1; }
+--- a/src/esp_ota_ops.h
++++ b/src/esp_ota_ops.h
+@@ -7 +7,7 @@
+-  return nullptr;
++  static const esp_partition_t app1{0, 0x11, 0x650000, 0x640000, "app1"};
++  return &app1;
++}
++
++inline const esp_partition_t *esp_ota_get_running_partition() {
++  static const esp_partition_t app0{0, 0x10, 0x10000, 0x640000, "app0"};
++  return &app0;
+--- /dev/null
++++ b/src/esp_sleep.h
+@@ -0,0 +1,5 @@
++#pragma once
++#include "esp_err.h"
++enum esp_sleep_wakeup_cause_t { ESP_SLEEP_WAKEUP_UNDEFINED, ESP_SLEEP_WAKEUP_TIMER, ESP_SLEEP_WAKEUP_GPIO };
++inline esp_sleep_wakeup_cause_t esp_sleep_get_wakeup_cause() { return ESP_SLEEP_WAKEUP_UNDEFINED; }
++inline esp_err_t esp_sleep_enable_timer_wakeup(unsigned long long) { return ESP_OK; }
+--- a/src/esp_task_wdt.h
++++ b/src/esp_task_wdt.h
+@@ -4,0 +5,2 @@
++struct esp_task_wdt_config_t { uint32_t timeout_ms; uint32_t idle_core_mask; bool trigger_panic; };
++inline esp_err_t esp_task_wdt_reconfigure(const esp_task_wdt_config_t*) { return ESP_OK; }
+--- a/src/freertos/FreeRTOS.h
++++ b/src/freertos/FreeRTOS.h
+@@ -8,0 +9,2 @@
++#define pdPASS 1
++#define pdFAIL 0
+@@ -25,0 +28 @@
++using UBaseType_t = unsigned int;
+--- a/src/mbedtls/sha256.h
++++ b/src/mbedtls/sha256.h
+@@ -2 +2 @@
+-
++#include <CommonCrypto/CommonDigest.h>
+@@ -5,38 +5,5 @@
+-#include <cstring>
+-
+-#ifdef __APPLE__
+-#include <CommonCrypto/CommonDigest.h>
+-#else
+-#include <openssl/sha.h>
+-#endif
+-
+-struct mbedtls_sha256_context {
+-  uint8_t digest[32] = {};
+-};
+-
+-inline void mbedtls_sha256_init(mbedtls_sha256_context *ctx) {
+-  if (ctx) std::memset(ctx->digest, 0, sizeof(ctx->digest));
+-}
+-
+-inline int mbedtls_sha256_starts(mbedtls_sha256_context *, int) {
+-  return 0;
+-}
+-
+-inline int mbedtls_sha256_update(mbedtls_sha256_context *ctx, const unsigned char *input, size_t ilen) {
+-  if (!ctx || !input) return 0;
+-  for (size_t i = 0; i < ilen; ++i) {
+-    ctx->digest[i % sizeof(ctx->digest)] ^= input[i];
+-  }
+-  return 0;
+-}
+-
+-inline int mbedtls_sha256_finish(mbedtls_sha256_context *ctx, unsigned char output[32]) {
+-  if (!output) return 0;
+-  if (ctx) {
+-    std::memcpy(output, ctx->digest, sizeof(ctx->digest));
+-  } else {
+-    std::memset(output, 0, 32);
+-  }
+-  return 0;
+-}
+-
++struct mbedtls_sha256_context { CC_SHA256_CTX c; };
++inline void mbedtls_sha256_init(mbedtls_sha256_context *x) { if (x) CC_SHA256_Init(&x->c); }
++inline int mbedtls_sha256_starts(mbedtls_sha256_context *x, int) { CC_SHA256_Init(&x->c); return 0; }
++inline int mbedtls_sha256_update(mbedtls_sha256_context *x, const unsigned char *p, size_t n) { CC_SHA256_Update(&x->c, p, static_cast<CC_LONG>(n)); return 0; }
++inline int mbedtls_sha256_finish(mbedtls_sha256_context *x, unsigned char *out) { CC_SHA256_Final(out, &x->c); return 0; }
+@@ -44,12 +11 @@
+-
+-// One-shot digest (firmware BookmarkUtil::syncId). Uses the host's real
+-// SHA-256 so sync IDs match the ones a device computes for the same input.
+-inline int mbedtls_sha256(const unsigned char *input, size_t ilen, unsigned char output[32], int is224) {
+-  if (is224 != 0 || !output || (!input && ilen != 0)) return -1;
+-#ifdef __APPLE__
+-  CC_SHA256(input, static_cast<CC_LONG>(ilen), output);
+-#else
+-  SHA256(input, ilen, output);
+-#endif
+-  return 0;
+-}
++inline int mbedtls_sha256(const unsigned char *p, size_t n, unsigned char *out, int) { CC_SHA256(p, static_cast<CC_LONG>(n), out); return 0; }
+--- a/src/HalDisplay.cpp
++++ b/src/HalDisplay.cpp
+@@ -523,0 +524,4 @@
++  if (auto* file = std::fopen("frame.tmp", "wb")) {
++    const auto written = std::fwrite(fb, 1, BUFFER_SIZE, file);
++    if (std::fclose(file) == 0 && written == BUFFER_SIZE) std::rename("frame.tmp", "frame.bin");
++  }

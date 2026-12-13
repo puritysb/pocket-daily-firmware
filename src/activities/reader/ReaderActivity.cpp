@@ -4,9 +4,13 @@
 #include <FsHelpers.h>
 #include <HalStorage.h>
 #include <I18n.h>
+#include <KOReaderDocumentId.h>
 #include <Memory.h>
+#include <TrustedTime.h>
 
 #include <algorithm>
+#include <cctype>
+#include <cstdio>
 
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
@@ -22,6 +26,7 @@
 #include "pocket_daily/boot/TrialReader.h"
 #include "pocket_daily/dev/ScreenCapture.h"
 #include "pocket_daily/nearby_sync/KeyboardRemote.h"
+#include "util/PluginEvents.h"
 
 ReaderActivity::ReaderActivity(const char* name, GfxRenderer& renderer, MappedInputManager& mappedInput,
                                std::string bookPath, const bool allowFastInitialRefresh)
@@ -93,6 +98,10 @@ void ReaderActivity::rememberBookOnceRendered() {
   APP_STATE.openEpubPath = bookPath;
   APP_STATE.saveToFile();
   RECENT_BOOKS.addBook(bookPath, getBookTitle(), getBookAuthor(), getBookThumbBmpPath());
+  if (SETTINGS.pluginsEnabled) {
+    const pluginevents::Var openVars[] = {{"book", bookPath.c_str()}};
+    pluginevents::emit(pluginevents::Event::ReaderOpen, openVars, 1);
+  }
 }
 
 bool ReaderActivity::preventAutoSleep() {
@@ -100,6 +109,57 @@ bool ReaderActivity::preventAutoSleep() {
   if (PocketDaily::DevCapture::readerWalkActive() || PocketDaily::DevCapture::keyboardRemoteTrialActive()) return true;
 #endif
   return Pocket::KeyboardRemote::active() || Pocket::KeyboardRemote::preparing();
+}
+
+bool ReaderActivity::turnForReading(bool forward) {
+  const bool moved = pageTurn(forward);
+  forwardTurn.store(forward && moved);
+  return moved;
+}
+
+// Rendering, sleep preparation and exit run under the render lock.
+void ReaderActivity::markPageRendered() {
+  pageRendered.store(true, std::memory_order_release);
+  const bool forward = forwardTurn.exchange(false);
+  if (!SETTINGS.pluginsEnabled || PocketDaily::DevCapture::readerActive() ||
+      !pluginevents::anySubscriber(pluginevents::Event::ReaderSession))
+    return;
+  readerSession.noteTurn(forward, forward);
+  readerSession.onRenderComplete(millis(), trustedtime::trustedNow(), getProgressBasisPoints());
+}
+
+void ReaderActivity::prepareForSleep() { flushReaderSession(); }
+
+void ReaderActivity::flushReaderSession() {
+  if (!bookRemembered || !SETTINGS.pluginsEnabled || !readerSession.isEmitWorthy() ||
+      !pluginevents::anySubscriber(pluginevents::Event::ReaderSession)) {
+    readerSession.reset();
+    return;
+  }
+
+  const std::string document = KOReaderDocumentId::calculate(bookPath);
+  const bool validDocument =
+      document.size() == 32 && std::all_of(document.begin(), document.end(), [](const unsigned char c) {
+        return std::isdigit(c) || (c >= 'a' && c <= 'f');
+      });
+  if (validDocument) {
+    char startTime[24];
+    char endTime[24];
+    char duration[16];
+    char startProgress[8];
+    char endProgress[8];
+    snprintf(startTime, sizeof(startTime), "%lld", static_cast<long long>(readerSession.startTime()));
+    snprintf(endTime, sizeof(endTime), "%lld", static_cast<long long>(readerSession.endTime()));
+    snprintf(duration, sizeof(duration), "%lu", static_cast<unsigned long>(readerSession.durationSeconds()));
+    snprintf(startProgress, sizeof(startProgress), "%u", readerSession.startProgressBp());
+    snprintf(endProgress, sizeof(endProgress), "%u", readerSession.endProgressBp());
+    const pluginevents::Var vars[] = {{"book", bookPath.c_str()},       {"document", document.c_str()},
+                                      {"start_time", startTime},        {"end_time", endTime},
+                                      {"duration_seconds", duration},   {"start_progress_bp", startProgress},
+                                      {"end_progress_bp", endProgress}, {"progress_scale", "10000"}};
+    pluginevents::emit(pluginevents::Event::ReaderSession, vars, 8);
+  }
+  readerSession.reset();
 }
 
 void ReaderActivity::onExit() {
@@ -112,6 +172,20 @@ void ReaderActivity::onExit() {
   }
 
   LOG_INF("MEM", "reader exit: free=%u max_block=%u", (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
+
+  // Flush BEFORE the ReaderExit event: the session's final progress must be
+  // durable before a subscriber can act on the exit notification.
+  flushReaderSession();
+
+  if (bookRemembered && SETTINGS.pluginsEnabled && pluginevents::anySubscriber(pluginevents::Event::ReaderExit)) {
+    const ScreenshotInfo info = getScreenshotInfo();
+    char percent[8];
+    char endPercent[8];
+    snprintf(percent, sizeof(percent), "%d", info.progressPercent);
+    snprintf(endPercent, sizeof(endPercent), "%d", info.endProgressPercent);
+    const pluginevents::Var vars[] = {{"book", bookPath.c_str()}, {"percent", percent}, {"end_percent", endPercent}};
+    pluginevents::emit(pluginevents::Event::ReaderExit, vars, 3);
+  }
 
   renderer.setOrientation(GfxRenderer::Orientation::Portrait);
 #ifdef ENABLE_DEV_REMOTE_FLASH
@@ -208,13 +282,13 @@ void ReaderActivity::loop() {
     if (skip) {
       skipPages(-10);
     } else {
-      pageTurn(false);
+      turnForReading(false);
     }
   } else {
     if (skip) {
       skipPages(10);
     } else {
-      pageTurn(true);
+      turnForReading(true);
     }
   }
   requestUpdate();

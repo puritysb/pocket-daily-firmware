@@ -9,6 +9,8 @@
 #include <string>
 #include <vector>
 
+#include "PageProgression.h"
+
 class BookMetadataCache {
  public:
   struct BookMetadata {
@@ -17,6 +19,7 @@ class BookMetadataCache {
     std::string language;
     std::string coverItemHref;
     std::string textReferenceHref;
+    PageProgression::Direction progression = PageProgression::Direction::Default;
   };
 
   struct SpineEntry {
@@ -96,6 +99,7 @@ class BookMetadataCache {
 
  public:
   BookMetadata coreMetadata;
+  bool pagesRightToLeft = false;
 
   explicit BookMetadataCache(std::string cachePath)
       : cachePath(std::move(cachePath)), lutOffset(0), spineCount(0), tocCount(0), loaded(false), buildMode(false) {}

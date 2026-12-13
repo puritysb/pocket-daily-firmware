@@ -61,7 +61,7 @@ target_compile_definitions(reader_layout_test PRIVATE XML_GE=0 XML_CONTEXT_BYTES
   CROSSPOINT_VERSION="reader-layout-test" READER_LAYOUT_EPUB="${REPO_ROOT}/test/epubs/short-spines.epub"
   LONG_PARAGRAPH_EPUB="${REPO_ROOT}/test/reading_progress/fixtures/pocket-daily-epub-check.epub")
 find_package(ZLIB REQUIRED)
-target_link_libraries(reader_layout_test PRIVATE crosspoint_test_common ZLIB::ZLIB GTest::gtest_main)
+target_link_libraries(reader_layout_test PRIVATE reader_shaping crosspoint_test_common ZLIB::ZLIB GTest::gtest_main)
 gtest_discover_tests(reader_layout_test)
 
 # Exact reading positions: page text offsets from the real layout against the XPointer
@@ -81,7 +81,7 @@ target_include_directories(reading_position_layout_test BEFORE PRIVATE stubs ${R
 target_compile_definitions(reading_position_layout_test PRIVATE XML_GE=0 XML_CONTEXT_BYTES=1024 HAVE_ARC4RANDOM_BUF
   CROSSPOINT_VERSION="reading-position-test"
   READING_PROGRESS_FIXTURES="${REPO_ROOT}/test/reading_progress/fixtures")
-target_link_libraries(reading_position_layout_test PRIVATE crosspoint_test_common ArduinoJson ZLIB::ZLIB
+target_link_libraries(reading_position_layout_test PRIVATE reader_shaping crosspoint_test_common ArduinoJson ZLIB::ZLIB
   GTest::gtest_main)
 gtest_discover_tests(reading_position_layout_test)
 
@@ -105,7 +105,7 @@ target_include_directories(section_inflate_retry_test BEFORE PRIVATE ${READER_LA
 target_compile_definitions(section_inflate_retry_test PRIVATE ${READER_LAYOUT_DEFINITIONS})
 # Included production implementations have their existing warning baseline.
 set_source_files_properties(ZipInflateFaults.cpp PROPERTIES COMPILE_OPTIONS "-w")
-target_link_libraries(section_inflate_retry_test PRIVATE crosspoint_test_common ZLIB::ZLIB GTest::gtest_main)
+target_link_libraries(section_inflate_retry_test PRIVATE reader_shaping crosspoint_test_common ZLIB::ZLIB GTest::gtest_main)
 gtest_discover_tests(section_inflate_retry_test)
 
 add_executable(image_diagnostics_test ImageDiagnosticsTest.cpp ImagePaintDiagnosticsTest.cpp)
@@ -124,5 +124,5 @@ target_include_directories(reader_image_memory_test BEFORE PRIVATE ${READER_IMAG
   ${REPO_ROOT}/lib/miniz/src ${REPO_ROOT}/lib/miniz/third_party)
 get_target_property(READER_IMAGE_DEFINITIONS reader_layout_test COMPILE_DEFINITIONS)
 target_compile_definitions(reader_image_memory_test PRIVATE ${READER_IMAGE_DEFINITIONS})
-target_link_libraries(reader_image_memory_test PRIVATE crosspoint_test_common ZLIB::ZLIB GTest::gtest_main)
+target_link_libraries(reader_image_memory_test PRIVATE reader_shaping crosspoint_test_common ZLIB::ZLIB GTest::gtest_main)
 gtest_discover_tests(reader_image_memory_test)

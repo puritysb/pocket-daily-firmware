@@ -5,6 +5,7 @@
 #include <cstdint>
 
 #include "pocket_daily/PocketProfile.h"
+#include "pocket_daily/home/BookTouch.h"
 #include "pocket_daily/home/HomeDrawing.h"
 #include "pocket_daily/models.h"
 
@@ -16,6 +17,10 @@ class Bitmap;
 // view model; state, radio, SD and theme access stay with the caller, which
 // supplies them through Env. Neither function presents the framebuffer.
 namespace PocketDaily::Home {
+#ifdef POCKET_READER_LAB
+void resetClockProbe();
+int sampledMinute(const GfxRenderer& r);
+#endif
 // Where Home pages come from. Study resolves to the active app cards, or to
 // the firmware daily word when there are none and the profile keeps it. The
 // retired `provider` and `monitor` profile items (AgentDeck daemon data) still
@@ -69,8 +74,8 @@ constexpr Section homeSection(bool reading, bool shelf, bool clock, bool calenda
 int stepHomeSection(const uint8_t* groups, int count, int selected, int direction);
 int homeSectionStarts(const uint8_t* groups, int count, uint8_t* starts, int capacity);
 
-inline constexpr uint8_t RECENT_CAP = 4;
 struct BookSummary {
+  uint32_t pathKey = 0;
   char title[96]{};
   char author[80]{};
   int8_t percent = -1;
@@ -165,11 +170,31 @@ struct ClockDetail {
 ClockDetail clockDetail(const DailyProfile::Profile& profile, const DeskClock& clock, const Glance& glance,
                         const Strings& strings);
 
+// Filled by the same month grid and book bounds that paint the active face.
+struct TouchTargets {
+  BookTouchMap books;
+  int bookTop = -1, bookBottom = 0;
+  int gridX = 0, gridY = 0, cellW = 0, cellH = 0, first = 0, days = 0;
+  uint32_t month = 0;
+  uint32_t dayAt(int x, int y) const {
+    if (cellW <= 0 || cellH <= 0 || x < gridX || y < gridY || x >= gridX + 7 * cellW) return 0;
+    const int day = (y - gridY) / cellH * 7 + (x - gridX) / cellW - first + 1;
+    return day >= 1 && day <= days ? month + day : 0;
+  }
+};
+
 struct HomeView {
   bool isX3 = true;
   bool classicKeys = false;  // X4 Classic: the X4 panel with front rockers and edge page keys
   bool touchControls = false;
   bool adaptiveTouchControls = false;
+  bool navigationBar = false;
+  bool moreKey = false;
+  const char* launcherLabel = nullptr;
+  TouchTargets* touchTargets = nullptr;
+  uint32_t openBookKey = 0;
+  const char* settingsLabel = nullptr;
+  const char* filesLabel = nullptr;
   const Row* rows = nullptr;
   int count = 0;
   int selected = 0;

@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "EndOfBookOptions.h"
+#include "ReaderSession.h"
 #include "activities/Activity.h"
 
 class ReaderActivity : public Activity {
@@ -18,7 +19,12 @@ class ReaderActivity : public Activity {
   std::atomic<bool> endOfBookOptionsReady{false};
   std::atomic<bool> pageRendered{false};
   bool bookRemembered = false;
-  void markPageRendered() { pageRendered.store(true, std::memory_order_release); }
+  ReaderSession readerSession;
+  std::atomic<bool> forwardTurn{false};
+  void markPageRendered();
+  bool turnForReading(bool forward);
+  void flushReaderSession();
+  virtual int getProgressBasisPoints() const { return getScreenshotInfo().progressPercent * 100; }
   void rememberBookOnceRendered();
 
   explicit ReaderActivity(const char* name, GfxRenderer& renderer, MappedInputManager& mappedInput,
@@ -55,6 +61,7 @@ class ReaderActivity : public Activity {
 
   void onEnter() override;
   void onExit() override;
+  void prepareForSleep() override;
   void loop() override;
   void render(RenderLock&& lock) override;
 

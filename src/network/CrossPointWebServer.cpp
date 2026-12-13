@@ -1635,8 +1635,8 @@ void CrossPointWebServer::handleGetSettings() const {
   bool seenFirst = false;
   JsonDocument doc;
 
-  for (const auto& s : settings) {
-    if (!s.key) continue;  // Skip ACTION-only entries
+  const auto sendSetting = [&](const SettingInfo& s) {
+    if (!s.key) return;  // Skip ACTION-only entries
 
     doc.clear();
     doc["key"] = s.key;
@@ -1709,13 +1709,13 @@ void CrossPointWebServer::handleGetSettings() const {
         break;
       }
       default:
-        continue;
+        return;
     }
 
     const size_t written = serializeJson(doc, output, outputSize);
     if (written >= outputSize) {
       LOG_DBG("WEB", "Skipping oversized setting JSON for: %s", s.key);
-      continue;
+      return;
     }
 
     if (seenFirst) {
@@ -1726,7 +1726,12 @@ void CrossPointWebServer::handleGetSettings() const {
     server->sendContent(output);
     yield();                          // Yield to allow WiFi and other tasks to process during a slow send
     resetTaskWatchdogIfSubscribed();  // Reset watchdog: each sendContent() is a blocking network write
-  }
+  };
+  for (const auto& s : settings) sendSetting(s);
+  // Append the dynamic row alone, keeping the C3 streaming memory bound.
+  std::vector<DictionaryEntry> dictionaries;
+  DictionaryRegistry::discover(dictionaries);
+  if (!dictionaries.empty()) sendSetting(buildDictionarySetting(dictionaries));
 
   server->sendContent("]");
   server->sendContent("");
@@ -1747,7 +1752,9 @@ void CrossPointWebServer::handlePostSettings() {
     return;
   }
 
-  const auto& settings = getSettingsList(&sdFontSystem.registry());
+  std::vector<DictionaryEntry> dictionaries;
+  if (doc["dictionaryName"].is<int>()) DictionaryRegistry::discover(dictionaries);
+  const auto& settings = getSettingsList(&sdFontSystem.registry(), &dictionaries);
   int applied = 0;
 
   for (const auto& s : settings) {

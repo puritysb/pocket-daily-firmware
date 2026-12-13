@@ -67,6 +67,7 @@ bool libraryNextTarget();
 bool libraryOpenOwned(std::string_view path);
 void libraryFailed(LibraryError error);
 uint32_t libraryFrameRun(bool original);
+bool archiveFailedLibrary(uint32_t run);
 bool acknowledgeLibrary(uint32_t run);
 WalkEvidence readerWalkEvidence(uint32_t run);
 // Completed bounded walks only. Buffer supplied by the existing HTTP staging pool.

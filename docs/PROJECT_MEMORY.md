@@ -1,5 +1,18 @@
 # Pocket Daily Firmware Project Memory
 
+2026-12-13. [Script fonts](reader-fonts-v1.md#script-fonts) use CrossPoint develop e204e686 OtShaper for Indic SD bitmaps, existing MiniBidi for Arabic and Thai mark placement. `scriptFonts: 1` gates app delivery. Section v141 reflows old pages.
+
+2026-12-13. Follow EPUB spine progression before script and language for touch page turns. Fork metadata cache v128 rebuilds older entries. See [multilingual checks](reader-fonts-v1.md#multilingual-checks).
+
+2026-12-13. [Korean EPUB defaults](reader-fonts-v1.md#reader-behavior) use an offline starter, size-specific SD fonts and language-based alignment. Preserve the OFL notices when rebuilding.
+
+The 2026-12-12 [enrolled validation workflow](developer-pipeline.md#enrolled-reader-validation) is local only. Never distribute images containing enrollment data.
+
+2026-12-12: Live and Sync Home share rendered book touch areas. The Sync
+handoff uses a one-shot key on software restart. See the
+[screen contract](pocket-screen-present-v1.md). Host tests and touch
+simulators passed locally. Physical touch remains unverified.
+
 Current source/release records override dated observations. Older device/release
 baselines: `docs/history/PROJECT_MEMORY-before-rich-home-20261113.md`.
 The November 19 production-device observations are recorded under Versions
@@ -36,6 +49,14 @@ to that patch.
   to WebDAV and check `PROPFIND` before opening storage. The port retains the
   Pocket Daily folder exclusions. Reconcile this backport when a published
   CrossPoint release includes it.
+- 2026-12-13. [CrossPoint port checks](crosspoint-compatibility.md) pin
+  2.0.0. Run `scripts/sync-upstream.sh --verify --ref TAG` after resolution.
+  Recorded differences remain open until reviewed or restored. Preserve the
+  compressed offline Japanese font and measure both OTA binaries with
+  scripts/firmware_space.py. The full port gate checks five release images
+  with scripts/check_reader_images.py. EPUB uses the existing NDJSON store
+  for single-page clipping and reopens dictionary history by headword.
+  Keep longPressMenuOrder 2 distinct from the retired bilingual value.
 - Base (merged 2026-11-06, PRs #29/#31/#32): CrossPoint 2.0.0 `42d58daa`,
   FreeInk SDK `5e94fe74`. Owner decision: 1.0.0 ships on 2.0.0 even if late.
   Fork keeps its reader engine, settings and web server; adopts plugins (default
@@ -64,29 +85,37 @@ to that patch.
   accurate. PR #3813 later merged. On 2026-10-05 #3814 was a draft at `236cde79`
   (32-entry `int16_t` gap window); the reviewer's X3 run covered the earlier
   64-entry revision, so the final revision still needs device acceptance.
-- Owner decisions 2026-10-01: Pocket Daily's first button reads Home and the
-  Home entry is named Pocket Daily; a book returns to the shell that opened it
-  (`goToReader()` resets origin to Home, `resumeReader()` keeps it); stock
-  Home/Library/File Browser host no BLE window; sleep default/Blank screens are
-  stock; themes are stock except per-label `UiCjkFont`, `StatusBarTitle` and
-  Home paging. Home menu is stock plus one entry.
-- 2026-11-20 Home follow-up: Views lists only configured Home sections. With
-  zero or one section, Left opens Library, which indexes saved article EPUBs
-  under `/Articles`. The awake default dashboard uses the standard battery
-  indicator and a Pocket Daily title and mark. The sleep cover keeps its
-  battery-at-sleep-entry badge.
-- 2026-11-22: Library opens to a three-column, two-row cover shelf. Hold
-  Confirm on the sort strip to switch to the text list, refresh, or reverse
-  sort. Search uses the text list and returns to the chosen view when cleared.
-  The shelf uses the existing SD index and thumbnail caches, prepares visible
-  books one at a time, and renders a title cover when artwork is unavailable.
+- A book returns to the shell that opened it. CrossPoint Home, Library and
+  File Browser host no BLE window. The CrossPoint launcher retains its
+  Pocket Daily entry. The default dashboard uses a Pocket Daily title and
+  mark with the standard battery indicator. The sleep cover records the
+  battery level at sleep entry. Library includes EPUBs under `/Articles`.
+- 2026-12-13. The EPUB touch toolbar offers Go Home and Library above
+  the scrubber. The list menu also offers both. Sticky retains its upward
+  swipe from the bottom edge. A tap on a page with multiple links to open
+  an unanchored chapter listed in the TOC saves the destination on exit.
+  Explicit footnote navigation still saves the origin.
+- 2026-12-12. Library defaults to a single centered cover. The reader and
+  companion share the persisted `libraryView` preference (0 single, 1 list).
+  Search uses a list. Back on button readers focuses Sort. Confirm cycles
+  Recent, Title and Author there. On touch, tap the current order to cycle,
+  a side cover to browse or the center to read. See [preferences](nearby-sync-v1.md).
+- 2026-12-13. Short power press defaults to Sleep on X3/X4, Classic, Pro,
+  Sticky and both A4s. Legacy Ignore is indistinguishable from the old default.
+  Migrate it once, disabling the Pro light double-click delay in that case.
+  The clickSleepDefaults marker preserves subsequent overrides.
+- A4 and Lite WAKE centers moved to x=416, flush with y=0. X3 retains x=458
+  and X4 y=168 in portrait pixels. Verify on hardware. Host previews use classic keys and touch revision to distinguish
+  other 480×800 boards from X4.
 - 2026-11-22: `homeInterfaces: 5` selects shared left-aligned template
   headers for Home and Pocket Daily sleep frames. Revision 6 adds solid weather
   icons and adaptive forecasts. Earlier revisions keep
   their original connected preview path. See `docs/pocket-profile-v1.md`.
-- Owner decision 2026-12-01: CrossPoint is the Default Home for new installs.
-  The existing `startupApp` chooses cold boot and explicit Go Home.
-  Pocket Daily's CrossPoint button and boot Back open CrossPoint once.
+- Owner decision 2026-12-12: Pocket Daily is the default Home after setup.
+  Saved `startupApp` still selects cold boot and explicit Go Home. More opens
+  settings, files, CrossPoint and any other configured sections.
+  Touch Home uses revision 10, physical keys use revision 7.
+  Both advertise homeNavigation 1. Back held during boot remains available.
   The 2026-10-31 Long-press Menu default remains Disabled. Saved
   settings keep their values. The bilingual view mode was removed the same day:
   translated books ship as one standard EPUB per language.
@@ -219,7 +248,11 @@ to that patch.
   are immutable; activation uses two CRC/generation slots.
 - Host renderer: `host/` builds `PocketUIHost` (C ABI) and an Apple XCFramework
   with provenance JSON; the app imports it under the approved binary exception
-  (app `docs/HOST_RENDERER.md`). Re-import after renderer changes.
+  (app `docs/HOST_RENDERER.md`). Re-import after renderer changes. 2026-12-12:
+  the app passes Classic key placement separately from geometry and revision.
+  Run the app's `scripts/verify_simulated_readers.py` against `scripts/simulator/build.py`.
+  The simulator mirrors A4's 40px lower corner radius and 6px status offset.
+  The wake separator ends at width minus one. Both were caught by lifecycle checks.
 - Developer-update return: the origin marker routes a reboot back to Sync or the
   matching chooser (`docs/dev-update-return.md`).
 
@@ -263,7 +296,7 @@ to that patch.
 
 ## Reader engine facts
 
-- Section cache v139 (`lib/Epub/Epub/Section.cpp`; rebuild layouts after reader-font eviction); cache formats, version
+- Section cache v140 (`lib/Epub/Epub/Section.cpp`; 2026-12-13, bound justified Hangul spacing and keep the footer independent of reader scale); cache formats, version
   bytes and invalidation rules are in `lib/Epub/AGENTS.md`. Partials carry a
   format tag.
 - `ReaderLayoutAhead` yields to input. EPUB manual turns keep up to eight pending

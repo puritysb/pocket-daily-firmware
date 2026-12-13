@@ -75,12 +75,9 @@ class LibraryListActivity final : public UiTabListActivity {
   static constexpr freeink::ui::ActionId ACTION_SEARCH = ACTION_TAB_USER;
   static constexpr freeink::ui::ActionId ACTION_BACK = ACTION_SEARCH + 1;
   static constexpr freeink::ui::ActionId ACTION_OPTIONS = ACTION_BACK + 1;
-  static constexpr int COVER_COLUMNS = 3;
-  static constexpr int COVER_ROWS = 2;
-  static constexpr int COVERS_PER_PAGE = COVER_COLUMNS * COVER_ROWS;
+  void onRowAction(const freeink::ui::ActionEvent& event) override;
 
   enum class Layout { Covers, List };
-  inline static Layout preferredLayout = Layout::Covers;
   Layout layout = Layout::Covers;
   struct CoverShelf {
     struct Book {
@@ -88,8 +85,8 @@ class LibraryListActivity final : public UiTabListActivity {
       std::string author;
       std::string thumbnail;
     };
-    std::array<Book, COVERS_PER_PAGE> books;
-    freeink::ui::CoverGridProps grid;
+    std::array<Book, 3> books;  // selected, previous, next
+    int index[3]{};
     std::string path;
     int first = -1;
     int count = 0;
@@ -164,7 +161,7 @@ class LibraryListActivity final : public UiTabListActivity {
   void buildRows(UiScreen& screen);
   bool showingCovers() const;
   void invalidateCovers();
-  void buildCoverGrid(UiScreen& screen);
+  void buildSingleCover(UiScreen& screen);
   void prepareCover();
   bool paintCover(freeink::ui::DrawTarget& target, freeink::ui::Rect rect, uint16_t slot) const;
   static void formatInitialHeading(uint32_t initial, std::string& out);

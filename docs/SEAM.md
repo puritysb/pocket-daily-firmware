@@ -50,6 +50,18 @@ predate the sprint and were already seam-shaped.
 
 ## Hook inventory
 
+### Enrolled reader and EPUB navigation
+
+Only `POCKET_READER_LAB` builds run `boot/LabSession.cpp`. It checks the
+recent list and resume state before opening the enrolled book through
+ActivityManager. It uses RenderLock to sample the EPUB page, turns real
+pages and returns to sync. See the five specific includes in
+`scripts/check_seam.py`.
+
+The EPUB toolbar adds Home and Library above the scrubber on touch boards.
+Keep the original More menu and edge gesture. Both Home paths resolve the
+configured shell. See [port checks](crosspoint-compatibility.md).
+
 ### Bounded UI font access (carried rendering patch)
 
 `lib/EpdFont/SdCardFont.*` has an opt-in `BoundedUI` mode for a future live content
@@ -400,6 +412,10 @@ in the same commit:
   `wsServer->close()`.
 
 ## Merge routine
+
+The [port checks](crosspoint-compatibility.md) cover the OTA budget,
+button action IDs, reader events and image settings. Preserve the first-boot
+font packer in the firmware and native simulator build hooks.
 
 1. Verify the published CrossPoint release tag and run
    `./scripts/sync-upstream.sh --dry-run --ref <release-tag-or-commit>`.

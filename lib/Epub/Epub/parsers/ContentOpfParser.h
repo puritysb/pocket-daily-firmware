@@ -5,6 +5,7 @@
 #include <deque>
 #include <vector>
 
+#include "../PageProgression.h"
 #include "Epub.h"
 #include "expat.h"
 
@@ -67,6 +68,7 @@ class ContentOpfParser final : public Print {
   std::string title;
   std::string author;
   std::string language;
+  PageProgression::Direction progression = PageProgression::Direction::Default;
   std::string tocNcxPath;
   std::string tocNavPath;  // EPUB 3 nav document path
   std::string coverItemHref;

@@ -11,7 +11,8 @@
 // Records the target and live frontlight state before the caller restarts the device.
 void armSilentReboot(uint32_t target);
 
-void silentRestart();          // home screen
+void silentRestart();  // home screen
+void silentRestartToPreviewBook(uint32_t key);
 void silentRestartToReader();  // currently-open EPUB (APP_STATE.openEpubPath)
 void silentRestartToClockWifi();
 void silentRestartToSettings();  // settings screen

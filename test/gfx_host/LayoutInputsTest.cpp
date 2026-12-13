@@ -15,6 +15,7 @@
 #include "fontIds.h"
 #include "host/HostHome.h"
 #include "pocket_daily/ContentChecksum.h"
+#include "pocket_daily/home/GlanceFormat.h"
 #include "pocket_daily/preview/LayoutInputs.h"
 
 namespace {
@@ -60,6 +61,41 @@ std::vector<uint8_t> encode(const Preview::LayoutInputs& in) {
   EXPECT_GT(count, 0u);
   bytes.resize(count);
   return bytes;
+}
+TEST(LayoutInputs, MidnightKeepsForecastWithoutInventingCurrentTemperature) {
+  auto in = sample();
+  in.schema = 5;
+  auto& g = in.glance;
+  g.savedEpoch = 1792288800;
+  g.utcOffsetMinutes = 540;
+  strcpy(g.syncedHm, "12:20");
+  auto& w = g.glance.weather;
+  g.glance.valid = w.valid = true;
+  w.tempC = 16;
+  w.todayMinC = 9;
+  w.todayMaxC = 19;
+  strcpy(w.summary, "Overcast");
+  strcpy(w.rainStartHm, "12:00");
+  strcpy(w.rainEndHm, "13:00");
+  w.dayCount = 1;
+  strcpy(w.days[0].date, "2026-10-19");
+  strcpy(w.days[0].summary, "Sun");
+  w.days[0].minC = 6;
+  w.days[0].maxC = 17;
+  ASSERT_TRUE(AppGlance::valid(g));
+  GlanceFormat::rollToLocalDay(g.glance, "2026-10-18", "2026-10-19");
+  EXPECT_FALSE(AppGlance::valid(g));
+  ASSERT_TRUE(Preview::validLayoutInputs(in));
+  auto bytes = encode(in);
+  Preview::LayoutInputs decoded{};
+  ASSERT_TRUE(Preview::decodeLayoutInputs(bytes.data(), bytes.size(), decoded));
+  EXPECT_EQ(decoded.glance.glance.weather.tempC, GLANCE_TEMP_NONE);
+  EXPECT_STREQ(decoded.glance.glance.weather.summary, "Sun");
+  w.tempC = -127;
+  EXPECT_FALSE(Preview::validLayoutInputs(in));
+  w.tempC = GLANCE_TEMP_NONE;
+  w.dayCount = 0;
+  EXPECT_FALSE(Preview::validLayoutInputs(in));
 }
 void checksum(std::vector<uint8_t>& bytes) {
   const auto crc = ~Content::contentCrcUpdate(UINT32_MAX, bytes.data(), bytes.size() - 4);

@@ -23,6 +23,7 @@
 
 #include "../../../../src/fontIds.h"
 #include "Epub.h"
+#include "Epub/KoreanTypography.h"
 #ifdef ENABLE_DEV_REMOTE_FLASH
 #include "Epub/ImageDiagnostics.h"
 #endif
@@ -2147,6 +2148,10 @@ void XMLCALL ChapterHtmlSlimParser::endElement(void* userData, const XML_Char* n
 ChapterHtmlSlimParser::~ChapterHtmlSlimParser() { abortParse(); }
 
 bool ChapterHtmlSlimParser::beginParse() {
+  if (paragraphAlignment == KoreanTypography::languageDefault) {
+    koreanDefault = epub && KoreanTypography::matches(epub->getLanguage());
+    paragraphAlignment = static_cast<uint8_t>(koreanDefault ? CssTextAlign::Left : CssTextAlign::Justify);
+  }
   htmlEnded_ = false;
   // Initialize block style stack with a root entry representing "no ancestor block elements".
   // The user's paragraph alignment is set as the default so child elements without explicit
@@ -2457,6 +2462,6 @@ void ChapterHtmlSlimParser::makePages() {
 
   // Extra paragraph spacing if enabled (default behavior)
   if (extraParagraphSpacing) {
-    currentPageNextY += lineHeight / 2;
+    currentPageNextY += lineHeight / (koreanDefault ? 3 : 2);
   }
 }

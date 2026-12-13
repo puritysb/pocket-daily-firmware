@@ -54,3 +54,10 @@ target_sources(pdui_host PRIVATE
 target_include_directories(pdui_host PUBLIC
   ${REPO_ROOT}/freeink-sdk/libs/ui/FreeInkUI/include
   ${REPO_ROOT}/freeink-sdk/libs/assets/Icons/include)
+
+file(GLOB OT_SHAPER_SOURCES CONFIGURE_DEPENDS ${REPO_ROOT}/lib/OtShaper/*.cpp)
+target_sources(pdui_host PRIVATE ${OT_SHAPER_SOURCES}
+  ${REPO_ROOT}/lib/EpdFont/ComplexShaper.cpp ${REPO_ROOT}/lib/EpdFont/FlashBlobCache.cpp)
+target_include_directories(pdui_host PRIVATE ${REPO_ROOT}/lib/OtShaper)
+set_source_files_properties(${REPO_ROOT}/lib/EpdFont/ComplexShaper.cpp PROPERTIES
+  COMPILE_DEFINITIONS POCKET_HOST_RENDERER)

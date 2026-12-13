@@ -216,3 +216,18 @@ TEST(SdCardFontTest, BitmapAllocationRetriesAfterEvictingRebuildableAdvances) {
     EXPECT_EQ(32 << 4, font.getAdvance(cp, 0));
   }
 }
+
+TEST(SdCardFontTest, ReportsMalformedBitmapOncePerLoad) {
+  makeFont();
+  constexpr size_t firstGlyph = 64 + 24;
+  put32(firstGlyph + offsetof(EpdGlyph, dataOffset), UINT32_MAX);
+  SdCardFont font;
+  ASSERT_TRUE(font.load("fixture"));
+  SdCardFont::takeCorruptGlyphNotice();
+  for (int i = 0; i < 2; ++i) {
+    font.clearCache();
+    ASSERT_EQ(0, font.prewarm(page(FIRST, 2).c_str(), 1, false, false, false));
+    EXPECT_EQ(i == 0, SdCardFont::takeCorruptGlyphNotice());
+    EXPECT_EQ(0, font.getEpdFont()->data->glyph[0].dataLength);
+  }
+}

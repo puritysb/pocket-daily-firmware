@@ -18,7 +18,7 @@ import tempfile
 
 SOURCE_ROOTS = (
     "host", "src/pocket_daily", "src/models.h", "lib/GfxRenderer", "lib/EpdFont",
-    "lib/Memory", "lib/MiniBidi", "lib/Utf8", "lib/InflateReader", "lib/uzlib",
+    "lib/OtShaper", "lib/Memory", "lib/MiniBidi", "lib/Utf8", "lib/InflateReader", "lib/uzlib",
     "src/fontIds.h", "src/util/PowerWakeCue.h", "src/util/CjkScript.h", "src/components/icons/headerIcons.h", "src/components/themes/HeaderPainter.h", "src/components/themes/HeaderPainter.cpp", "test/gfx_host/HostAbiSwiftCheck.swift",
 )
 SOURCE_SUFFIXES = {".c", ".cpp", ".h", ".hpp", ".cmake", ".py", ".modulemap", ".t", ".swift"}

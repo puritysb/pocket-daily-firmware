@@ -2,8 +2,11 @@
 
 #include <climits>
 #include <cstring>
+#include <set>
+#include <string>
 
 #include "pocket_daily/dev/CaptureTicket.h"
+#include "pocket_daily/dev/FailedLibraryArchive.h"
 #include "pocket_daily/dev/LibraryTrial.h"
 
 using namespace PocketDaily::DevCapture;
@@ -115,4 +118,77 @@ TEST(LibraryTrial, CleanupCannotEraseForeignOrCorruptRequest) {
   EXPECT_FALSE(libraryRequestMatches(true, 13, 12));
   EXPECT_FALSE(libraryRequestMatches(true, 0, 12));
   EXPECT_FALSE(libraryRequestMatches(false, 0, 0));
+}
+
+TEST(LibraryTrial, ArchiveBindsFailedWalkToCheckedLibraryAndFailure) {
+  auto library = admitted();
+  library.phase = LibraryPhase::Failed;
+  library.flags = LIBRARY_FRAMES;
+  library.opened = 1;
+  library.pages = 8;
+  WalkEvidence result;
+  result.run = library.run;
+  result.state = WalkState::BuildFailed;
+  result.captureReady = 1;
+  result.step = 1;
+  result.detail = 5;
+  result.requested = 8;
+  const auto allowed = [&]() { return archivableFailure(743, library, result, 8, 1, 5); };
+  EXPECT_TRUE(allowed());
+  EXPECT_TRUE(archiveFrameMatches(743, 743, true, true));
+  EXPECT_TRUE(archiveFrameMatches(743, 0, false, false));
+  EXPECT_FALSE(archiveFrameMatches(743, 742, true, true));
+  EXPECT_FALSE(archiveFrameMatches(743, 0, false, true));
+  EXPECT_FALSE(archiveFrameMatches(743, 0, true, false));
+  EXPECT_FALSE(archivableFailure(742, library, result, 8, 1, 5));
+  EXPECT_FALSE(archivableFailure(743, library, result, 7, 1, 5));
+  EXPECT_FALSE(archivableFailure(743, library, result, 8, 1, 2));
+  result.run++;
+  EXPECT_FALSE(allowed());
+  result.run--;
+  result.state = WalkState::Running;
+  EXPECT_FALSE(allowed());
+  result.state = WalkState::Completed;
+  EXPECT_FALSE(allowed());
+  result.state = WalkState::BuildFailed;
+  library.error = LibraryError::Preservation;
+  EXPECT_FALSE(allowed());
+  library.error = LibraryError::None;
+  library.phase = LibraryPhase::Cleaning;
+  EXPECT_FALSE(allowed());
+}
+
+TEST(LibraryTrial, ArchiveRejectsConflictAndRollsBackBeforeReleasingMarker) {
+  struct Fake {
+    std::set<std::string> paths{"screen", "result", "marker", "personal.epub"};
+    int calls = 0;
+    int fault = 0;
+    bool exists(const char* path) const { return paths.contains(path); }
+    bool rename(const char* from, const char* to) {
+      if (++calls == fault || exists(to) || !paths.erase(from)) return false;
+      paths.emplace(to);
+      return true;
+    }
+  };
+  constexpr const char* names[] = {"screen", "result", "marker"};
+  for (int fault = 1; fault <= 3; ++fault) {
+    Fake store;
+    store.fault = fault;
+    EXPECT_FALSE(archiveRecords(store, 743, names));
+    EXPECT_EQ(store.paths, Fake{}.paths);
+  }
+  Fake cleared;
+  cleared.paths.erase("screen");
+  EXPECT_TRUE(archiveRecords(cleared, 743, names, 1));
+  EXPECT_TRUE(cleared.exists("marker.000002e7.bak"));
+  EXPECT_FALSE(cleared.exists("screen.000002e7.bak"));
+  Fake conflict;
+  conflict.paths.emplace("marker.000002e7.bak");
+  EXPECT_FALSE(archiveRecords(conflict, 743, names));
+  EXPECT_EQ(conflict.calls, 0);
+  Fake store;
+  EXPECT_TRUE(archiveRecords(store, 743, names));
+  EXPECT_EQ(store.paths, (std::set<std::string>{"screen.000002e7.bak", "result.000002e7.bak", "marker.000002e7.bak",
+                                                "personal.epub"}));
+  EXPECT_FALSE(archiveRecords(store, 743, names));
 }

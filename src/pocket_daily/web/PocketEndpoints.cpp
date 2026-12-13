@@ -174,7 +174,7 @@ bool admitContentOperation(WebServer& server, const RouteDeps& d, char (&deviceI
   return admitOperationFor(server, d, deviceId, claimed.c_str());
 }
 
-#ifdef POCKET_EXPERIMENTAL_READER_TOOLS
+#ifdef POCKET_READER_TOOLS
 void handleGetClippings(WebServer& server, const RouteDeps& d) {
   char deviceId[9];
   if (!admitContentOperation(server, d, deviceId)) return;
@@ -830,14 +830,22 @@ const char* surfaceName(const Screen::Surface surface) {
 }
 
 void sendScreenPresentation(WebServer& server, const char* deviceId, const Screen::Receipt& receipt) {
-  char body[192];
-  const int written =
-      snprintf(body, sizeof(body),
-               "{\"schema\":1,\"deviceID\":\"%s\",\"surface\":\"%s\",\"generation\":%lu,\"phase\":\"%s\",\"failure\":"
-               "\"%s\",\"heap\":%lu,\"block\":%lu}",
-               deviceId, surfaceName(receipt.surface), static_cast<unsigned long>(receipt.generation),
-               phaseName(receipt.phase), failureName(receipt.failure), static_cast<unsigned long>(receipt.heap),
-               static_cast<unsigned long>(receipt.block));
+  char body[224];
+  const int written = snprintf(
+      body, sizeof(body),
+      "{\"schema\":1,\"deviceID\":\"%s\",\"surface\":\"%s\",\"generation\":%lu,\"phase\":\"%s\",\"failure\":"
+      "\"%s\",\"heap\":%lu,\"block\":%lu"
+#ifdef POCKET_READER_LAB
+      ",\"sampledMinute\":%d"
+#endif
+      "}",
+      deviceId, surfaceName(receipt.surface), static_cast<unsigned long>(receipt.generation), phaseName(receipt.phase),
+      failureName(receipt.failure), static_cast<unsigned long>(receipt.heap), static_cast<unsigned long>(receipt.block)
+#ifdef POCKET_READER_LAB
+                                                                                  ,
+      static_cast<int>(receipt.sampledMinute)
+#endif
+  );
   if (written <= 0 || static_cast<size_t>(written) >= sizeof(body)) {
     server.send(500, "text/plain", "Presentation response overflow");
     return;
@@ -1698,14 +1706,14 @@ void handleGetPreferences(WebServer& server) {
       json.get(), 320,
       "{\"startupApp\":%u,\"pocketDailySleepCover\":%u,\"sleepTimeoutMinutes\":%u,\"fontSize\":%u,"
       "\"sideButtonLayout\":%u,\"frontButtonFollowOrientation\":%u,\"sleepWakeIndicator\":%u,\"orientation\":%u,"
-      "\"lineSpacing\":%u,\"screenMargin\":%u,\"sleepScreen\":%u%s}",
+      "\"lineSpacing\":%u,\"screenMargin\":%u,\"sleepScreen\":%u,\"libraryView\":%u%s}",
       static_cast<unsigned>(SETTINGS.startupApp), static_cast<unsigned>(SETTINGS.pocketDailySleepCover),
       static_cast<unsigned>(SETTINGS.sleepTimeoutMinutes),
       static_cast<unsigned>(LegacyFontSize::fromPoints(SETTINGS.fontPointSize)),
       static_cast<unsigned>(SETTINGS.sideButtonLayout), static_cast<unsigned>(SETTINGS.frontButtonFollowOrientation),
       static_cast<unsigned>(SETTINGS.sleepWakeIndicator), static_cast<unsigned>(SETTINGS.orientation),
       static_cast<unsigned>(SETTINGS.lineSpacing), static_cast<unsigned>(SETTINGS.screenMargin),
-      static_cast<unsigned>(SETTINGS.sleepScreen), appConnection);
+      static_cast<unsigned>(SETTINGS.sleepScreen), static_cast<unsigned>(SETTINGS.libraryView), appConnection);
   if (written <= 0 || static_cast<size_t>(written) >= 320) {
     server.send(500, "text/plain", "Could not encode Pocket preferences");
     return;
@@ -1742,11 +1750,13 @@ void handlePostPreferences(WebServer& server, const RouteDeps& d) {
     server.send(400, "text/plain", "App connection is unavailable on this firmware or board");
     return;
   }
-  const uint8_t previous[12] = {
+  const uint8_t previous[13] = {
       SETTINGS.startupApp,         SETTINGS.pocketDailySleepCover, SETTINGS.sleepTimeoutMinutes,
       SETTINGS.fontPointSize,      SETTINGS.sideButtonLayout,      SETTINGS.frontButtonFollowOrientation,
       SETTINGS.sleepWakeIndicator, SETTINGS.orientation,           SETTINGS.lineSpacing,
-      SETTINGS.screenMargin,       SETTINGS.pocketAppConnection,   SETTINGS.sleepScreen};
+      SETTINGS.screenMargin,       SETTINGS.pocketAppConnection,   SETTINGS.sleepScreen,
+      SETTINGS.libraryView};
+  if (update.hasLibraryView) SETTINGS.libraryView = update.libraryView;
   if (update.hasAppConnection) SETTINGS.pocketAppConnection = update.appConnection;
   if (update.hasStartupApp) SETTINGS.startupApp = update.startupApp;
   if (update.hasSleepWakeIndicator) SETTINGS.sleepWakeIndicator = update.sleepWakeIndicator;
@@ -1771,7 +1781,8 @@ void handlePostPreferences(WebServer& server, const RouteDeps& d) {
                        previous[5] != SETTINGS.frontButtonFollowOrientation ||
                        previous[6] != SETTINGS.sleepWakeIndicator || previous[7] != SETTINGS.orientation ||
                        previous[8] != SETTINGS.lineSpacing || previous[9] != SETTINGS.screenMargin ||
-                       previous[10] != SETTINGS.pocketAppConnection || previous[11] != SETTINGS.sleepScreen;
+                       previous[10] != SETTINGS.pocketAppConnection || previous[11] != SETTINGS.sleepScreen ||
+                       previous[12] != SETTINGS.libraryView;
   if (changed && !SETTINGS.saveToFile()) {
     SETTINGS.startupApp = previous[0];
     SETTINGS.pocketDailySleepCover = previous[1];
@@ -1785,6 +1796,7 @@ void handlePostPreferences(WebServer& server, const RouteDeps& d) {
     SETTINGS.screenMargin = previous[9];
     SETTINGS.pocketAppConnection = previous[10];
     SETTINGS.sleepScreen = previous[11];
+    SETTINGS.libraryView = previous[12];
     server.send(500, "text/plain", "Could not save Pocket preferences");
     return;
   }
@@ -2090,6 +2102,13 @@ void handleDevReaderCapture(WebServer& server, const RouteDeps& d) {
     return;
   }
   const String action = server.arg("action");
+  if (action == "archive-failed-library") {
+    const bool ready = server.method() == HTTP_POST && server.arg("backupConfirmed") == "true" &&
+                       !(d.host.httpUploadBusy && d.host.httpUploadBusy(d.host.self)) &&
+                       !(d.stream && d.stream->receiving());
+    server.send(ready && DevCapture::archiveFailedLibrary(run) ? 204 : 409, "text/plain", "");
+    return;
+  }
   if (action == "library-walk") {
     handleLibraryAdmission(server, run);
     return;
@@ -2736,7 +2755,7 @@ void configurePocketRoutes(Routes& routes, WebServer& server, const RouteDeps& d
       note(*deps);
       handleReadingOffer(*server, *deps);
     });
-#ifdef POCKET_EXPERIMENTAL_READER_TOOLS
+#ifdef POCKET_READER_TOOLS
     if (d.profile == Profile::POCKET_SYNC) {
       routes.on("/api/pocket/v1/clippings", HTTP_GET, [server = &server, deps = &d] {
         note(*deps);

@@ -120,6 +120,7 @@ bool Epub::parseContentOpf(BookMetadataCache::BookMetadata& bookMetadata, const 
   bookMetadata.title = utf8ComposeNfc(opfParser.title);
   bookMetadata.author = utf8ComposeNfc(opfParser.author);
   bookMetadata.language = opfParser.language;
+  bookMetadata.progression = opfParser.progression;
 
   if (metadataOnly) {
     LOG_DBG("EBP", "Successfully parsed package metadata");
@@ -694,6 +695,11 @@ const std::string& Epub::getAuthor() const {
   static std::string blank;
   if (!bookMetadataCache || !bookMetadataCache->isLoaded()) return blank;
   return bookMetadataCache->coreMetadata.author;
+}
+
+bool Epub::pagesRightToLeft() const {
+  if (!bookMetadataCache || !bookMetadataCache->isLoaded()) return false;
+  return bookMetadataCache->pagesRightToLeft;
 }
 
 const std::string& Epub::getLanguage() const {

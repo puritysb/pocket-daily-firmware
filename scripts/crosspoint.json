@@ -1,0 +1,197 @@
+{
+  "baseline": "42d58daaabcf469a2e5e1ba871714fb9dcf51d29",
+  "decisions": {
+    "device-scope": {
+      "reason": "Metalio, PaperMono and Picco environments are outside the seven Pocket Daily profiles. Haptics are Metalio-specific and the slide switch is Picco-specific.",
+      "items": [
+        "board:metalio_eink4",
+        "board:papermono",
+        "board:picco",
+        "option:SLIDE_SWITCH_FRONTLIGHT=0",
+        "option:SLIDE_SWITCH_NIGHT_MODE=1",
+        "option:SLIDE_SWITCH_TOUCH_CONTROLS=2",
+        "setting:HAPTIC_INTENSITY",
+        "setting:SLIDE_SWITCH",
+        "setting:VIBRATION"
+      ]
+    },
+    "clippings": {
+      "reason": "The fork shares the word selector for single-page clipping and lookup. Remote clipping sync and the separate upstream multi-page selector are absent.",
+      "items": [
+        "activity:ClipSelectionActivity",
+        "setting:SYNC_CLIPPINGS"
+      ]
+    },
+    "ble-remote": {
+      "reason": "The HID central configuration conflicts with the peripheral role used by Nearby Sync. See platformio.ini and the 2.0.0 integration record.",
+      "items": [
+        "activity:BleSettingsActivity",
+        "handler:BLUETOOTH",
+        "menu:BLUETOOTH",
+        "probe:hid-host"
+      ]
+    },
+    "lcp": {
+      "reason": "The product does not build the wolfSSL LCP path. Encrypted loans are unsupported.",
+      "items": [
+        "probe:lcp"
+      ]
+    },
+    "web": {
+      "reason": "The fork retains its web UI. Browser plugins, job and filesystem APIs, support assets and the JS optimizer differ from stock.",
+      "items": [
+        "route:/api/book-key POST",
+        "route:/api/crypto POST",
+        "route:/api/fetch POST",
+        "route:/api/plugin-fs POST",
+        "route:/api/plugin-jobs POST",
+        "route:/api/plugin-jobs/claim GET",
+        "route:/api/plugin-jobs/complete POST",
+        "route:/api/plugin-jobs/status GET",
+        "route:/api/plugins GET",
+        "route:/api/relay POST",
+        "route:/assets/crosspoint-icon.svg GET",
+        "route:/assets/icons.svg GET",
+        "route:/assets/web.css GET",
+        "route:/js/epub-optimizer.js GET",
+        "route:/js/plugin-host.js GET",
+        "route:/plugin GET",
+        "route:/plugins GET",
+        "route:/plugins-run GET"
+      ]
+    },
+    "settings-ui": {
+      "reason": "SettingsActivity replaces the upstream SettingsListActivity.",
+      "items": [
+        "activity:SettingsListActivity",
+        "launch:SettingsListActivity"
+      ]
+    },
+    "koreader": {
+      "reason": "Server type and custom HTTP headers are edited in KOReaderSettingsActivity. The shared settings list does not expose these fields.",
+      "items": [
+        "setting:KOREADER_CUSTOM_HEADER_1_NAME",
+        "setting:KOREADER_CUSTOM_HEADER_1_VALUE",
+        "setting:KOREADER_CUSTOM_HEADER_2_NAME",
+        "setting:KOREADER_CUSTOM_HEADER_2_VALUE",
+        "setting:SERVER_TYPE"
+      ]
+    },
+    "fonts": {
+      "reason": "Two built-in families use different indices. Built-in bold italic falls back to bold to fit OTA flash.",
+      "items": [
+        "option:LEGACY_NOTOSERIF=0",
+        "option:NOTOSANS=0",
+        "option:STORED_NOTOSANS=1",
+        "probe:noto-bold-italic"
+      ]
+    },
+    "layout": {
+      "reason": "The fork has four line spacing presets and its own CJK layout. The seven stock presets and adjustable indentation are absent.",
+      "items": [
+        "option:LINE_SPACING_100=0",
+        "option:LINE_SPACING_110=1",
+        "option:LINE_SPACING_120=2",
+        "option:LINE_SPACING_130=3",
+        "option:LINE_SPACING_145=4",
+        "option:LINE_SPACING_160=5",
+        "option:LINE_SPACING_175=6",
+        "probe:cjk-breaks",
+        "setting:PARAGRAPH_INDENTATION"
+      ]
+    },
+    "display-options": {
+      "reason": "The separate transparent cover mode is absent.",
+      "items": [
+        "option:COVER_TRANSPARENT=8"
+      ]
+    },
+    "formats": {
+      "reason": "TXT uses a dedicated reader. The upstream GIF decoder is deferred.",
+      "items": [
+        "probe:gif",
+        "probe:txt-via-epub"
+      ]
+    },
+    "reader-ui": {
+      "reason": "The upstream BLE remote status title is absent.",
+      "items": [
+        "probe:link-note-title"
+      ]
+    }
+  },
+  "removed": [
+    "lib/BmpToBmpConverter/BmpToBmpConverter.cpp",
+    "lib/BmpToBmpConverter/BmpToBmpConverter.h",
+    "lib/DeviceSecret/DeviceSecret.cpp",
+    "lib/DeviceSecret/DeviceSecret.h",
+    "lib/EpdFont/builtinFonts/ubuntu_8_regular.h",
+    "lib/Epub/BookKey.cpp",
+    "lib/Epub/BookKey.h",
+    "lib/Epub/ContentProtection.cpp",
+    "lib/Epub/Epub/CjkBreaks.cpp",
+    "lib/Epub/Epub/CjkBreaks.h",
+    "lib/Epub/Epub/converters/GifToFramebufferConverter.cpp",
+    "lib/Epub/Epub/converters/GifToFramebufferConverter.h",
+    "lib/Epub/Epub/parsers/EncryptionManifestProbe.h",
+    "lib/GfxRenderer/FontVariantProvider.h",
+    "lib/GifSupport/GifCommon.h",
+    "lib/GifSupport/GifImageLayout.h",
+    "lib/GifSupport/GifLimitedWriter.h",
+    "lib/GifToBmpConverter/GifToBmpConverter.cpp",
+    "lib/GifToBmpConverter/GifToBmpConverter.h",
+    "lib/Txt/TxtToHtml.cpp",
+    "lib/Txt/TxtToHtml.h",
+    "src/ClippingStore.cpp",
+    "src/ClippingStore.h",
+    "src/LcpPassphraseStore.cpp",
+    "src/LcpPassphraseStore.h",
+    "src/SettingsList.cpp",
+    "src/activities/reader/ChapterBuildGate.h",
+    "src/activities/reader/ClipSelectionActivity.cpp",
+    "src/activities/reader/ClipSelectionActivity.h",
+    "src/activities/reader/LinkNoteTitle.h",
+    "src/activities/reader/RemoteTurnGate.h",
+    "src/activities/settings/BleSettingsActivity.cpp",
+    "src/activities/settings/BleSettingsActivity.h",
+    "src/activities/settings/SettingsListActivity.cpp",
+    "src/activities/settings/SettingsListActivity.h",
+    "src/activities/settings/SettingsSection.h",
+    "src/clippings/ClippingPreview.h",
+    "src/clippings/ClippingSync.cpp",
+    "src/clippings/ClippingSync.h",
+    "src/clippings/ClippingText.h",
+    "src/clippings/ClippingsManager.cpp",
+    "src/clippings/ClippingsManager.h",
+    "src/clippings/SelectionGeometry.h",
+    "src/network/LcpDevice.cpp",
+    "src/network/LcpDevice.h",
+    "src/network/html/PluginsPage.html",
+    "src/network/html/RunnerPage.html",
+    "src/network/html/assets/crosspoint-icon.svg",
+    "src/network/html/assets/icons.svg",
+    "src/network/html/assets/web.css",
+    "src/network/html/js/epub-optimizer.js",
+    "src/network/html/js/plugin-host.js",
+    "src/network/html/shared/Footer.html.inc",
+    "src/network/html/shared/Header.html.inc",
+    "src/util/ParagraphIndentMigration.h",
+    "src/util/SlideSwitch.h",
+    "src/util/WordSelectionInput.h"
+  ],
+  "previous": "42d58daaabcf469a2e5e1ba871714fb9dcf51d29",
+  "reviews": {},
+  "registry": [
+    "hapticIntensity",
+    "koHeader1Name",
+    "koHeader1Value",
+    "koHeader2Name",
+    "koHeader2Value",
+    "koServerType",
+    "koSyncClippings",
+    "lineHeight",
+    "paragraphIndentSpaces",
+    "slideSwitchAction",
+    "vibration"
+  ]
+}

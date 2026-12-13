@@ -151,6 +151,7 @@ inline SettingInfo buildDictionarySetting(const std::vector<DictionaryEntry>& di
 
   SettingInfo s;
   s.nameId = StrId::STR_DICTIONARY;
+  s.key = "dictionaryName";
   s.type = SettingType::ENUM;
   s.enumStringValues.reserve(folderNames.size() + 1);
   s.enumStringValues.push_back(I18N.get(StrId::STR_NONE_OPT));
@@ -185,6 +186,30 @@ inline std::vector<StrId> buildLongPressMenuValues() {
                                      StrId::STR_DICTIONARY, StrId::STR_READER_MENU};
   const size_t count = BoardConfig::hasHomeKey() ? std::size(VALUES) : std::size(VALUES) - 1;
   return {VALUES, VALUES + count};
+}
+
+// Display indices skip unavailable actions on each board. Persist the
+// canonical IDs explicitly so switching firmware never changes their meaning.
+inline SettingInfo readerHoldSetting() {
+  if (BoardConfig::hasHomeKey()) {
+    return SettingInfo::Enum(StrId::STR_LONG_PRESS_MENU, &CrossPointSettings::longPressMenuFunction,
+                             buildLongPressMenuValues(), "longPressMenuFunction", StrId::STR_CAT_CONTROLS);
+  }
+  auto labels = buildLongPressMenuValues();
+  labels.push_back(StrId::STR_SAVE_CLIPPING);
+  labels.push_back(StrId::STR_FOOTNOTES);
+  return SettingInfo::DynamicEnum(
+      StrId::STR_LONG_PRESS_MENU, std::move(labels),
+      []() -> uint8_t {
+        const auto v = SETTINGS.longPressMenuFunction;
+        if (v == CrossPointSettings::LP_MENU_FOOTNOTES || v == CrossPointSettings::LP_MENU_CREATE_CLIPPING)
+          return v - 1;
+        return v <= 3 ? v : static_cast<uint8_t>(CrossPointSettings::LP_MENU_DISABLED);
+      },
+      [](uint8_t i) {
+        if (i <= 5) SETTINGS.longPressMenuFunction = i >= 4 ? i + 1 : i;
+      },
+      "longPressMenuFunction", StrId::STR_CAT_CONTROLS);
 }
 
 inline std::vector<StrId> homeThemeValues() {
@@ -288,7 +313,7 @@ inline const std::vector<SettingInfo>& getBaseSettingsList() {
             .withTextSettings(),
         SettingInfo::Enum(StrId::STR_PARA_ALIGNMENT, &CrossPointSettings::paragraphAlignment,
                           {StrId::STR_JUSTIFY, StrId::STR_ALIGN_LEFT, StrId::STR_CENTER, StrId::STR_ALIGN_RIGHT,
-                           StrId::STR_BOOK_S_STYLE},
+                           StrId::STR_BOOK_S_STYLE, StrId::STR_DEFAULT_VALUE},
                           "paragraphAlignment", StrId::STR_CAT_READER)
             .withTextSettings(),
         SettingInfo::Toggle(StrId::STR_EMBEDDED_STYLE, &CrossPointSettings::embeddedStyle, "embeddedStyle",
@@ -311,7 +336,8 @@ inline const std::vector<SettingInfo>& getBaseSettingsList() {
                             StrId::STR_CAT_READER)
             .withTextSettings(),
         SettingInfo::Enum(StrId::STR_IMAGES, &CrossPointSettings::imageRendering,
-                          {StrId::STR_IMAGES_DISPLAY, StrId::STR_IMAGES_PLACEHOLDER, StrId::STR_IMAGES_SUPPRESS},
+                          {StrId::STR_IMAGES_DISPLAY, StrId::STR_IMAGES_PLACEHOLDER, StrId::STR_IMAGES_SUPPRESS,
+                           StrId::STR_IMAGES_DISPLAY_BW},
                           "imageRendering", StrId::STR_CAT_READER),
         SettingInfo::Enum(StrId::STR_READER_MENU_STYLE, &CrossPointSettings::readerMenuStyle,
                           {StrId::STR_MENU_STYLE_LIST, StrId::STR_MENU_STYLE_TOOLBAR}, "readerMenuStyle",
@@ -342,20 +368,40 @@ inline const std::vector<SettingInfo>& getBaseSettingsList() {
                           {StrId::STR_LONG_PRESS_BEHAVIOR_OFF, StrId::STR_LONG_PRESS_BEHAVIOR_SKIP,
                            StrId::STR_LONG_PRESS_BEHAVIOR_ORIENTATION},
                           "longPressButtonBehavior", StrId::STR_CAT_CONTROLS),
-        SettingInfo::Enum(StrId::STR_LONG_PRESS_MENU, &CrossPointSettings::longPressMenuFunction,
-                          buildLongPressMenuValues(), "longPressMenuFunction", StrId::STR_CAT_CONTROLS),
+        readerHoldSetting(),
         // Erased below unless the board is an X4 Pro.
         SettingInfo::Toggle(StrId::STR_DBL_CLICK_PWR_LIGHT, &CrossPointSettings::doubleClickPwrLight,
                             "doubleClickPwrLight", StrId::STR_CAT_CONTROLS),
 #if FREEINK_CAP_TOUCH
-        SettingInfo::Enum(StrId::STR_SHORT_PWR_BTN, &CrossPointSettings::shortPwrBtn,
-                          {StrId::STR_IGNORE, StrId::STR_SLEEP, StrId::STR_PAGE_TURN, StrId::STR_FORCE_REFRESH,
-                           StrId::STR_FOOTNOTES, StrId::STR_CONFIRM},
-                          "shortPwrBtn", StrId::STR_CAT_CONTROLS),
+        BoardConfig::hasHomeKey()
+            ? SettingInfo::Enum(StrId::STR_SHORT_PWR_BTN, &CrossPointSettings::shortPwrBtn,
+                                {StrId::STR_IGNORE, StrId::STR_SLEEP, StrId::STR_PAGE_TURN, StrId::STR_FORCE_REFRESH,
+                                 StrId::STR_FOOTNOTES, StrId::STR_CONFIRM},
+                                "shortPwrBtn", StrId::STR_CAT_CONTROLS)
+            : SettingInfo::DynamicEnum(
+                  StrId::STR_SHORT_PWR_BTN,
+                  {StrId::STR_IGNORE, StrId::STR_SLEEP, StrId::STR_PAGE_TURN, StrId::STR_FORCE_REFRESH,
+                   StrId::STR_FOOTNOTES, StrId::STR_CONFIRM, StrId::STR_BOOKMARK_OPTION, StrId::STR_KOSYNC,
+                   StrId::STR_READER_MENU},
+                  []() -> uint8_t {
+                    const uint8_t v = SETTINGS.shortPwrBtn;
+                    return v >= 7 ? v - 1 : v;
+                  },
+                  [](uint8_t i) {
+                    if (i < 9) SETTINGS.shortPwrBtn = i >= 6 ? i + 1 : i;
+                  },
+                  "shortPwrBtn", StrId::STR_CAT_CONTROLS),
 #else
-        SettingInfo::Enum(
-            StrId::STR_SHORT_PWR_BTN, &CrossPointSettings::shortPwrBtn,
-            {StrId::STR_IGNORE, StrId::STR_SLEEP, StrId::STR_PAGE_TURN, StrId::STR_FORCE_REFRESH, StrId::STR_FOOTNOTES},
+        SettingInfo::DynamicEnum(
+            StrId::STR_SHORT_PWR_BTN,
+            {StrId::STR_IGNORE, StrId::STR_SLEEP, StrId::STR_PAGE_TURN, StrId::STR_FORCE_REFRESH, StrId::STR_FOOTNOTES,
+             StrId::STR_SAVE_CLIPPING},
+            []() -> uint8_t {
+              return SETTINGS.shortPwrBtn == CrossPointSettings::CREATE_CLIPPING ? 5 : SETTINGS.shortPwrBtn;
+            },
+            [](uint8_t i) {
+              if (i <= 5) SETTINGS.shortPwrBtn = i == 5 ? static_cast<uint8_t>(CrossPointSettings::CREATE_CLIPPING) : i;
+            },
             "shortPwrBtn", StrId::STR_CAT_CONTROLS),
 #endif
         // Erased below unless the QMI8658 IMU is present (X3).

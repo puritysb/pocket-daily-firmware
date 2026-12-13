@@ -16,16 +16,7 @@ namespace PocketDaily::Home {
 bool openBookCoverPath(char* path, size_t capacity) {
   OpenBook book{};
   const auto* recent = readOpenBook(book);
-  if (!recent || recent->coverBmpPath.empty()) return false;
-  std::string full = recent->coverBmpPath;
-  const auto thumb = full.rfind("/thumb_");
-  if (thumb != std::string::npos) full.replace(thumb, std::string::npos, "/cover.bmp");
-  if (!Storage.exists(full.c_str()))
-    full = UITheme::getCoverThumbPath(recent->coverBmpPath, UITheme::getInstance().getMetrics().homeCoverHeight);
-  const int count = snprintf(path, capacity, "%s", full.c_str());
-  if (count > 0 && static_cast<size_t>(count) < capacity) return true;
-  if (capacity) path[0] = 0;
-  return false;
+  return recent && resolveBookCoverPath(*recent, path, capacity);
 }
 uint32_t coverPathKey(const char* path) {
   return ~Content::contentCrcUpdate(UINT32_MAX, reinterpret_cast<const uint8_t*>(path), strlen(path));

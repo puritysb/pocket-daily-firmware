@@ -18,8 +18,10 @@ LineBox lineBox(const GfxRenderer& renderer, const int fontId) {
 }
 }  // namespace
 
-Placement place(const GfxRenderer& renderer, const int titleFontId, const int smallFontId, const int textY) {
+Placement place(const GfxRenderer& renderer, const int requestedFontId, const int smallFontId, const int textY) {
   Placement placement;
+  const int titleFontId = renderer.unscaledFontId(requestedFontId);
+  placement.fontId = titleFontId;
   placement.y = textY;
   if (titleFontId == smallFontId) return placement;
   const LineBox title = lineBox(renderer, titleFontId);
@@ -33,8 +35,8 @@ Placement place(const GfxRenderer& renderer, const int titleFontId, const int sm
   return placement;
 }
 
-int width(const GfxRenderer& renderer, const int titleFontId, const char* text, const Placement& placement) {
-  const int full = renderer.getTextWidth(titleFontId, text);
+int width(const GfxRenderer& renderer, const char* text, const Placement& placement) {
+  const int full = renderer.getTextWidth(placement.fontId, text);
   return placement.scale > 1 ? (full + 1) / 2 : full;
 }
 

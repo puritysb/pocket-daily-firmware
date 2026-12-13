@@ -333,7 +333,7 @@ integers:
 ```json
 {"startupApp":0,"pocketDailySleepCover":1,"sleepTimeoutMinutes":10,"fontSize":1,
  "sideButtonLayout":0,"frontButtonFollowOrientation":0,"sleepWakeIndicator":1,
- "orientation":0,"lineSpacing":1,"screenMargin":5,"sleepScreen":1}
+ "orientation":0,"lineSpacing":1,"screenMargin":5,"sleepScreen":1,"libraryView":0}
 ```
 
 | Key | POST accepts | Meaning |
@@ -348,6 +348,7 @@ integers:
 | `lineSpacing` | integer 0..3 | tight, normal, wide, extra wide |
 | `screenMargin` | integer 5..40 | reading margin in pixels |
 | `sleepScreen` | integer 0..7 | the reader's own Sleep Screen mode (stock `SLEEP_SCREEN_MODE`): 0 dark, 1 light, 2 custom picture, 3 book cover, 4 cover while reading else custom, 5 blank, 6 quick resume, 7 transparent custom. Used only when the Pocket profile hands sleep to the reader (`sleep.mode = "reader"`) or a book is open |
+| `libraryView` | integer 0..1 | 0 shows one book with neighboring edges (default), 1 shows the text list. Saved on this reader. Omit the key on clients when GET does not report it. Search results always use a list. |
 | `sideButtonLayout` | integer 0..2 | 0 side Up = previous page, Down = next; 1 swapped; 2 side buttons do not turn pages |
 | `frontButtonFollowOrientation` | boolean, or integer (non-zero = on) | when on, the front navigation axis flips while the screen renders inverted portrait or landscape counter-clockwise, so it matches the rotated hint labels |
 

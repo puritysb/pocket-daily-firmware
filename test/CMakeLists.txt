@@ -47,6 +47,12 @@ target_compile_options(crosspoint_test_common INTERFACE
 enable_testing()
 include(GoogleTest)
 
+file(GLOB OT_SHAPER_SOURCES CONFIGURE_DEPENDS ${REPO_ROOT}/lib/OtShaper/*.cpp)
+set(OT_SHAPER_INCLUDE_DIR ${REPO_ROOT}/lib/OtShaper)
+add_library(reader_shaping STATIC ${OT_SHAPER_SOURCES}
+  ${REPO_ROOT}/lib/EpdFont/ComplexShaper.cpp ${REPO_ROOT}/lib/EpdFont/FlashBlobCache.cpp)
+target_include_directories(reader_shaping PRIVATE ${REPO_ROOT}/test/complex_shaper/stubs
+  ${REPO_ROOT}/lib/EpdFont ${REPO_ROOT}/lib/Utf8 ${OT_SHAPER_INCLUDE_DIR})
 add_subdirectory(streaming_json_parser)
 add_subdirectory(release_json_parser)
 add_subdirectory(differential_rounding)
@@ -153,3 +159,9 @@ add_subdirectory(opds_http_transport)
 add_subdirectory(pocket_agenda)
 
 add_subdirectory(reading_shelf)
+add_subdirectory(reader_session)
+
+add_subdirectory(ot_shaper)
+add_subdirectory(complex_shaper)
+add_subdirectory(indic_text)
+add_subdirectory(flash_blob_cache)

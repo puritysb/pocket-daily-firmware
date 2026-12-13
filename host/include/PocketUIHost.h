@@ -162,6 +162,10 @@ int32_t pdui_set_recent_cover(pdui_context* context, uint32_t index, const uint8
 // Connected snapshot header layout advertised by homeInterfaces >= 5.
 int32_t pdui_set_template_headers(pdui_context* context, uint32_t enabled) PDUI_NOEXCEPT;
 // Select the presentation advertised by a connected reader. Offline samples use the current layout.
+// Physical readers advertise homeNavigation separately to keep revision 7 button geometry.
+int32_t pdui_set_more_key(pdui_context* context, uint32_t enabled) PDUI_NOEXCEPT;
+// X4 Classic shares X4 geometry and revision, but has two front rockers.
+int32_t pdui_set_classic_keys(pdui_context* context, uint32_t enabled) PDUI_NOEXCEPT;
 int32_t pdui_set_interface_revision(pdui_context* context, uint32_t revision) PDUI_NOEXCEPT;
 // Row in the expanded Home carousel, and YYYYMMDD (0 uses today). Local preview only.
 int32_t pdui_set_home_selection(pdui_context* context, uint32_t row, uint32_t date) PDUI_NOEXCEPT;

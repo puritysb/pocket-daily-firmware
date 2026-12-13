@@ -653,7 +653,10 @@ namespace {
 constexpr int kTouchActionInset = 6;
 constexpr int kTouchActionTopInset = 4;
 
-int touchActionCount(const TouchActionLayout layout) { return layout == TouchActionLayout::FullWidth ? 1 : 4; }
+int touchActionCount(const TouchActionLayout layout) {
+  if (layout == TouchActionLayout::Navigation) return 3;
+  return layout == TouchActionLayout::FullWidth ? 1 : 4;
+}
 
 int touchActionColumns(const GfxRenderer& renderer, const TouchActionLayout layout) {
   if (layout == TouchActionLayout::Adaptive && renderer.getScreenWidth() < renderer.getScreenHeight()) return 2;
@@ -661,6 +664,7 @@ int touchActionColumns(const GfxRenderer& renderer, const TouchActionLayout layo
 }
 
 int touchActionRowHeight(const GfxRenderer& renderer, const TouchActionLayout layout) {
+  if (layout == TouchActionLayout::Navigation) return 88;
   const int lineHeight = renderer.getLineHeight(UI_12_FONT_ID);
   return layout == TouchActionLayout::FourSlots ? std::max(52, lineHeight + 28) : std::max(56, lineHeight * 2 + 14);
 }

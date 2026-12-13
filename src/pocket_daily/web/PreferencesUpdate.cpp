@@ -50,6 +50,10 @@ bool parsePreferences(const char* json, const size_t length, const PreferenceLim
     error = "Invalid pocketAppConnection";
     return false;
   }
+  if (!readRange(doc["libraryView"], 0, 1, parsed.hasLibraryView, parsed.libraryView)) {
+    error = "Invalid libraryView";
+    return false;
+  }
   if (!readRange(doc["startupApp"], 0, limits.startupAppCount - 1, parsed.hasStartupApp, parsed.startupApp)) {
     error = "Invalid startupApp";
     return false;

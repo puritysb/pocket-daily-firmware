@@ -11,6 +11,7 @@
 #include "pocket_daily/BuildFailureLog.h"
 #include "pocket_daily/FirmwareIdentity.h"
 #include "pocket_daily/ReaderPerf.h"
+#include "pocket_daily/boot/LabSession.h"
 #include "pocket_daily/boot/TrialLease.h"
 #include "pocket_daily/nearby_sync/ExchangeWindow.h"
 #include "pocket_daily/nearby_sync/WifiSetup.h"
@@ -50,6 +51,10 @@ String buildStatusJson(const StatusInputs& in) {
   char deviceId[9];
   snprintf(deviceId, sizeof(deviceId), "%08lX", static_cast<unsigned long>(ESP.getEfuseMac() & 0xFFFFFFFFUL));
   doc["deviceID"] = deviceId;
+#ifdef POCKET_READER_LAB
+  doc["readerLab"] = 1;
+  doc["labReading"] = PocketDaily::LabSession::result();
+#endif
   doc["sessionEnd"] = isSyncProfile(in.profile);
   doc["wifiSetup"] = isSyncProfile(in.profile) ? 1 : 0;
   if (Pocket::NearbySync::WifiSetup::current().requestId[0]) {
@@ -74,7 +79,8 @@ String buildStatusJson(const StatusInputs& in) {
   if (in.screenPresentation) doc["screenPresentation"] = 1;
   if (in.layoutInputs && isSyncProfile(in.profile)) {
     doc["layoutInputs"] = 2;
-    doc["homeInterfaces"] = gpio.hasTouchPanel() ? 9 : 7;
+    doc["homeInterfaces"] = gpio.hasTouchPanel() ? 10 : 7;
+    doc["homeNavigation"] = 1;
     doc["agenda"] = 1;
     doc["readingShelf"] = 1;
     doc["fullScreenSleepCover"] = 2;
@@ -109,7 +115,7 @@ String buildStatusJson(const StatusInputs& in) {
   if (isSyncProfile(in.profile)) doc["readerFiles"] = 4;
   // GET/POST /api/pocket/v1/reading (docs/reading-progress-v1.md), Sync profiles only.
   if (isSyncProfile(in.profile)) doc["readingProgress"] = 1;
-#ifdef POCKET_EXPERIMENTAL_READER_TOOLS
+#ifdef POCKET_READER_TOOLS
   // GET /api/pocket/v1/clippings and POST /api/pocket/v1/clippings/delete, private AP only.
   if (in.profile == Profile::POCKET_SYNC) doc["clippings"] = 1;
 #if FREEINK_DEVICE_STICKY
@@ -119,7 +125,10 @@ String buildStatusJson(const StatusInputs& in) {
 #endif
   // GET /api/fonts, POST /api/fonts/delete and font-only /api/settings
   // (docs/reader-fonts-v1.md), Same Wi-Fi companion only.
-  if (in.profile == Profile::COMPANION) doc["readerFonts"] = 1;
+  if (in.profile == Profile::COMPANION) {
+    doc["readerFonts"] = 1;
+    doc["scriptFonts"] = 1;
+  }
   doc["uptime"] = millis() / 1000;
   doc["device"] = gpio.deviceModel();
   // Diagnoses a silent reboot during private-AP startup: the last runtime

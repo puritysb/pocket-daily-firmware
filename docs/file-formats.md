@@ -6,7 +6,9 @@ All POD fields are written in the ESP32 little-endian representation used by
 
 ## `book.bin`
 
-### Version 10
+### Version 128
+
+The fork reserves 128 for the added spine direction byte. Opening an older cache rebuilds metadata. Reading position and section layout keep their existing formats.
 
 `book.bin` stores EPUB metadata plus lookup tables for spine and TOC entries.
 The current firmware writes this version from `BookMetadataCache`.
@@ -18,7 +20,7 @@ import std.mem;
 import std.string;
 import std.core;
 
-#define EXPECTED_VERSION 10
+#define EXPECTED_VERSION 128
 #define MAX_STRING_LENGTH 65535
 
 struct String {
@@ -39,6 +41,7 @@ struct Metadata {
     String language [[comment("Book language code")]];
     String coverItemHref [[comment("Path to cover image")]];
     String textReferenceHref [[comment("Path to guided first text reference")]];
+    u8 progression [[comment("0 default, 1 ltr, 2 rtl")]];
 };
 
 struct SpineEntry {
@@ -320,11 +323,12 @@ changing their cached word-style flags and page layout.
 
 ### Version 44
 
-> Pocket Daily writes finalized sections as fork-private **v138**, incorporating
+> Pocket Daily writes finalized sections as fork-private **v141**, incorporating
 > CrossPoint 1.6.5 (upstream v44) with these additions (v137 removed the former
 > `bilingualViewMode` byte that sat before `pageCount`; v138 keeps v137's bytes
 > and invalidates layouts made while built-in bold-italic faces existed — the
-> CrossPoint 2.0.0 base renders bold-italic with the bold face):
+> CrossPoint 2.0.0 base renders bold-italic with the bold face). v139 rebuilt layouts
+> after reader-font eviction. v141 rebuilds complex-script line breaks and advances.
 > - Five header LUT pointers cover pages, anchors, paragraphs, list items and visible text offsets.
 > - Every page record retains the `u32 textOffset` prefix used by the app's raw DOM coordinates.
 > - Packed text blocks and page links use the upstream layout; visible offsets count rendered text

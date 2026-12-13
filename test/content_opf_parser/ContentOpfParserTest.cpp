@@ -135,3 +135,20 @@ TEST(ContentOpfParserCover, ReadingParserStillOpensManifestCache) {
   EXPECT_EQ(Storage.writeOpens, 1);
   EXPECT_EQ(Storage.readOpens, 1);
 }
+
+TEST(ContentOpfParserMetadata, SpineProgressionOverridesLanguage) {
+  for (const auto dir : {"default", "rtl", "ltr", "unknown"}) {
+    const std::string xml = std::string("<package><spine page-progression-direction=\"") + dir + "\"/></package>";
+    ContentOpfParser parser("", "", xml.size(), nullptr);
+    parse(parser, xml);
+    EXPECT_EQ(PageProgression::rightToLeft(parser.progression, "ja"), std::string_view(dir) == "rtl");
+    EXPECT_EQ(PageProgression::rightToLeft(parser.progression, "ar"), std::string_view(dir) != "ltr");
+  }
+}
+
+TEST(ContentOpfParserMetadata, DirectionRespectsScriptBeforeLanguage) {
+  for (const auto tag : {"ar", "he-IL", "iw", "UR_pk", "yi", "ps", "fas", "ku-Arab", "az_Arab_IR", "und-Hebr"})
+    EXPECT_TRUE(PageProgression::rightToLeft(PageProgression::Direction::Default, tag)) << tag;
+  for (const auto tag : {"", "arm", "ar-Latn", "he_latn_IL", "ku", "pa-Guru", "ja", "ko", "zh-Hant", "fr"})
+    EXPECT_FALSE(PageProgression::rightToLeft(PageProgression::Direction::Default, tag)) << tag;
+}

@@ -11,6 +11,7 @@
 #include <nvs.h>
 
 #include "CrossPointSettings.h"
+#include "pocket_daily/boot/LabSession.h"
 #ifdef ENABLE_RTC_PROBE_ARENA
 #include <HalGPIO.h>
 #include <esp_sleep.h>
@@ -299,6 +300,9 @@ void loadFailed(std::string_view path) {
   }
 }
 void observe(EpubReaderActivity& reader, std::string_view path) {
+#ifdef POCKET_READER_LAB
+  LabSession::observe(reader, path);
+#endif
   if (timerResume) {
     if (path != fixture || activityManager.renderCount() == lastRender) return;
     bool turn = false;
@@ -397,6 +401,9 @@ void observe(EpubReaderActivity& reader, std::string_view path) {
     fail();
 }
 void loop() {
+#ifdef POCKET_READER_LAB
+  LabSession::loop();
+#endif
   if (!running) return;
   switch (current.stage) {
     case Stage::Leaving:

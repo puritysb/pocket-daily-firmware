@@ -304,9 +304,9 @@ bool validLayoutInputs(const LayoutInputs& s) {
       h.batteryPercent > 100 || s.book.percent < -1 || s.book.percent > 100)
     return false;
   // Unset glance is a valid reading state. Rolled glances keep saved metadata;
-  // use the existing strict field validator for every non-empty snapshot.
+  // only the preview may lack a current temperature after midnight.
   if (s.glance.savedEpoch) {
-    if (!AppGlance::valid(s.glance)) return false;
+    if (!AppGlance::validForPreview(s.glance)) return false;
   } else if (s.glance.glance.valid || s.glance.glance.weather.valid || s.glance.glance.eventCount)
     return false;
   return s.word.cardId[0] && strcmp(s.word.module, "local") == 0;

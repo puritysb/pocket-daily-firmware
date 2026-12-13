@@ -53,6 +53,7 @@ class ChapterHtmlSlimParser {
   bool extraParagraphSpacing;
   int8_t characterSpacing = 0;
   uint8_t wordSpacingPercent = 100;
+  bool koreanDefault = false;
   uint8_t paragraphAlignment;
   uint16_t viewportWidth;
   uint16_t viewportHeight;

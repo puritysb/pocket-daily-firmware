@@ -25,7 +25,9 @@
 #include "activities/settings/OtaUpdateActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "pocket_daily/boot/LabSession.h"
 #include "pocket_daily/home/HomeDrawing.h"
+#include "pocket_daily/home/ShelfCover.h"
 #include "pocket_daily/live_studio/NetHealth.h"
 #include "pocket_daily/nearby_sync/WifiSetup.h"
 #include "pocket_daily/preview/LayoutInputsDevice.h"
@@ -94,6 +96,7 @@ void CrossPointWebServerActivity::onEnter() {
     LOG_DBG("WEBACT", "Free heap after SD font cache release: %d bytes", ESP.getFreeHeap());
   }
 
+  PocketDaily::Home::prepareLibrarySuggestion();
   // Reset state
   state = WebServerActivityState::MODE_SELECTION;
   networkMode = NetworkMode::JOIN_NETWORK;
@@ -104,7 +107,7 @@ void CrossPointWebServerActivity::onEnter() {
   nearbyHandoffAt = 0;
   privateApLastActivityAt = 0;
   lastNearbyAuthenticated = false;
-  updateCheckHandoff = false;
+  preRadioHandoff = false;
   nearbyStartResult.store(NearbyStartResult::IDLE, std::memory_order_release);
   nearbyCancelRequested.store(false, std::memory_order_release);
   nearbyStartTask = nullptr;
@@ -193,7 +196,7 @@ void CrossPointWebServerActivity::startUpdateCheck() {
     returnToLaunchOrigin();
     return;
   }
-  updateCheckHandoff = true;
+  preRadioHandoff = true;
   activityManager.replaceActivity(std::move(updateCheck));
 }
 
@@ -211,10 +214,10 @@ void CrossPointWebServerActivity::onExit() {
   // retained Hotspot Mode frame on screen and every button unresponsive.
   // ESP.restart() tears all radio tasks down as part of reset, and doing it
   // before any driver shutdown keeps this user action bounded.
-  // Exception: the hand-off to the update check happens from the idle menu,
-  // before BLE, Wi-Fi or the server started, so the ordinary teardown below
-  // is a no-op and the OTA activity owns the next restart.
-  if (launchMode == WebServerLaunchMode::POCKET_NEARBY_SYNC && !updateCheckHandoff) {
+  // The update checker and the enrolled reading trial can take over from
+  // the idle menu before any radio starts. Restarting here would discard
+  // the queued activity and consume the one-shot trial without opening a book.
+  if (launchMode == WebServerLaunchMode::POCKET_NEARBY_SYNC && !preRadioHandoff) {
     HalSystem::setCrashBreadcrumb("nearby:exit-restart");
     silentRestartToPocketDaily();
 #ifndef ENABLE_TERMINAL_BLE_STANDBY
@@ -321,6 +324,12 @@ void CrossPointWebServerActivity::onNetworkModeSelected(const NetworkMode mode) 
   }
 
   if (mode == NetworkMode::JOIN_NETWORK) {
+#ifdef POCKET_READER_LAB
+    if (!firstSetup && WiFi.getMode() == WIFI_MODE_NULL && PocketDaily::LabSession::start()) {
+      preRadioHandoff = true;
+      return;
+    }
+#endif
     // STA mode - launch WiFi selection
     LOG_DBG("WEBACT", "Turning on WiFi (STA mode)...");
     WiFi.mode(WIFI_STA);
@@ -770,6 +779,27 @@ void CrossPointWebServerActivity::loop() {
 
   // Handle different states
   if (state == WebServerActivityState::SERVER_RUNNING) {
+    // A retained Home is still owned by Sync. Only act on a completed
+    // paint, never on a transfer overlay or while a client is publishing.
+    float touchX = 0;
+    float touchY = 0;
+    if (gpio.hasTouchPanel() && gpio.wasTouchTap(touchX, touchY) && presentation.screen.isHomePreview() &&
+        !presentation.busy() && transferDisplay.phase == PocketDaily::Web::TransferPhase::Idle && webServer &&
+        webServer->contentPresentationAllowed() && !webServer->shouldEndSession()) {
+      uint32_t book = 0;
+      {
+        RenderLock lock;
+        const auto orientation = renderer.getOrientation();
+        renderer.setOrientation(GfxRenderer::Orientation::Portrait);
+        if (mappedInput.wasScreenTapped(tapX, tapY)) book = presentation.screen.bookAt(tapX, tapY);
+        renderer.setOrientation(orientation);
+      }
+      if (book) {
+        state = WebServerActivityState::SHUTTING_DOWN;
+        silentRestartToPreviewBook(book);
+        return;
+      }
+    }
     // Consume each GPIO edge once. A Home preview's Home button ends Sync;
     // Back from a card or Daily Brief dismisses only that presentation.
     // A queued action keeps serving clients until its paint has finished.
@@ -906,7 +936,16 @@ void CrossPointWebServerActivity::loop() {
         transferDisplayAt = millis();
         requestUpdate();
       }
+      if (presentation.screen.isHomePreview() && webServer->presentationTransportIdle() &&
+          transferDisplay.phase == PocketDaily::Web::TransferPhase::Idle &&
+          presentation.screen.clockRefreshDue(halClock.companionTime(time(nullptr)).epoch / 60)) {
+        RenderLock lock;
+        presentation.enqueueScreen(PocketDaily::Screen::Surface::Home, presentation.screen.receipt().generation,
+                                   renderer);
+      }
       if (presentation.preparationPending() && webServer->presentationTransportIdle()) {
+        if (presentation.screen.isHomePreview())
+          presentation.screen.clockRefreshDue(halClock.companionTime(time(nullptr)).epoch / 60);
         RenderLock lock;
         if (presentation.service(renderer, ESP.getFreeHeap(), ESP.getMaxAllocHeap())) requestUpdate();
       }

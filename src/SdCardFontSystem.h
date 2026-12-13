@@ -68,7 +68,7 @@ class SdCardFontSystem {
   /// reader selection. All supported book languages use the same flattened
   /// family, so callers never need to ask the user to choose a script font.
   /// Falls back to the saved reader font when the automatic pack is absent.
-  int ensureAutomaticReaderFontLoaded(GfxRenderer& renderer);
+  int ensureAutomaticReaderFontLoaded(GfxRenderer& renderer, bool korean = false, const char* scriptFamily = nullptr);
 
   /// Font ID of the currently-loaded SD family (0 if none). Lets callers that
   /// want to avoid single-slot unload/reload churn test the resident font

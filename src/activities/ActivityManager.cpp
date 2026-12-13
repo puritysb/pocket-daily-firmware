@@ -142,7 +142,8 @@ void ActivityManager::loop() {
   }
 
   if (!enteringSleep && currentActivity) {
-    if (!currentActivity->isHomeActivity() && mappedInput.wasHomeGesture()) {
+    if (mappedInput.wasHomeGesture() &&
+        (!currentActivity->isHomeActivity() || SETTINGS.startupApp == CrossPointSettings::STARTUP_POCKET_DAILY)) {
       if (currentActivity->handleHomeGesture()) {
         return;
       }
@@ -203,7 +204,7 @@ void ActivityManager::loop() {
       if (stackActivities.empty()) {
         LOG_DBG("ACT", "No more activities on stack, going home");
         lock.unlock();  // goHome may acquire its own lock
-        goHome();
+        goToDefaultHome();
         continue;  // Will launch goHome immediately
 
       } else {

@@ -22,6 +22,7 @@ inline constexpr uint32_t kRebootTargetMax = kRebootTargetPocketNearbySync;
 void begin(GfxRenderer& renderer, const bool& deepSleepInProgress);
 
 // Embedded PocketSansJP subset to the SD font store, revision-gated.
+void installKoreanFont();
 void installJapaneseFont();
 
 // Boot-time init split in two to preserve ordering: the net-health ring

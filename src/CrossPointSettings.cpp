@@ -1,5 +1,6 @@
 #include "CrossPointSettings.h"
 
+#include <BoardConfig.h>
 #include <I18n.h>
 #include <Logging.h>
 #include <ObfuscationUtils.h>
@@ -18,6 +19,21 @@
 #include "util/PluginLocations.h"
 
 namespace {
+constexpr bool usesClickSleep() {
+  using BoardConfig::Board;
+  switch (BoardConfig::DEFAULT_DEVICE.board) {
+    case Board::XteinkX3:
+    case Board::XteinkX3Uc8279:
+    case Board::XteinkX4:
+    case Board::XteinkX4Classic:
+    case Board::XteinkX4Pro:
+    case Board::Sticky:
+    case Board::EegoA4:
+      return true;
+    default:
+      return false;
+  }
+}
 
 // Stack buffer for "<key>_obf" key construction — avoids a std::string
 // allocation per obfuscated setting on every save and load.
@@ -30,6 +46,11 @@ void copyToField(char* dest, const char* src, const size_t maxLen) {
 }
 
 }  // namespace
+
+CrossPointSettings::CrossPointSettings() {
+  if (usesClickSleep()) shortPwrBtn = SLEEP;
+  if (BoardConfig::isX4Pro()) doubleClickPwrLight = 0;
+}
 
 void CrossPointSettings::validateFrontButtonMapping(CrossPointSettings& settings) {
   const uint8_t mapping[] = {settings.frontButtonBack, settings.frontButtonConfirm, settings.frontButtonLeft,
@@ -65,6 +86,7 @@ uint8_t CrossPointSettings::sleepTimeoutEnumToMinutes(const uint8_t legacyValue)
 
 void CrossPointSettings::toJson(JsonDocument& doc) const {
   const CrossPointSettings& s = *this;
+  doc["languageAlignmentV1"] = true;
 
   for (const auto& info : getSettingsList()) {
     if (!info.key) continue;
@@ -85,6 +107,9 @@ void CrossPointSettings::toJson(JsonDocument& doc) const {
     }
   }
 
+  // Dynamic shortcut rows have no valuePtr. Persist the wire IDs, not UI slots.
+  doc["longPressMenuFunction"] = longPressMenuFunction;
+  doc["shortPwrBtn"] = shortPwrBtn;
   // Front button remap — managed by RemapFrontButtons sub-activity, not in SettingsList.
   doc["frontButtonBack"] = frontButtonBack;
   doc["frontButtonConfirm"] = frontButtonConfirm;
@@ -93,6 +118,8 @@ void CrossPointSettings::toJson(JsonDocument& doc) const {
   // Font family and size — both use dynamic getter/setters in SettingsList (the
   // option lists depend on the SD font registry), so the generic loop skips them.
   doc["fontFamily"] = fontFamily;
+  if (usesClickSleep()) doc[PocketDaily::SettingsMigration::kClickSleepKey] = 1;
+  doc["libraryView"] = libraryView;
   doc["fontSize"] = fontPointSize;
   // SD card font family name — not in SettingsList, save manually
   if (sdFontFamilyName[0] != '\0') {
@@ -183,6 +210,28 @@ bool CrossPointSettings::fromJson(JsonVariantConst doc) {
     }
   }
 
+  if (!BoardConfig::hasHomeKey()) {
+    const uint8_t hold = doc["longPressMenuFunction"] | longPressMenuFunction;
+    if (hold <= LP_MENU_FOOTNOTES) longPressMenuFunction = hold;
+    const uint8_t press = doc["shortPwrBtn"] | shortPwrBtn;
+    if (!BoardConfig::hasTouch()) {
+      if (press <= FOOTNOTES || press == CREATE_CLIPPING) shortPwrBtn = press;
+    } else {
+      if (press <= PWR_CONFIRM || (press >= PWR_BOOKMARK && press <= PWR_READER_MENU)) shortPwrBtn = press;
+    }
+  }
+  // Earlier files saved 0 even when the user never selected justification.
+  if (doc["languageAlignmentV1"].isNull() && paragraphAlignment == JUSTIFIED) {
+    paragraphAlignment = LANGUAGE_DEFAULT;
+    needsResave = true;
+  }
+  const bool marked = !doc[PocketDaily::SettingsMigration::kClickSleepKey].isNull();
+  if (PocketDaily::SettingsMigration::adoptClickSleep(usesClickSleep(), marked, shortPwrBtn)) {
+    shortPwrBtn = SLEEP;
+    if (BoardConfig::isX4Pro()) doubleClickPwrLight = 0;
+  }
+  if (usesClickSleep() && !marked) needsResave = true;
+
   // Plugin System did not exist in older settings files. Preserve the behavior
   // of users who already have SD plugins installed, while keeping the new
   // default disabled on clean installs.
@@ -194,9 +243,13 @@ bool CrossPointSettings::fromJson(JsonVariantConst doc) {
   // Long-press values from fork builds that carried the retired Bilingual Toggle.
   {
     const uint8_t migrated = PocketDaily::SettingsMigration::longPressFromFile(
-        longPressMenuFunction, !doc["startupApp"].isNull(),
-        !doc[PocketDaily::SettingsMigration::kLongPressOrderKey].isNull());
-    if (migrated != longPressMenuFunction) {
+        longPressMenuFunction,
+        !doc["startupApp"].isNull() && doc[PocketDaily::SettingsMigration::kLongPressOrderKey].isNull(),
+        doc[PocketDaily::SettingsMigration::kLongPressOrderKey] == 1);
+    if (!BoardConfig::hasHomeKey() && migrated == LP_MENU_READER_MENU) {
+      longPressMenuFunction = LP_MENU_DISABLED;
+      needsResave = true;
+    } else if (migrated != longPressMenuFunction) {
       longPressMenuFunction = migrated;
       needsResave = true;
     }
@@ -233,6 +286,7 @@ bool CrossPointSettings::fromJson(JsonVariantConst doc) {
     needsResave = true;
   }
   // Front button remap — managed by RemapFrontButtons sub-activity, not in SettingsList.
+  libraryView = (doc["libraryView"] | 0) == 1 ? 1 : 0;
   frontButtonBack = clamp(doc["frontButtonBack"] | (uint8_t)FRONT_HW_BACK, FRONT_BUTTON_HARDWARE_COUNT, FRONT_HW_BACK);
   frontButtonConfirm =
       clamp(doc["frontButtonConfirm"] | (uint8_t)FRONT_HW_CONFIRM, FRONT_BUTTON_HARDWARE_COUNT, FRONT_HW_CONFIRM);
@@ -336,7 +390,7 @@ ReaderRenderSpec CrossPointSettings::readerRenderSpec(const uint16_t viewportWid
   spec.viewportHeight = viewportHeight;
   spec.hyphenationEnabled = hyphenationEnabled != 0;
   spec.embeddedStyle = embeddedStyle != 0;
-  spec.imageRendering = imageRendering;
+  spec.imageRendering = imageRendering == IMAGES_DISPLAY_BW ? static_cast<uint8_t>(IMAGES_DISPLAY) : imageRendering;
   spec.focusReadingEnabled = focusReadingEnabled != 0;
   return spec;
 }

@@ -182,6 +182,10 @@ constexpr uint8_t kDigits[10][7] = {
     {2, 6, 10, 18, 31, 2, 2},     {31, 16, 16, 30, 1, 1, 30}, {14, 16, 16, 30, 17, 17, 14}, {31, 1, 2, 4, 8, 8, 8},
     {14, 17, 17, 14, 17, 17, 14}, {14, 17, 17, 15, 1, 1, 14}};
 
+#ifdef POCKET_READER_LAB
+// QA only, written and sampled under RenderLock, never accessed by HTTP.
+static int probeLeft, probeTop, probeUnit;
+#endif
 // Draws the same split-flap numerals on the standalone clock and Home.
 int drawFlipClock(const GfxRenderer& r, const HomeView& view, const Env& env, int x, int top, int width, int height) {
   const auto& clock = view.clock;
@@ -199,6 +203,11 @@ int drawFlipClock(const GfxRenderer& r, const HomeView& view, const Env& env, in
   }
   const int tile = 8 * unit;
   const int left = x + (width - widthInUnits * unit) / 2;
+#ifdef POCKET_READER_LAB
+  probeLeft = left;
+  probeTop = top;
+  probeUnit = unit;
+#endif
   const bool valid = clock.minute < 1440;
   const int hour = clock.minute / 60;
   const int minute = clock.minute % 60;
@@ -289,12 +298,26 @@ Env fitToPanel(const GfxRenderer& renderer, Env env) {
   return env;
 }
 
+HomeDraw::TouchActionLayout homeLayout(const HomeView& view) {
+  if (view.navigationBar) return HomeDraw::TouchActionLayout::Navigation;
+  return view.adaptiveTouchControls ? HomeDraw::TouchActionLayout::Adaptive : HomeDraw::TouchActionLayout::FourSlots;
+}
+
+void drawHomeBar(GfxRenderer& renderer, const HomeView& view, const Env& env, bool hasViews) {
+  const auto& s = view.strings;
+  if (view.navigationBar) {
+    HomeDraw::drawTouchActions(renderer, env.labels, s.library, s.sync, s.home, nullptr, homeLayout(view));
+    return;
+  }
+  HomeDraw::drawTouchActions(renderer, env.labels, s.home, s.library, hasViews ? s.views : nullptr, s.sync,
+                             homeLayout(view));
+}
+
 void drawDeskClock(GfxRenderer& r, const HomeView& view, const Env& portraitEnv, const int headerHeight,
                    const char* leftAction, const bool hasViews) {
   const Env env = fitToPanel(r, portraitEnv);
   const int w = r.getScreenWidth();
-  const auto layout =
-      view.adaptiveTouchControls ? HomeDraw::TouchActionLayout::Adaptive : HomeDraw::TouchActionLayout::FourSlots;
+  const auto layout = homeLayout(view);
   const int h = view.adaptiveTouchControls ? HomeDraw::touchActionsTop(r, layout) : r.getScreenHeight();
   const int pad = env.metrics.contentSidePadding;
   const int top = w > h ? h / 5 : h * 3 / 10;
@@ -341,10 +364,10 @@ void drawDeskClock(GfxRenderer& r, const HomeView& view, const Env& portraitEnv,
   const auto& s = view.strings;
 
   if (view.touchControls)
-    HomeDraw::drawTouchActions(r, env.labels, s.home, s.library, hasViews ? s.views : nullptr, s.sync, layout);
+    drawHomeBar(r, view, env, hasViews);
   else
-    HomeDraw::drawPocketActionStrip(r, keyLayout(view), env.labels, s.home, view.reading.valid ? s.select : s.library,
-                                    leftAction, s.sync);
+    HomeDraw::drawPocketActionStrip(r, keyLayout(view), env.labels, s.home,
+                                    view.moreKey || view.reading.valid ? s.select : s.library, leftAction, s.sync);
 }
 }  // namespace
 
@@ -415,6 +438,7 @@ void drawRecentBooks(GfxRenderer& r, const HomeView& view, const Env& env, const
   for (int i = 0; i < count; ++i) {
     const auto& book = view.recentBooks[i];
     const int bx = x + (i % columns) * (cellW + gap), by = top + (i / columns) * (cellH + gap);
+    if (view.touchTargets) view.touchTargets->books.set(i, bx, by, cellW, cellH, book.pathKey);
     int textX = bx + 14;
     int textW = cellW - 28;
     r.drawLine(bx + 12, by + cellH, bx + cellW, by + cellH, 1, true);
@@ -483,6 +507,16 @@ int drawMonthGrid(const GfxRenderer& r, const HomeView& view, const Env& env, co
     if (*weekday == '|') ++weekday;
   }
   const int first = calendarWeekday(year, month), days = calendarDays(year, month);
+  if (view.touchTargets) {
+    auto& target = *view.touchTargets;
+    target.gridX = x;
+    target.gridY = gridTop + smallH + 8;
+    target.cellW = cellW;
+    target.cellH = cellH;
+    target.first = first;
+    target.days = days;
+    target.month = date / 100 * 100;
+  }
   for (int d = 1; d <= days; ++d) {
     const int index = first + d - 1, bx = x + (index % 7) * cellW, by = gridTop + smallH + 8 + (index / 7) * cellH;
     const bool today = static_cast<unsigned>(d) == highlightedDay;
@@ -578,8 +612,7 @@ void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& deviceEn
   const Env env = fitToPanel(renderer, deviceEnv);
   const auto& m = env.metrics;
   const auto& s = view.strings;
-  const auto touchLayout =
-      view.adaptiveTouchControls ? HomeDraw::TouchActionLayout::Adaptive : HomeDraw::TouchActionLayout::FourSlots;
+  const auto touchLayout = homeLayout(view);
   const OverviewRow* rows = view.rows;
   const int n = view.count;
   const int w = renderer.getScreenWidth();
@@ -640,6 +673,50 @@ void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& deviceEn
   using HomeDraw::drawWrappedFixed;
   using HomeDraw::formatWeatherSnapshotDate;
 
+  if (view.touchTargets) *view.touchTargets = {};
+  if (view.choosingView && view.settingsLabel) {
+    renderer.clearScreen();
+    const int titleFont = env.labels.resolve(s.home, UI_12_FONT_ID);
+    renderer.drawText(titleFont, pad, headerY + 8, s.home, true, EpdFontFamily::BOLD);
+    int y = headerY + renderer.getLineHeight(titleFont) + 32;
+    const int choices = 3 + (sections > 1 ? sections : 0);
+    const int rowHeight = view.touchControls ? 78 : 62;
+    const char* actions[] = {view.settingsLabel, view.filesLabel, view.launcherLabel};
+    for (int i = 0; i < choices; ++i) {
+      const char* label;
+      if (i < 3) {
+        label = actions[i];
+      } else {
+        const auto section = static_cast<Section>(groups[starts[i - 3]]);
+        label = section == Section::Reading    ? s.reading
+                : section == Section::Calendar ? s.calendar
+                : section == Section::Clock    ? s.clock
+                                               : s.study;
+      }
+      const int font = env.labels.resolve(label, UI_12_FONT_ID);
+      const bool selected = !view.touchControls && view.viewChoice == i;
+      if (view.viewTargets) {
+        view.viewTargets[i][0] = y;
+        view.viewTargets[i][1] = y + rowHeight;
+      }
+      if (selected)
+        renderer.fillRect(pad, y, w - 2 * pad, rowHeight, true);
+      else
+        renderer.drawLine(pad, y, w - pad, y);
+      renderer.drawText(font, pad + 14, y + (rowHeight - renderer.getLineHeight(font)) / 2,
+                        renderer.truncatedText(font, label, w - 2 * pad - 28).c_str(), !selected);
+      y += rowHeight;
+      if (i == 2) y += 12;
+    }
+    if (view.touchControls)
+      HomeDraw::drawTouchActions(renderer, env.labels, s.back, nullptr, nullptr, nullptr,
+                                 HomeDraw::TouchActionLayout::FullWidth);
+    else {
+      HomeDraw::drawPocketActionStrip(renderer, keyLayout(view), env.labels, s.back, s.select, s.back, s.sync);
+      HomeDraw::drawPocketSideChevrons(renderer, keyLayout(view));
+    }
+    return;
+  }
   if (view.choosingView && sections > 1) {
     renderer.clearScreen();
     int y = headerY + 12;
@@ -732,7 +809,12 @@ void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& deviceEn
   };
 
   auto drawReading = [&](int x, int y, int cw, int ch) {
-    const int panelBottom = y + ch;
+    if (view.touchTargets) {
+      const bool shelf = selectedShelf >= 0 && view.recentBooks && selectedShelf < view.recentCount;
+      const uint32_t key = shelf ? view.recentBooks[selectedShelf].pathKey : view.openBookKey;
+      view.touchTargets->books.set(shelf ? selectedShelf : 0, x, y, cw, ch, renderReadingSnapshot.valid ? key : 0);
+    }
+    const int panelBottom = y + ch - (pageH > w ? 14 : 0);
     if (!renderReadingSnapshot.valid) {
       // The whole panel says what is missing and names the control below that fixes it.
       y = sectionHeader(x + 12, y + 10, cw - 24, s.continueReading, carouselPosition);
@@ -911,6 +993,12 @@ void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& deviceEn
     }
   };
 
+  if (dashboard && view.calendarBrowsing && view.touchControls) {
+    drawCalendar(renderer, view, env, pad, contentTop, w - 2 * pad, hintTop - contentTop);
+    HomeDraw::drawTouchActions(renderer, env.labels, s.back, nullptr, nullptr, nullptr,
+                               HomeDraw::TouchActionLayout::FullWidth);
+    return;
+  }
   if (dashboard) {
     const int width = w - pad * 2;
     const int height = hintTop - contentTop;
@@ -928,6 +1016,10 @@ void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& deviceEn
       drawDashboardMonth(renderer, view, env, pad + (width - monthW) / 2, monthY, monthW, cellH);
       const int bookY = monthY + monthHeight + spacing;
       renderer.drawLine(pad, bookY - spacing / 2, w - pad, bookY - spacing / 2);
+      if (view.touchTargets) {
+        view.touchTargets->bookTop = bookY;
+        view.touchTargets->bookBottom = hintTop;
+      }
       drawReading(pad, bookY, width, hintTop - bookY);
     } else {
       const int monthW = width / 2 - 20;
@@ -940,11 +1032,11 @@ void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& deviceEn
     }
     if (sidePaging && !view.touchControls) HomeDraw::drawPocketSideChevrons(renderer, keyLayout(view));
     if (view.touchControls)
-      HomeDraw::drawTouchActions(renderer, env.labels, s.home, s.library, sections > 1 ? s.views : nullptr, s.sync,
-                                 touchLayout);
+      drawHomeBar(renderer, view, env, sections > 1);
     else
       HomeDraw::drawPocketActionStrip(renderer, keyLayout(view), env.labels, s.home,
-                                      renderReadingSnapshot.valid ? s.select : s.library, leftAction, s.sync);
+                                      view.moreKey || renderReadingSnapshot.valid ? s.select : s.library, leftAction,
+                                      s.sync);
     return;
   }
 
@@ -960,7 +1052,7 @@ void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& deviceEn
   auto drawPrimary = [&](int x, int y, int cw, int ch) {
     if (n > 0 && (rows[selectedIndex].reading || rows[selectedIndex].shelfIndex >= 0)) {
       if (view.profile.shows(DailyProfile::HomeItem::ClockCompact)) {
-        const int clockMaxH = std::max(84, std::min(156, ch * 24 / 100));
+        const int clockMaxH = std::max(66, std::min(99, ch * 16 / 100));
         const int clockH = drawFlipClock(renderer, view, env, x, y + 6, cw, clockMaxH);
         const int advance = clockH + 18;
         renderer.drawLine(x, y + advance - 6, x + cw, y + advance - 6);
@@ -1017,17 +1109,16 @@ void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& deviceEn
     renderer.drawText(font, pad, y, renderer.truncatedText(font, event, w - 2 * pad).c_str(), true);
   }
   if (view.touchControls) {
-    HomeDraw::drawTouchActions(renderer, env.labels, s.home, s.library, sections > 1 ? s.views : nullptr, s.sync,
-                               touchLayout);
+    drawHomeBar(renderer, view, env, sections > 1);
     return;
   }
   if (sidePaging) HomeDraw::drawPocketSideChevrons(renderer, keyLayout(view));
 
   // Left switches between configured Home sections or opens Library directly.
   HomeDraw::drawPocketActionStrip(renderer, keyLayout(view), env.labels, s.home,
-                                  n == 0                                        ? s.sync
-                                  : readingPage && !renderReadingSnapshot.valid ? s.library
-                                                                                : s.select,
+                                  n == 0                                                         ? s.sync
+                                  : readingPage && !view.moreKey && !renderReadingSnapshot.valid ? s.library
+                                                                                                 : s.select,
                                   leftAction, s.sync);
 }
 
@@ -1133,7 +1224,7 @@ void renderBrief(GfxRenderer& renderer, const BriefView& view, const Env& device
       env.templateHeaders ? std::max(HeaderPainter::BRAND_LOGO_HEIGHT, line12) + 10 : m.headerHeight;
   const bool insetTopCue = view.contentTopInset == PowerWakeCue::insetPowerTabContentTop;
   const int cueWidth = view.contentTopInset == PowerWakeCue::portraitContentTop(PowerWakeCue::Placement::TopBook)
-                           ? PowerWakeCue::topTabWidth
+                           ? w - PowerWakeCue::x3PowerX + PowerWakeCue::topTabWidth / 2
                            : PowerWakeCue::sideTabWidth;
   const int headerWidth = w - (env.templateHeaders && view.contentTopInset && !insetTopCue ? cueWidth : 0);
   const int headerY = insetTopCue ? view.contentTopInset : m.topPadding;
@@ -1474,4 +1565,30 @@ void renderBrief(GfxRenderer& renderer, const BriefView& view, const Env& device
                     renderer.truncatedText(statusFont, view.status, w - pad * 2, EpdFontFamily::BOLD).c_str(), true,
                     EpdFontFamily::BOLD);
 }
+#ifdef POCKET_READER_LAB
+void resetClockProbe() { probeUnit = 0; }
+int sampledMinute(const GfxRenderer& r) {
+  const int u = probeUnit;
+  const auto* pixels = r.getFrameBuffer();
+  if (!pixels || u < 3 || r.getOrientation() != GfxRenderer::Portrait) return -1;
+  int hhmm = 0;
+  for (int i = 0; i < 4; ++i) {
+    uint8_t rows[7]{};
+    for (int row = 0; row < 7; ++row) {
+      for (int col = 0; col < 5; ++col) {
+        const int x = probeLeft + (i * 9 + i / 2 * 2 + col) * u + 3 * u / 2 + u / 2;
+        const int y = probeTop + (2 + row) * u + u / 4;  // above the hinge
+        if (x < 0 || x >= r.getDisplayHeight() || y < 0 || y >= r.getDisplayWidth()) return -2;
+        const int offset = (r.getDisplayHeight() - 1 - x) * r.getDisplayWidthBytes() + y / 8;
+        if (pixels[offset] & (128 >> (y % 8))) rows[row] |= 1u << (4 - col);
+      }
+    }
+    int digit = 0;
+    while (digit < 10 && memcmp(rows, kDigits[digit], 7) != 0) ++digit;
+    if (digit == 10) return -2;
+    hhmm = hhmm * 10 + digit;
+  }
+  return hhmm / 100 < 24 && hhmm % 100 < 60 ? hhmm / 100 * 60 + hhmm % 100 : -2;
+}
+#endif
 }  // namespace PocketDaily::Home

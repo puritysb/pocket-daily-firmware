@@ -19,9 +19,9 @@ in `EpubReaderActivity.cpp` also attempts to move the cache to preserve progress
 
 | File | Version |
 |---|---|
-| `book.bin` | `BOOK_CACHE_VERSION` in `BookMetadataCache.cpp` (currently **10**) |
+| `book.bin` | `BOOK_CACHE_VERSION` in `BookMetadataCache.cpp` (currently **128**, fork-private) |
 | `section.bin` — incremental upstream baseline | **44** (CrossPoint 1.6.5) |
-| `section.bin` — **this fork** | **138** |
+| `section.bin` — **this fork** | **141** |
 
 The fork's section format differs from upstream's (incremental trailer, page text offsets); it numbers itself in the **reserved 128–255
 range** rather than `upstream + 1`. Upstream keeps incrementing 27→28→…; a
@@ -74,7 +74,9 @@ runs measure differently and every section cache is rebuilt.
 
 v139 rebuilds layouts whose reader font was evicted while drawing a chapter title.
 
-The next fork-specific finalized format must use `140`, not an upstream version number or
+v141 rebuilds complex-script line breaks and advances. Record bytes are unchanged.
+
+The next fork-specific finalized format must use `141`, not an upstream version number or
 the `0xFF` partial sentinel.
 
 ## What else invalidates a cache

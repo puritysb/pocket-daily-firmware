@@ -30,6 +30,7 @@
 #include "components/icons/search32.h"
 #include "fontIds.h"
 #include "pocket_daily/home/HomeCover.h"
+#include "pocket_daily/home/ShelfCover.h"
 #include "util/BookCacheUtils.h"
 #include "util/BookProgress.h"
 #ifdef ENABLE_DEV_REMOTE_FLASH
@@ -40,7 +41,7 @@ namespace fui = freeink::ui;
 
 namespace {
 constexpr int SIDE_PADDING = 12;
-constexpr int SHELF_THUMB_HEIGHT = 192;
+using PocketDaily::Home::SHELF_THUMB_HEIGHT;
 
 // Side clearance for the footer text in the panel's bottom corners.
 int bottomCornerClearance() {
@@ -101,13 +102,13 @@ void LibraryListActivity::onEnter() {
   app.on(ACTION_SEARCH, &LibraryListActivity::searchActionTrampoline, this);
   app.on(ACTION_BACK, &LibraryListActivity::backActionTrampoline, this);
   app.on(ACTION_OPTIONS, &LibraryListActivity::optionsActionTrampoline, this);
-  layout = preferredLayout;
+  layout = SETTINGS.libraryView == 1 ? Layout::List : Layout::Covers;
 #ifdef ENABLE_DEV_REMOTE_FLASH
   // This existing diagnostic measures the text viewport and its drawn rows.
   if (PocketDaily::DevCapture::libraryTrialActive()) layout = Layout::List;
 #endif
   if (layout == Layout::Covers) {
-    // Six visible slots and reusable widget props outlive the render stack.
+    // Visible slots and reusable widget props outlive the render stack.
     coverShelf = makeUniqueNoThrow<CoverShelf>();
     if (!coverShelf) LOG_ERR("LIB", "OOM: cover shelf (%u bytes)", unsigned(sizeof(CoverShelf)));
   }
@@ -135,6 +136,7 @@ void LibraryListActivity::onEnter() {
     LOG_ERR("LIB", "index was built without duplicate detection");
   }
   resolvePinned();
+  if (showingCovers() && listCount() > 0) activeNav().selected = 1;
   // Metadata can contain scripts absent from the built-in UI faces. The
   // Library owns a single bounded glyph provider until exit; no reader font
   // selection or saved settings change, and no full-family prewarm is needed.
@@ -553,7 +555,12 @@ void LibraryListActivity::toggleLayout() {
     layout = Layout::Covers;
     restoreExpandedList();
   }
-  preferredLayout = layout;
+  const auto previous = SETTINGS.libraryView;
+  SETTINGS.libraryView = layout == Layout::List ? 1 : 0;
+  if (!SETTINGS.saveToFile()) {
+    SETTINGS.libraryView = previous;
+    LOG_ERR("LIB", "Cannot persist library view");
+  }
   activeNav().requestSelection(ringPos());
   closeRouting();
   requestUpdate();
@@ -775,7 +782,7 @@ void LibraryListActivity::handleBackAction() {
     requestUpdate();
   } else if (groupsCollapsed) {
     restoreExpandedList();
-  } else if (!tabsFocused() && !degraded) {
+  } else if (!tabsFocused() && !degraded && !(showingCovers() && mappedInput.hasTouch())) {
     // Keep the current list and viewport while returning focus to the tabs.
     nav.selected = 0;
     requestUpdate();
@@ -843,12 +850,12 @@ bool LibraryListActivity::handleCustomInput() {
   if (showingCovers()) {
     const auto swipe = mappedInput.wasSwipe();
     const int count = listCount();
-    if (count > 0 && swipe == MappedInputManager::SwipeDir::Up) {
-      moveRingTo(ButtonNavigator::nextPageIndex(selectedEntry(), count, COVERS_PER_PAGE) + 1);
+    if (count > 0 && (swipe == MappedInputManager::SwipeDir::Up || swipe == MappedInputManager::SwipeDir::Left)) {
+      moveRingTo(ButtonNavigator::nextPageIndex(selectedEntry(), count, 1) + 1);
       return true;
     }
-    if (count > 0 && swipe == MappedInputManager::SwipeDir::Down) {
-      moveRingTo(ButtonNavigator::previousPageIndex(selectedEntry(), count, COVERS_PER_PAGE) + 1);
+    if (count > 0 && (swipe == MappedInputManager::SwipeDir::Down || swipe == MappedInputManager::SwipeDir::Right)) {
+      moveRingTo(ButtonNavigator::previousPageIndex(selectedEntry(), count, 1) + 1);
       return true;
     }
   }
@@ -906,7 +913,7 @@ void LibraryListActivity::navigateButtons() {
   });
   buttonNavigator.onPreviousPress([this, count] {
     if ((!navigationStartedOnTabs || degraded) && count > 0) {
-      moveRingTo(ringPos() <= 1 ? count : ringPos() - 1);
+      moveRingTo(ringPos() <= 1 && (degraded || showingCovers()) ? count : ringPos() - 1);
     }
   });
   // Search is an activation: defer it so holding Previous can still step tabs.
@@ -921,8 +928,7 @@ void LibraryListActivity::navigateButtons() {
       activeNav().selected = 0;
       stepTab(1);
     } else if (count > 0) {
-      moveRingTo(ButtonNavigator::nextPageIndex(selectedEntry(), count,
-                                                showingCovers() ? COVERS_PER_PAGE : activeNav().pageRows()) +
+      moveRingTo(ButtonNavigator::nextPageIndex(selectedEntry(), count, showingCovers() ? 1 : activeNav().pageRows()) +
                  1);
     }
   });
@@ -931,9 +937,8 @@ void LibraryListActivity::navigateButtons() {
       activeNav().selected = 0;
       stepTab(-1);
     } else if (count > 0) {
-      moveRingTo(ButtonNavigator::previousPageIndex(selectedEntry(), count,
-                                                    showingCovers() ? COVERS_PER_PAGE : activeNav().pageRows()) +
-                 1);
+      moveRingTo(
+          ButtonNavigator::previousPageIndex(selectedEntry(), count, showingCovers() ? 1 : activeNav().pageRows()) + 1);
     }
   });
 }
@@ -1117,7 +1122,26 @@ void LibraryListActivity::buildHeader(UiScreen& screen) {
                                                fui::Rect{frameRect.x, static_cast<int16_t>(metrics.topPadding),
                                                          frameRect.width, static_cast<int16_t>(metrics.headerHeight)},
                                                header);
+  const bool compactSort = showingCovers() && mappedInput.hasTouch() && !degraded && bookRowCount() > 0;
+  if (compactSort) header.titleText.align = fui::TextAlign::Left;
   fui::header(screen.frame(), band, header);
+  if (compactSort) {
+    // Keep the header's outside controls free. Tap the current order to cycle
+    // Recent, Title and Author. Direction remains in the options menu.
+    const int16_t w = band.width / 4;
+    const int16_t height = std::min<int16_t>(band.height, 52);
+    const fui::Rect key{static_cast<int16_t>(band.x + (band.width - w) / 2),
+                        static_cast<int16_t>(band.bottom() - height), w, height};
+    auto label = theme.smallText;
+    label.align = fui::TextAlign::Center;
+    const char* text = tabLabel(activeTab());
+    auto& target = screen.target();
+    target.text(key, text, label);
+    const int16_t line = std::min<int16_t>(w, target.measureText(label.font, text, label).width);
+    target.fill({static_cast<int16_t>(key.x + (w - line) / 2), static_cast<int16_t>(key.bottom() - 8), line, 2},
+                fui::Paint::solid(fui::Color::Black));
+    screen.frame().hit(key, ACTION_TAB, (activeTab() + 1) % TAB_SLOTS, fui::InputTouch);
+  }
 }
 
 void LibraryListActivity::buildScreen(UiScreen& screen) {
@@ -1133,7 +1157,7 @@ void LibraryListActivity::buildScreen(UiScreen& screen) {
       fui::Insets{static_cast<int16_t>(metrics.topPadding + metrics.headerHeight), 0,
                   static_cast<int16_t>(bottomInset + metrics.buttonHintsHeight + readoutReserved), 0});
 
-  if (!degraded) buildTabBar(screen);
+  if (!degraded && (!showingCovers() || (tabsFocused() && !mappedInput.hasTouch()))) buildTabBar(screen);
   if (bookRowCount() == 0) {
     const char* message = tr(STR_LIBRARY_NO_RESULTS);
     if (filterFailed) {
@@ -1145,7 +1169,7 @@ void LibraryListActivity::buildScreen(UiScreen& screen) {
     return;
   }
   if (showingCovers())
-    buildCoverGrid(screen);
+    buildSingleCover(screen);
   else
     buildRows(screen);
 }
@@ -1158,99 +1182,96 @@ void LibraryListActivity::invalidateCovers() {
   if (coverShelf) coverShelf->first = -1;
 }
 
-void LibraryListActivity::buildCoverGrid(UiScreen& screen) {
+void LibraryListActivity::onRowAction(const fui::ActionEvent& event) {
+  // Reuse the row action: the shared UI host has six handler slots. A side
+  // cover changes focus, while only the center book can open or show options.
+  if (showingCovers() && event.value != selectedEntry()) {
+    if (event.value >= 0 && event.value < listCount()) moveRingTo(event.value + 1);
+    return;
+  }
+  UiTabListActivity::onRowAction(event);
+}
+
+void LibraryListActivity::buildSingleCover(UiScreen& screen) {
   auto& shelf = *coverShelf;
-  auto& grid = shelf.grid;
+  const int entry = selectedEntry();
+  const int total = listCount();
+  if (entry >= total) return;
   const auto& theme = screen.theme();
-  const auto gap = std::max<int16_t>(theme.spaceSm, 4);
-  const int16_t labelLine = screen.target().lineHeight(theme.smallText.font);
-  const int16_t titleLine = screen.target().lineHeight(theme.bodyText.font);
+  auto& target = screen.target();
+  const int16_t gap = std::max<int16_t>(theme.spaceSm, 6);
+  const int16_t labelLine = target.lineHeight(theme.smallText.font);
+  const int16_t titleLine = target.lineHeight(theme.bodyText.font);
   const auto details = screen.takeBottom(titleLine * 2 + labelLine + gap * 2);
-  const auto body = screen.body().inset({0, gap, 0, gap});
-  const int16_t rowHeight = (body.height - gap) / COVER_ROWS;
-  const int16_t cellWidth = (body.width - (COVER_COLUMNS - 1) * gap) / COVER_COLUMNS;
-  const auto coverHeight = static_cast<int16_t>(
-      std::min({SHELF_THUMB_HEIGHT, rowHeight - labelLine - gap * 2, (cellWidth - gap * 2) * 3 / 2}));
-  if (coverHeight < 24) {
+  const auto body = screen.body();
+  const int16_t height = std::min(body.height - 4 * gap, (body.width - 12 * gap) * 3 / 2);
+  if (height < 48) {
     buildRows(screen);
     return;
   }
-
-  const int entry = selectedEntry();
-  const int first = entry / COVERS_PER_PAGE * COVERS_PER_PAGE;
-  const int count = std::min(COVERS_PER_PAGE, listCount() - first);
-  if (count <= 0) return;
-  if (shelf.first != first || shelf.count != count || shelf.order != sortOrder) {
-    shelf.first = first;
-    shelf.count = count;
+  if (shelf.first != entry || shelf.order != sortOrder || shelf.count != std::min(total, 3)) {
+    shelf.first = entry;
+    shelf.count = std::min(total, 3);
+    shelf.index[0] = entry;
+    shelf.index[1] = (entry + total - 1) % total;
+    shelf.index[2] = (entry + 1) % total;
     shelf.order = sortOrder;
     shelf.next = 0;
     shelf.progressEntry = -1;
     shelf.repaint = false;
-    for (int slot = 0; slot < count; ++slot) {
-      auto& book = shelf.books[slot];
-      rowTextFor(first + slot, book.title, book.author);
-      library::composeDisplayText(book.title);
-      library::composeDisplayText(book.author);
-      book.thumbnail.clear();
+    for (int slot = 0; slot < shelf.count; ++slot) {
+      auto& item = shelf.books[slot];
+      rowTextFor(shelf.index[slot], item.title, item.author);
+      library::composeDisplayText(item.title);
+      library::composeDisplayText(item.author);
+      item.thumbnail.clear();
     }
   }
 
-  grid.columns = COVER_COLUMNS;
-  grid.count = count;
-  grid.gap = grid.rowGap = gap;
-  grid.rowHeight = rowHeight;
-  grid.coverSize = {static_cast<int16_t>(coverHeight * 2 / 3), coverHeight};
-  grid.cellInset = {gap, gap, 0, gap};
-  grid.labelHeight = labelLine;
-  grid.labelGap = gap;
-  grid.titleText = theme.smallText;
-  grid.selectedIndex = tabsFocused() ? -1 : entry - first;
-  grid.selectionIndicator = fui::CoverGridSelectionIndicator::CoverFrame;
-  grid.selectedCoverFrameGap = 2;
-  grid.selectedCoverFrameWidth = 3;
-  grid.cellStyles = fui::plainStyles(fui::Paint::solid(fui::Color::Black));
-  grid.scrollIndicator = false;
-  grid.action = ACTION_ROW;
-  grid.inputMask = fui::InputTouch | fui::InputLongPress;
-  grid.itemProviderUserData = &shelf;
-  grid.itemProvider = [](const uint16_t slot, void* user) {
-    const auto& data = *static_cast<CoverShelf*>(user);
-    return fui::coverGridItem(data.books[slot].title.c_str(), data.first + slot);
-  };
-  grid.coverPainterUserData = this;
-  grid.coverPainter = [](fui::DrawTarget& target, const fui::Rect rect, const fui::CoverGridItem&, const uint16_t slot,
-                         void* user) {
-    static_cast<LibraryListActivity*>(user)->paintCover(target, rect, slot);
-    return true;
-  };
-  fui::coverGrid(screen.frame(), body, grid);
+  const int16_t width = height * 2 / 3;
+  const int16_t left = body.x + (body.width - width) / 2;
+  const int16_t top = body.y + (body.height - height) / 2;
+  paintCover(target, {left, top, width, height}, 0);
+  screen.frame().hit({left, body.y, width, body.height}, ACTION_ROW, entry, fui::InputTouch | fui::InputLongPress);
+  screen.frame().hit(details, ACTION_ROW, entry, fui::InputTouch | fui::InputLongPress);
+  if (total > 1) {
+    const int16_t side = left - body.x;
+    const int16_t inset = height / 12;
+    const auto clip = renderer.getClipRect();
+    for (int edge = 0; edge < 2; ++edge) {
+      const int slot = total == 2 ? 1 : edge + 1;
+      const int16_t x = edge ? body.right() - side : body.x;
+      const int16_t sideHeight = height - 2 * inset;
+      const int16_t sideWidth = sideHeight * 2 / 3;
+      const int16_t offset = edge ? x + 2 * gap : x + side - 2 * gap - sideWidth;
+      renderer.setClipRect(x, top, side, height);
+      paintCover(target, {offset, static_cast<int16_t>(top + inset), sideWidth, sideHeight}, slot);
+      renderer.setClipRect(clip[0], clip[1], clip[2], clip[3]);
+      screen.frame().hit({x, body.y, side, body.height}, ACTION_ROW, shelf.index[slot], fui::InputTouch);
+    }
+  }
 
-  const auto& book = shelf.books[entry - first];
+  const auto& book = shelf.books[0];
   auto title = theme.bodyText;
   title.bold = true;
   title.maxLines = 2;
-  const auto width = static_cast<int16_t>(details.width - gap * 2);
-  auto& target = screen.target();
-  target.fill({details.x, details.y, details.width, 1}, fui::Paint::solid(fui::Color::Black));
-  target.text({static_cast<int16_t>(details.x + gap), static_cast<int16_t>(details.y + gap), width,
+  title.align = fui::TextAlign::Center;
+  target.text({static_cast<int16_t>(details.x + gap), details.y, static_cast<int16_t>(details.width - 2 * gap),
                static_cast<int16_t>(titleLine * 2)},
               book.title.c_str(), title);
   auto author = theme.smallText;
-  int16_t progressWidth = 0;
+  author.align = fui::TextAlign::Center;
+  const int16_t y = details.bottom() - labelLine - gap;
+  int16_t reserve = gap;
   if (shelf.progressEntry == entry && shelf.progress >= 0) {
     char progress[8] = {};
     snprintf(progress, sizeof(progress), "%d%%", shelf.progress);
-    progressWidth = target.measureText(author.font, progress, author).width + gap;
-    author.align = fui::TextAlign::Right;
-    target.text({static_cast<int16_t>(details.x + gap), static_cast<int16_t>(details.bottom() - labelLine - gap), width,
-                 labelLine},
-                progress, author);
-    author.align = fui::TextAlign::Left;
+    reserve += target.measureText(author.font, progress, author).width + gap;
+    target.text({static_cast<int16_t>(details.right() - reserve), y, reserve, labelLine}, progress, author);
   }
-  target.text({static_cast<int16_t>(details.x + gap), static_cast<int16_t>(details.bottom() - labelLine - gap),
-               static_cast<int16_t>(width - progressWidth), labelLine},
-              book.author.c_str(), author);
+  target.text(
+      {static_cast<int16_t>(details.x + reserve), y, static_cast<int16_t>(details.width - 2 * reserve), labelLine},
+      book.author.c_str(), author);
 }
 
 bool LibraryListActivity::paintCover(fui::DrawTarget& target, const fui::Rect rect, const uint16_t slot) const {
@@ -1279,7 +1300,7 @@ void LibraryListActivity::prepareCover() {
   if (!lock.ownsLock() || !showingCovers() || !routingReady()) return;
   auto& shelf = *coverShelf;
   const int entry = selectedEntry();
-  if (shelf.first != entry / COVERS_PER_PAGE * COVERS_PER_PAGE || shelf.order != sortOrder) return;
+  if (shelf.first != entry || shelf.order != sortOrder) return;
 
   if (shelf.progressEntry != entry) {
     shelf.progressEntry = entry;
@@ -1287,7 +1308,7 @@ void LibraryListActivity::prepareCover() {
     shelf.repaint |= shelf.progress >= 0;
   } else if (shelf.next < shelf.count) {
     const int slot = shelf.next++;
-    if (!readBookPath(shelf.first + slot, shelf.path)) return;
+    if (!readBookPath(shelf.index[slot], shelf.path)) return;
     auto& thumbnail = shelf.books[slot].thumbnail;
     // The existing parsers exceed the loop stack budget. Only one lives at a time,
     // and cached thumbnails do not open the source book.
@@ -1297,7 +1318,11 @@ void LibraryListActivity::prepareCover() {
         LOG_ERR("LIB", "OOM: EPUB thumbnail");
         return;
       }
-      if (epub->generateThumbBmpFromSource(SHELF_THUMB_HEIGHT)) thumbnail = epub->getThumbBmpPath(SHELF_THUMB_HEIGHT);
+      auto large = epub->getThumbBmpPath(PocketDaily::Home::HOME_THUMB_HEIGHT);
+      if (Storage.exists(large.c_str()) && Storage.open(large.c_str()).fileSize() > 0)
+        thumbnail = std::move(large);
+      else if (epub->generateThumbBmpFromSource(SHELF_THUMB_HEIGHT))
+        thumbnail = epub->getThumbBmpPath(SHELF_THUMB_HEIGHT);
     } else if (FsHelpers::hasXtcExtension(shelf.path)) {
       auto xtc = makeUniqueNoThrow<Xtc>(shelf.path, "/.crosspoint");
       if (!xtc) {
@@ -1464,10 +1489,15 @@ void LibraryListActivity::drawFooter() {
   drawHoldHelp();
 
   const bool exitsToShell = (tabsFocused() || degraded) && !groupsCollapsed && query.empty();
-  const char* backLabel = exitsToShell ? activityManager.shellReturnLabel() : tr(STR_BACK);
-  const char* confirmLabel = groupsCollapsed ? tr(STR_SELECT) : tr(STR_OPEN);
+  const bool sortFocus = !mappedInput.hasTouch() && !degraded && !groupsCollapsed && query.empty();
+  const char* backLabel =
+      exitsToShell ? activityManager.shellReturnLabel() : (sortFocus ? tr(STR_LIBRARY_SORT) : tr(STR_BACK));
+  const char* confirmLabel = groupsCollapsed ? tr(STR_SELECT) : tr(STR_POCKET_OPEN);
   const bool canSearch = tabsFocused() && !degraded;
-  const auto labels = mappedInput.mapLabels(backLabel, tabsFocused() ? tr(STR_TOGGLE) : confirmLabel,
-                                            canSearch ? tr(STR_SEARCH) : tr(STR_DIR_UP), tr(STR_DIR_DOWN));
+  const char* previous = showingCovers() ? tr(STR_CONTENT_PREVIOUS) : tr(STR_DIR_UP);
+  const char* next = showingCovers() ? tr(STR_CONTENT_NEXT) : tr(STR_DIR_DOWN);
+  const auto labels =
+      mappedInput.mapLabels(backLabel, tabsFocused() ? tr(STR_LIBRARY_SORT) : confirmLabel,
+                            canSearch ? tr(STR_LIBRARY_SEARCH) : previous, canSearch ? tr(STR_LIBRARY_BOOKS) : next);
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
 }

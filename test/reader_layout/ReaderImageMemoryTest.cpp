@@ -202,10 +202,11 @@ class ReaderImageMemory : public testing::Test {
     return page;
   }
   using Pixels = std::array<std::vector<uint8_t>, 3>;
-  Pixels render(const Page& page, bool aa = true, bool queued = false) {
+  Pixels render(const Page& page, bool aa = true, bool queued = false, bool dither = false) {
     ReaderPageRenderer::Options options;
     options.fontId = FONT_ID;
     options.textAntiAliasing = aa;
+    options.ditherImages = dither;
     options.marginLeft = options.marginTop = 4;
     options.nextTurnQueued = [](void* context) { return *static_cast<bool*>(context); };
     options.context = &queued;
@@ -225,6 +226,24 @@ class ReaderImageMemory : public testing::Test {
   FontCacheManager cache{renderer.getFontMap(), renderer.getSdCardFonts()};
   SdCardFont font;
 };
+
+TEST_F(ReaderImageMemory, MonochromeImagesLeaveTextAndSubsequentGrayscalePagesIntact) {
+  auto page = makePage();
+  auto text = makePage(false);
+  for (bool aa : {false, true}) {
+    const auto textPixels = render(text, aa);
+    removeImageCaches();
+    const auto mono = render(page, aa, false, true);
+    EXPECT_FALSE(renderer.imagesDitheredInBw());
+    EXPECT_NE(mono[0], textPixels[0]);
+    EXPECT_EQ(mono[1], textPixels[1]);
+    EXPECT_EQ(mono[2], textPixels[2]);
+    removeImageCaches();
+    writeCache("/one.pxc");
+    EXPECT_EQ(mono, render(page, aa, false, true));
+    EXPECT_NE(mono, render(page, aa));
+  }
+}
 
 TEST_F(ReaderImageMemory, ColdImageMatchesCachedPixelsWithTextAndAllGrayscaleOrientations) {
   auto page = makePage();
