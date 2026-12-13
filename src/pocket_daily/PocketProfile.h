@@ -55,14 +55,7 @@ enum class SleepSection : uint8_t {
 constexpr bool isSleepArtwork(SleepSection section) {
   return section >= SleepSection::Woodcut && section <= SleepSection::Almanac;
 }
-enum class HomeWidget : uint8_t {
-  Clock = 1,
-  Calendar = 2,
-  Book = 3,
-  Weather = 4,
-  NextEvent = 5,
-  DailyMessage = 6
-};
+enum class HomeWidget : uint8_t { Clock = 1, Calendar = 2, Book = 3, Weather = 4, NextEvent = 5, DailyMessage = 6 };
 inline constexpr uint8_t HOME_WIDGET_MAX_ID = static_cast<uint8_t>(HomeWidget::DailyMessage);
 inline constexpr uint8_t HOME_WIDGET_CAP = 4;
 

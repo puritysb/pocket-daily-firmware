@@ -547,8 +547,7 @@ int dashboardMonthWeeks(const uint32_t clockDate) {
   return (calendarWeekday(year, month) + calendarDays(year, month) + 6) / 7;
 }
 
-int drawDashboardMonth(const GfxRenderer& r, const HomeView& view, const Env& env, int x, int y, int width,
-                       int cellH) {
+int drawDashboardMonth(const GfxRenderer& r, const HomeView& view, const Env& env, int x, int y, int width, int cellH) {
   const auto date = calendarMonth(view.clock.date, 0);
   char label[16] = "---- / --";
   if (date) snprintf(label, sizeof(label), "%04u / %02u", unsigned(date / 10000), unsigned(date / 100 % 100));
@@ -766,9 +765,8 @@ void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& deviceEn
   }
   const bool customWidgets = view.profile.usesCustomWidgets();
   const bool readingPage = n > 0 && (rows[cursor].reading || selectedShelf >= 0);
-  const bool branded =
-      customWidgets || dashboard || env.templateHeaders ||
-      (readingPage && view.profile.shows(DailyProfile::HomeItem::ClockCompact));
+  const bool branded = customWidgets || dashboard || env.templateHeaders ||
+                       (readingPage && view.profile.shows(DailyProfile::HomeItem::ClockCompact));
   const int headerHeight = branded ? std::max(HeaderPainter::BRAND_LOGO_HEIGHT, line12) + 10
                                    : std::min(m.headerHeight, line12 + (readingPage ? 4 : m.verticalSpacing * 2));
   const int selectedIndex = view.selected >= 0 && view.selected < n ? view.selected : 0;
@@ -795,10 +793,9 @@ void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& deviceEn
                              ? HomeDraw::touchActionsTop(renderer, touchLayout)
                              : pageH - std::max(renderer.getLineHeight(SMALL_FONT_ID) + 16, hardwareMargin);
   const bool portrait = pageH > w;
-  const int hintTop =
-      customWidgets ? actionsTop
-                    : drawDailyMessage(renderer, view, env, pad, actionsTop, w - 2 * pad,
-                                       contentTop + (portrait ? 420 : 180));
+  const int hintTop = customWidgets ? actionsTop
+                                    : drawDailyMessage(renderer, view, env, pad, actionsTop, w - 2 * pad,
+                                                       contentTop + (portrait ? 420 : 180));
 
   // The row list is also the visible carousel: the current book and carried
   // study items use the same large content area instead of competing cards.
@@ -925,10 +922,10 @@ void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& deviceEn
     const int textTop = y + padY;
     const int textBottom = std::max(textTop + titleAdvance, wideBottom - progressBlockH);
     const int availableTextH = std::max(titleAdvance, textBottom - textTop);
-    const int maxTitleLines = std::max(
-        1, std::min(compactStrip ? 2 : 4,
-                    (availableTextH >= titleAdvance + authorH ? availableTextH - authorH : availableTextH) /
-                        titleAdvance));
+    const int maxTitleLines =
+        std::max(1, std::min(compactStrip ? 2 : 4,
+                             (availableTextH >= titleAdvance + authorH ? availableTextH - authorH : availableTextH) /
+                                 titleAdvance));
     const int titleLines = HomeDraw::measureWrappedFixed(renderer, titleFont, renderReadingSnapshot.title, textW,
                                                          maxTitleLines, EpdFontFamily::BOLD);
     const bool showAuthor = authorLineH > 0 && titleLines * titleAdvance + authorH <= availableTextH;
@@ -1132,10 +1129,10 @@ void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& deviceEn
       int excess = sumMin - totalAvail;
       for (int pass = 0; pass < 2 && excess > 0; ++pass) {
         for (int i = 0; i < count && excess > 0; ++i) {
-          const int floorH = view.profile.homeWidgets[i] == W::Book ? 92
+          const int floorH = view.profile.homeWidgets[i] == W::Book      ? 92
                              : view.profile.homeWidgets[i] == W::Weather ? 104
-                             : view.profile.homeWidgets[i] == W::Clock ? 55
-                             : alloc[i];
+                             : view.profile.homeWidgets[i] == W::Clock   ? 55
+                                                                         : alloc[i];
           const int reducible = std::max(0, alloc[i] - floorH);
           const int take = std::min(reducible, excess);
           alloc[i] -= take;

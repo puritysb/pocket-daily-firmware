@@ -223,8 +223,7 @@ bool encodeWidgetRecord(const Profile& p, const uint32_t generation, uint8_t (&b
 
 bool decodeWidgetRecord(const uint8_t* bytes, const size_t size, HomeWidget (&widgets)[HOME_WIDGET_CAP], uint8_t& count,
                         uint32_t& generation) {
-  if (!bytes || size != WIDGET_RECORD_BYTES || memcmp(bytes, "PDPW", 4) != 0 ||
-      u32(bytes + 16) != crc32(bytes, 16))
+  if (!bytes || size != WIDGET_RECORD_BYTES || memcmp(bytes, "PDPW", 4) != 0 || u32(bytes + 16) != crc32(bytes, 16))
     return false;
   const uint32_t gen = u32(bytes + 4);
   const uint8_t n = bytes[8];

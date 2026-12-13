@@ -598,7 +598,7 @@ void PocketDailyActivity::handleButtons() {
       if (crossPointHold) LOG_DBG("POCKET", "Home shortcut: BTN_UP");
       if (choosingView) {
         choosingView = false;
-  customizingHome = false;
+        customizingHome = false;
         requestUpdate();
       } else if (browsingCalendar) {
         RenderLock lock(*this);
@@ -664,7 +664,7 @@ void PocketDailyActivity::handleButtons() {
     if (confirm || tappedView >= 0) {
       if (tappedView >= 0) viewChoice = tappedView;
       choosingView = false;
-  customizingHome = false;
+      customizingHome = false;
       browsingCalendar = false;
       calendarSelection = 0;
       if (viewChoice == 0) {
@@ -697,7 +697,7 @@ void PocketDailyActivity::handleButtons() {
     }
     if (gpio.wasReleased(HalGPIO::BTN_BACK) || gpio.wasReleased(HalGPIO::BTN_LEFT)) {
       choosingView = false;
-  customizingHome = false;
+      customizingHome = false;
       requestUpdate();
       return;
     }
