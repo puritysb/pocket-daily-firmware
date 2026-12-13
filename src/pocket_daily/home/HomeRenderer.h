@@ -195,6 +195,7 @@ struct HomeView {
   uint32_t openBookKey = 0;
   const char* settingsLabel = nullptr;
   const char* filesLabel = nullptr;
+  const char* customizeLabel = nullptr;
   const Row* rows = nullptr;
   int count = 0;
   int selected = 0;

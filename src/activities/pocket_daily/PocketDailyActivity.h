@@ -142,6 +142,8 @@ class PocketDailyActivity final : public Activity {
   bool applyPocketChoice(const PocketDaily::Card& card, int optionCursor);
   bool closePocketCard(const PocketDaily::Card& card);
   void renderOverview(const OverviewRow* rows, int n);
+  void renderHomeCustomizer();
+  void beginHomeCustomizer();
   void renderPocketCard(const PocketDaily::Card& card);
 #if defined(POCKET_READER_TOOLS) && FREEINK_CAP_TEMP_HUMIDITY
   EnvironmentSensor envSensor;
@@ -161,10 +163,20 @@ class PocketDailyActivity final : public Activity {
   static constexpr uint32_t kDecisionCooldownMs = 400;  // debounce a card choice
 
   ViewMode viewMode = ViewMode::Overview;
-  int touchViewTargets[7][2]{};
+  int touchViewTargets[8][2]{};
   PocketDaily::Home::TouchTargets touchTargets;
   bool dashboardCalendar = false;
   bool touchFooterLandscape = false;
+  bool customizingHome = false;
+  PocketDaily::DailyProfile::Profile customDraft{};
+  struct CustomizerRow {
+    int top = 0;
+    int bottom = 0;
+    uint8_t widget = 0;
+    bool active = false;
+    int index = -1;
+  } customRows[PocketDaily::DailyProfile::HOME_WIDGET_MAX_ID]{};
+  int customRowCount = 0;
   enum class ClockRefresh : uint8_t { Off, Day, Minute, Animated, Dashboard };
   std::atomic<ClockRefresh> clockRefresh{ClockRefresh::Off};
   bool lastNeedsTime = false;

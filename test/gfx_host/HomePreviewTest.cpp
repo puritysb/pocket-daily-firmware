@@ -1477,3 +1477,102 @@ TEST(HomeNavigation, SingleBookAndNoncontiguousRowsRemainWithinTheirSection) {
   EXPECT_EQ(stepHomeSection(groups, 1, 0, 1), 0);
   EXPECT_EQ(stepHomeSection(nullptr, 0, 0, 1), 0);
 }
+
+TEST(HomeDashboard, A4RoundedPanelWithTouchBarAndDailyMessageKeepsBookStripReadable) {
+  using namespace PocketDaily;
+  // Test all three panel geometries (X4 480x800, X3 528x792, EEGO A4 552x768)
+  // across both 5-week (2026-12) and 6-week (2026-11) months with daily message on.
+  struct PanelCase {
+    int width;
+    int height;
+    bool touch;
+  };
+  const PanelCase panels[] = {{800, 480, true}, {792, 528, false}, {768, 552, true}};
+  const uint32_t dates[] = {20261214u, 20261115u};
+  for (const auto& cfg : panels) {
+    HalDisplay panel(cfg.width, cfg.height);
+    GfxRenderer renderer(panel);
+    renderer.begin();
+    renderer.setOrientation(GfxRenderer::Portrait);
+    PocketUIHost::registerUiFonts(renderer);
+    for (const uint32_t date : dates) {
+      Glance glance{};
+      Home::Row row{};
+      row.shelfIndex = 0;
+      Home::BookSummary book{};
+      book.valid = true;
+      snprintf(book.title, sizeof(book.title), "I Am a Cat");
+      snprintf(book.author, sizeof(book.author), "Natsume Soseki");
+      book.percent = 1;
+      Home::TouchTargets targets{};
+      Home::HomeView view{};
+      view.glance = &glance;
+      view.rows = &row;
+      view.count = 1;
+      view.recentBooks = &book;
+      view.recentCount = 1;
+      view.profile = DailyProfile::defaults();
+      view.profile.dailyMessage = 13;  // Dog fortune
+      view.clock.date = date;
+      view.clock.minute = 68;
+      view.touchControls = cfg.touch;
+      view.navigationBar = cfg.touch;
+      view.touchTargets = &targets;
+      const Home::Env env{};
+      Home::renderHome(renderer, view, env);
+      EXPECT_GE(targets.bookBottom - targets.bookTop, 100) << cfg.width << "x" << cfg.height << " date=" << date;
+      EXPECT_TRUE(panel.guardsIntact());
+    }
+  }
+}
+
+TEST(HomeDashboard, CustomWidgetStackRendersSafelyAcrossPanelsAndHostAbi) {
+  using namespace PocketDaily;
+  const uint8_t widgets[] = {
+      static_cast<uint8_t>(DailyProfile::HomeWidget::Clock),
+      static_cast<uint8_t>(DailyProfile::HomeWidget::Book),
+      static_cast<uint8_t>(DailyProfile::HomeWidget::Weather),
+      static_cast<uint8_t>(DailyProfile::HomeWidget::DailyMessage),
+  };
+  const auto font = tinyFont();
+  for (const auto& [w, h] : std::vector<std::pair<int, int>>{{800, 480}, {792, 528}, {768, 552}}) {
+    pdui_context* raw = nullptr;
+    ASSERT_EQ(pdui_create(static_cast<uint32_t>(w), static_cast<uint32_t>(h), 0, font.data(), font.size(), &raw),
+              PDUI_OK);
+    std::unique_ptr<pdui_context, decltype(&pdui_destroy)> ctx(raw, &pdui_destroy);
+    ASSERT_EQ(pdui_set_interface_revision(ctx.get(), 10), PDUI_OK);
+    pdui_profile profile{};
+    profile.home_items[0] = static_cast<uint8_t>(DailyProfile::HomeItem::ReadingDashboard);
+    profile.home_count = 1;
+    profile.daily_word = 13u << 1;
+    profile.weather = 2;
+    profile.sleep_sections[0] = 1;
+    profile.sleep_count = 1;
+
+    auto capture = [&]() {
+      pdui_frame_info info{};
+      EXPECT_EQ(pdui_get_frame_info(ctx.get(), &info), PDUI_OK);
+      std::vector<uint8_t> bytes(info.byte_count);
+      EXPECT_EQ(pdui_copy_frame(ctx.get(), bytes.data(), bytes.size()), PDUI_OK);
+      return bytes;
+    };
+
+    ASSERT_EQ(pdui_render_home(ctx.get(), &profile, PDUI_SAMPLE_ALL, 0), PDUI_OK);
+    const auto standardFrame = capture();
+
+    // Invalid widget IDs / duplicates / overflow are rejected cleanly.
+    const uint8_t dup[] = {1, 1};
+    EXPECT_EQ(pdui_set_home_widgets(ctx.get(), dup, 2), PDUI_INVALID_ARGUMENT);
+    EXPECT_EQ(pdui_set_home_widgets(ctx.get(), widgets, 5), PDUI_INVALID_ARGUMENT);
+
+    ASSERT_EQ(pdui_set_home_widgets(ctx.get(), widgets, 4), PDUI_OK);
+    ASSERT_EQ(pdui_render_home(ctx.get(), &profile, PDUI_SAMPLE_ALL, 0), PDUI_OK);
+    const auto customFrame = capture();
+    EXPECT_NE(customFrame, standardFrame);
+
+    // Clearing custom widgets restores the exact standard layout.
+    ASSERT_EQ(pdui_set_home_widgets(ctx.get(), nullptr, 0), PDUI_OK);
+    ASSERT_EQ(pdui_render_home(ctx.get(), &profile, PDUI_SAMPLE_ALL, 0), PDUI_OK);
+    EXPECT_EQ(capture(), standardFrame);
+  }
+}

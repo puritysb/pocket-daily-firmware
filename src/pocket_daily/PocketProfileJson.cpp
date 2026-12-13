@@ -17,6 +17,8 @@ constexpr Name kHomeItems[] = {
     {"reading", 1},       {"study", 2},        {"provider", 3},  {"monitor", 4},          {"word", 5},
     {"clockEvent", 6},    {"clockWeather", 7}, {"clockLine", 8}, {"clockCompact", 9},     {"clockLandscape", 10},
     {"readingShelf", 11}, {"readingList", 12}, {"calendar", 13}, {"readingDashboard", 14}};
+constexpr Name kHomeWidgets[] = {{"clock", 1},   {"calendar", 2},  {"book", 3},
+                                 {"weather", 4}, {"nextEvent", 5}, {"dailyMessage", 6}};
 // `provider` and `monitor` were fed only by the retired AgentDeck daemon. Stored
 // profiles and documents naming them stay valid (and round-trip), but the
 // reader no longer advertises them and never shows them.
@@ -76,7 +78,8 @@ bool readIds(JsonVariantConst value, const Name (&names)[N], T* out, uint8_t cap
 
 }  // namespace
 
-bool parseJson(const char* json, const size_t length, Profile& out, const char*& error, bool* hasDailyMessage) {
+bool parseJson(const char* json, const size_t length, Profile& out, const char*& error, bool* hasDailyMessage,
+               bool* hasHomeWidgets) {
   error = "invalid profile";
   if (!json || length == 0 || length > 1024) {
     error = "profile must be 1..1024 bytes";
@@ -88,8 +91,6 @@ bool parseJson(const char* json, const size_t length, Profile& out, const char*&
     return false;
   }
   static constexpr const char* rootKeys[] = {"schema", "home", "sleep"};
-  static constexpr const char* homeKeys[] = {"items", "dailyWord", "weather", "nextEvent"};
-  static constexpr const char* messageKeys[] = {"items", "dailyWord", "weather", "nextEvent", "dailyMessage"};
   static constexpr const char* sleepKeys[] = {"mode", "sections"};
   static constexpr const char* artKeys[] = {"mode", "sections", "artwork"};
   const auto root = doc.as<JsonObjectConst>();
@@ -103,11 +104,32 @@ bool parseJson(const char* json, const size_t length, Profile& out, const char*&
   const auto home = homeValue.as<JsonObjectConst>();
   const auto sleep = sleepValue.as<JsonObjectConst>();
   const bool catalogArtwork = sleep.size() == std::size(artKeys);
-  const bool messagePresent = home.size() == std::size(messageKeys);
-  if (!(messagePresent ? exactKeys(home, messageKeys) : exactKeys(home, homeKeys)) ||
-      !(catalogArtwork ? exactKeys(sleep, artKeys) : exactKeys(sleep, sleepKeys))) {
-    error = "unknown or missing home/sleep field";
-    return false;
+  bool messagePresent = false;
+  bool widgetsPresent = false;
+  {
+    static constexpr const char* requiredHome[] = {"items", "dailyWord", "weather", "nextEvent"};
+    size_t requiredSeen = 0;
+    for (JsonPairConst pair : home) {
+      const char* key = pair.key().c_str();
+      if (strcmp(key, "dailyMessage") == 0) {
+        messagePresent = true;
+      } else if (strcmp(key, "widgets") == 0) {
+        widgetsPresent = true;
+      } else {
+        bool known = false;
+        for (const char* req : requiredHome) known = known || strcmp(key, req) == 0;
+        if (!known) {
+          error = "unknown or missing home/sleep field";
+          return false;
+        }
+        ++requiredSeen;
+      }
+    }
+    if (requiredSeen != std::size(requiredHome) ||
+        !(catalogArtwork ? exactKeys(sleep, artKeys) : exactKeys(sleep, sleepKeys))) {
+      error = "unknown or missing home/sleep field";
+      return false;
+    }
   }
   Profile parsed;
   uint8_t id;
@@ -124,6 +146,27 @@ bool parseJson(const char* json, const size_t length, Profile& out, const char*&
       return false;
     }
     parsed.dailyMessage = message.as<uint8_t>();
+  }
+  if (widgetsPresent) {
+    const auto widgetsValue = home["widgets"];
+    if (!widgetsValue.is<JsonArrayConst>()) {
+      error = "invalid home widgets";
+      return false;
+    }
+    const auto array = widgetsValue.as<JsonArrayConst>();
+    if (array.size() > HOME_WIDGET_CAP) {
+      error = "invalid home widgets";
+      return false;
+    }
+    parsed.homeWidgetCount = 0;
+    for (JsonVariantConst item : array) {
+      uint8_t widgetId;
+      if (!item.is<const char*>() || !lookup(kHomeWidgets, item.as<const char*>(), widgetId)) {
+        error = "invalid home widgets";
+        return false;
+      }
+      parsed.homeWidgets[parsed.homeWidgetCount++] = static_cast<HomeWidget>(widgetId);
+    }
   }
   parsed.dailyWord = home["dailyWord"].as<bool>();
   parsed.nextEvent = home["nextEvent"].as<bool>();
@@ -147,6 +190,7 @@ bool parseJson(const char* json, const size_t length, Profile& out, const char*&
     return false;
   }
   if (hasDailyMessage) *hasDailyMessage = messagePresent;
+  if (hasHomeWidgets) *hasHomeWidgets = widgetsPresent;
   out = parsed;
   return true;
 }
@@ -162,6 +206,11 @@ size_t writeJson(const Profile& p, const uint32_t generation, const char* device
   for (uint8_t i = 0; i < p.homeCount; ++i) items.add(nameOf(kHomeItems, static_cast<uint8_t>(p.homeItems[i])));
   home["dailyWord"] = p.dailyWord;
   home["dailyMessage"] = p.dailyMessage;
+  if (p.homeWidgetCount > 0) {
+    auto widgets = home["widgets"].to<JsonArray>();
+    for (uint8_t i = 0; i < p.homeWidgetCount; ++i)
+      widgets.add(nameOf(kHomeWidgets, static_cast<uint8_t>(p.homeWidgets[i])));
+  }
   home["weather"] = nameOf(kWeather, static_cast<uint8_t>(p.weather));
   home["nextEvent"] = p.nextEvent;
   auto sleep = doc["sleep"].to<JsonObject>();
@@ -176,6 +225,9 @@ size_t writeJson(const Profile& p, const uint32_t generation, const char* device
   }
   auto caps = doc["capabilities"].to<JsonObject>();
   caps["dailyMessage"] = true;
+  auto widgetIds = caps["homeWidgets"].to<JsonArray>();
+  for (const auto& name : kHomeWidgets) widgetIds.add(name.text);
+  caps["maxHomeWidgets"] = HOME_WIDGET_CAP;
   caps["sleepArtwork"] = SLEEP_ARTWORK_COUNT;
   auto homeIds = caps["homeItems"].to<JsonArray>();
   for (const auto& name : kHomeItems)

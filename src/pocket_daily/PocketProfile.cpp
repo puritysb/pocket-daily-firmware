@@ -87,7 +87,14 @@ bool Profile::shows(const HomeItem item) const {
   return false;
 }
 
+bool Profile::showsWidget(const HomeWidget widget) const {
+  for (uint8_t i = 0; i < homeWidgetCount && i < HOME_WIDGET_CAP; ++i)
+    if (homeWidgets[i] == widget) return true;
+  return false;
+}
+
 bool Profile::usesRecentBooks() const {
+  if (usesCustomWidgets() && showsWidget(HomeWidget::Book)) return true;
   for (uint8_t i = 0; i < homeCount; ++i)
     if (DailyProfile::usesRecentBooks(homeItems[i])) return true;
   return false;
@@ -109,12 +116,14 @@ Profile defaults() {
 }
 
 bool operator==(const Profile& a, const Profile& b) {
-  if (a.homeCount != b.homeCount || a.sleepCount != b.sleepCount || a.dailyWord != b.dailyWord ||
-      a.dailyMessage != b.dailyMessage || a.weather != b.weather || a.nextEvent != b.nextEvent ||
-      a.sleepMode != b.sleepMode || a.sleepArtwork != b.sleepArtwork)
+  if (a.homeCount != b.homeCount || a.homeWidgetCount != b.homeWidgetCount || a.sleepCount != b.sleepCount ||
+      a.dailyWord != b.dailyWord || a.dailyMessage != b.dailyMessage || a.weather != b.weather ||
+      a.nextEvent != b.nextEvent || a.sleepMode != b.sleepMode || a.sleepArtwork != b.sleepArtwork)
     return false;
   for (uint8_t i = 0; i < a.homeCount && i < HOME_ITEM_CAP; ++i)
     if (a.homeItems[i] != b.homeItems[i]) return false;
+  for (uint8_t i = 0; i < a.homeWidgetCount && i < HOME_WIDGET_CAP; ++i)
+    if (a.homeWidgets[i] != b.homeWidgets[i]) return false;
   for (uint8_t i = 0; i < a.sleepCount && i < SLEEP_SECTION_CAP; ++i)
     if (a.sleepSections[i] != b.sleepSections[i]) return false;
   return true;
@@ -123,6 +132,8 @@ bool operator==(const Profile& a, const Profile& b) {
 bool valid(const Profile& p) {
   if (!DailyMessage::validCode(p.dailyMessage)) return false;
   if (!distinctKnown(p.homeItems, p.homeCount, HOME_ITEM_CAP, HOME_ITEM_MAX_ID)) return false;
+  if (p.homeWidgetCount > 0 && !distinctKnown(p.homeWidgets, p.homeWidgetCount, HOME_WIDGET_CAP, HOME_WIDGET_MAX_ID))
+    return false;
   if (!distinctKnown(p.sleepSections, p.sleepCount, SLEEP_SECTION_CAP, SLEEP_SECTION_MAX_ID)) return false;
   const bool legacyArtwork = p.sleepMode == SleepMode::Brief && isSleepArtwork(p.sleepSections[0]);
   for (uint8_t i = 0; i < p.sleepCount; ++i)
@@ -194,6 +205,38 @@ bool decodeRecord(const uint8_t* bytes, const size_t size, Profile& profile, uin
   const uint32_t gen = u32(bytes + 4);
   if (!valid(p) || !encodeRecord(p, gen, canonical) || memcmp(canonical, bytes, RECORD_BYTES) != 0) return false;
   profile = p;
+  generation = gen;
+  return true;
+}
+
+bool encodeWidgetRecord(const Profile& p, const uint32_t generation, uint8_t (&bytes)[WIDGET_RECORD_BYTES]) {
+  if (generation == 0 || !valid(p)) return false;
+  memset(bytes, 0, WIDGET_RECORD_BYTES);
+  memcpy(bytes, "PDPW", 4);
+  put32(bytes + 4, generation);
+  bytes[8] = p.homeWidgetCount;
+  for (uint8_t i = 0; i < p.homeWidgetCount && i < HOME_WIDGET_CAP; ++i)
+    bytes[9 + i] = static_cast<uint8_t>(p.homeWidgets[i]);
+  put32(bytes + 16, crc32(bytes, 16));
+  return true;
+}
+
+bool decodeWidgetRecord(const uint8_t* bytes, const size_t size, HomeWidget (&widgets)[HOME_WIDGET_CAP], uint8_t& count,
+                        uint32_t& generation) {
+  if (!bytes || size != WIDGET_RECORD_BYTES || memcmp(bytes, "PDPW", 4) != 0 ||
+      u32(bytes + 16) != crc32(bytes, 16))
+    return false;
+  const uint32_t gen = u32(bytes + 4);
+  const uint8_t n = bytes[8];
+  if (gen == 0 || n > HOME_WIDGET_CAP) return false;
+  HomeWidget parsed[HOME_WIDGET_CAP]{};
+  for (uint8_t i = 0; i < n; ++i) parsed[i] = static_cast<HomeWidget>(bytes[9 + i]);
+  for (uint8_t i = n; i < HOME_WIDGET_CAP; ++i)
+    if (bytes[9 + i] != 0) return false;
+  if (bytes[13] != 0 || bytes[14] != 0 || bytes[15] != 0) return false;
+  if (n > 0 && !distinctKnown(parsed, n, HOME_WIDGET_CAP, HOME_WIDGET_MAX_ID)) return false;
+  for (uint8_t i = 0; i < HOME_WIDGET_CAP; ++i) widgets[i] = parsed[i];
+  count = n;
   generation = gen;
   return true;
 }

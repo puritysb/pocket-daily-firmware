@@ -512,11 +512,17 @@ void handlePostProfile(WebServer& server, const RouteDeps& d) {
   DailyProfile::Profile profile;
   const char* error = nullptr;
   bool hasDailyMessage = false;
-  if (!DailyProfile::parseJson(body.c_str(), body.length(), profile, error, &hasDailyMessage)) {
+  bool hasHomeWidgets = false;
+  if (!DailyProfile::parseJson(body.c_str(), body.length(), profile, error, &hasDailyMessage, &hasHomeWidgets)) {
     server.send(400, "text/plain", error ? error : "Invalid profile");
     return;
   }
   if (!hasDailyMessage) profile.dailyMessage = DailyProfile::current().dailyMessage;
+  if (!hasHomeWidgets) {
+    profile.homeWidgetCount = DailyProfile::current().homeWidgetCount;
+    for (uint8_t i = 0; i < DailyProfile::HOME_WIDGET_CAP; ++i)
+      profile.homeWidgets[i] = DailyProfile::current().homeWidgets[i];
+  }
   switch (DailyProfile::save(profile, static_cast<uint32_t>(generation))) {
     case DailyProfile::SaveResult::Ok:
       sendProfile(server, deviceId);

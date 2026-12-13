@@ -55,6 +55,17 @@ enum class SleepSection : uint8_t {
 constexpr bool isSleepArtwork(SleepSection section) {
   return section >= SleepSection::Woodcut && section <= SleepSection::Almanac;
 }
+enum class HomeWidget : uint8_t {
+  Clock = 1,
+  Calendar = 2,
+  Book = 3,
+  Weather = 4,
+  NextEvent = 5,
+  DailyMessage = 6
+};
+inline constexpr uint8_t HOME_WIDGET_MAX_ID = static_cast<uint8_t>(HomeWidget::DailyMessage);
+inline constexpr uint8_t HOME_WIDGET_CAP = 4;
+
 inline constexpr uint8_t HOME_ITEM_MAX_ID = static_cast<uint8_t>(HomeItem::ReadingDashboard);
 inline constexpr uint8_t SLEEP_SECTION_MAX_ID = static_cast<uint8_t>(SleepSection::Almanac);
 
@@ -75,6 +86,8 @@ struct SleepArtworkSelection {
 struct Profile {
   HomeItem homeItems[HOME_ITEM_CAP]{};
   uint8_t homeCount = 0;
+  HomeWidget homeWidgets[HOME_WIDGET_CAP]{};
+  uint8_t homeWidgetCount = 0;
   bool dailyWord = false;
   uint8_t dailyMessage = 0;
   WeatherPanel weather = WeatherPanel::Off;
@@ -91,6 +104,8 @@ struct Profile {
   }
   bool deskClock() const { return homeCount == 1 && isDeskClock(homeItems[0]); }
   bool shows(HomeItem item) const;
+  bool usesCustomWidgets() const { return homeWidgetCount > 0; }
+  bool showsWidget(HomeWidget widget) const;
   bool usesRecentBooks() const;
   bool sleeps(SleepSection section) const;
   uint8_t sleepArtworkCount() const;
@@ -110,7 +125,8 @@ bool valid(const Profile& profile);
 // Strict document parser: any unknown key, unknown ID, duplicate, wrong type or
 // missing field rejects the whole document (no partial application). `error`
 // receives a short static reason on failure.
-bool parseJson(const char* json, size_t length, Profile& out, const char*& error, bool* hasDailyMessage = nullptr);
+bool parseJson(const char* json, size_t length, Profile& out, const char*& error, bool* hasDailyMessage = nullptr,
+               bool* hasHomeWidgets = nullptr);
 
 // Response document with the stored generation and the accepted IDs, so the
 // companion never guesses capabilities. Returns bytes written, 0 on overflow.
@@ -120,4 +136,10 @@ size_t writeJson(const Profile& profile, uint32_t generation, const char* device
 inline constexpr size_t RECORD_BYTES = 32;
 bool encodeRecord(const Profile& profile, uint32_t generation, uint8_t (&bytes)[RECORD_BYTES]);
 bool decodeRecord(const uint8_t* bytes, size_t size, Profile& profile, uint32_t& generation);
+
+// Sidecar widget record ("PDPW", generation, count, 4 widgets, pad, CRC32).
+inline constexpr size_t WIDGET_RECORD_BYTES = 20;
+bool encodeWidgetRecord(const Profile& profile, uint32_t generation, uint8_t (&bytes)[WIDGET_RECORD_BYTES]);
+bool decodeWidgetRecord(const uint8_t* bytes, size_t size, HomeWidget (&widgets)[HOME_WIDGET_CAP], uint8_t& count,
+                        uint32_t& generation);
 }  // namespace PocketDaily::DailyProfile

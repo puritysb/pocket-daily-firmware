@@ -99,6 +99,8 @@ struct pdui_context {
   bool classicKeys = false;
   bool moreKey = false;
   uint32_t selectedHomeRow = 0, selectedCalendarDate = 0;
+  uint8_t homeWidgets[PocketDaily::DailyProfile::HOME_WIDGET_CAP]{};
+  uint8_t homeWidgetCount = 0;
   bool frameValid = false;
   SdCardFont* boundFont = nullptr;
   pdui_context(uint32_t width, uint32_t height, const uint8_t* bytes, size_t size)
@@ -343,6 +345,10 @@ int32_t pdui_render_home(pdui_context* context, const pdui_profile* profile, uin
   context->frameValid = false;
   PocketDaily::DailyProfile::Profile parsed;
   if (!profile || samples > PDUI_SAMPLE_ALL || !toProfile(*profile, parsed)) return PDUI_INVALID_ARGUMENT;
+  for (uint8_t i = 0; i < context->homeWidgetCount; ++i)
+    parsed.homeWidgets[i] = static_cast<PocketDaily::DailyProfile::HomeWidget>(context->homeWidgets[i]);
+  parsed.homeWidgetCount = context->homeWidgetCount;
+  if (!PocketDaily::DailyProfile::valid(parsed)) return PDUI_INVALID_ARGUMENT;
   try {
     const std::lock_guard<std::mutex> renderLock(renderMutex);
     const PocketUIHost::AssetScope scope(context->assetSpan());
@@ -512,10 +518,17 @@ int32_t renderReaderLayout(pdui_context* context, const pdui_profile* profile, c
       (in.schema < 2 || coverSize != in.coverSize ||
        (coverSize && (!cover || ~PocketDaily::Content::contentCrcUpdate(UINT32_MAX, cover, coverSize) != in.coverCrc))))
     return PDUI_INVALID_IMAGE;
+  if (!brief) {
+    for (uint8_t i = 0; i < context->homeWidgetCount; ++i)
+      parsed.homeWidgets[i] = static_cast<PocketDaily::DailyProfile::HomeWidget>(context->homeWidgets[i]);
+    parsed.homeWidgetCount = context->homeWidgetCount;
+    if (!PocketDaily::DailyProfile::valid(parsed)) return PDUI_INVALID_ARGUMENT;
+  }
   PocketUIHost::RecentCovers recent;
   if (!brief && in.schema >= 5 &&
       (parsed.shows(PocketDaily::DailyProfile::HomeItem::ReadingShelf) ||
-       parsed.shows(PocketDaily::DailyProfile::HomeItem::ReadingDashboard))) {
+       parsed.shows(PocketDaily::DailyProfile::HomeItem::ReadingDashboard) ||
+       (parsed.usesCustomWidgets() && parsed.showsWidget(PocketDaily::DailyProfile::HomeWidget::Book)))) {
     for (unsigned i = 0; i < 4; ++i) {
       const auto& bytes = context->recentCovers[i];
       const auto& expected = in.recentCovers[i];
@@ -651,5 +664,22 @@ int32_t pdui_set_home_selection(pdui_context* context, uint32_t row, uint32_t da
   context->frameValid = false;
   context->selectedHomeRow = row;
   context->selectedCalendarDate = date;
+  return PDUI_OK;
+}
+
+int32_t pdui_set_home_widgets(pdui_context* context, const uint8_t* widgets, uint32_t count) noexcept {
+  if (!context || count > PocketDaily::DailyProfile::HOME_WIDGET_CAP || (count > 0 && !widgets))
+    return PDUI_INVALID_ARGUMENT;
+  bool seen[PocketDaily::DailyProfile::HOME_WIDGET_MAX_ID + 1]{};
+  for (uint32_t i = 0; i < count; ++i) {
+    const uint8_t id = widgets[i];
+    if (id == 0 || id > PocketDaily::DailyProfile::HOME_WIDGET_MAX_ID || seen[id]) return PDUI_INVALID_ARGUMENT;
+    seen[id] = true;
+  }
+  const std::lock_guard<std::mutex> lock(renderMutex);
+  context->frameValid = false;
+  context->homeWidgetCount = static_cast<uint8_t>(count);
+  for (uint32_t i = 0; i < PocketDaily::DailyProfile::HOME_WIDGET_CAP; ++i)
+    context->homeWidgets[i] = i < count ? widgets[i] : 0;
   return PDUI_OK;
 }

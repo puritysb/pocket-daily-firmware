@@ -521,3 +521,43 @@ TEST(DailyMessage, WireDistinguishesLegacyOmissionExplicitOffAndInvalidCode) {
   body = std::string(base) + R"(,"dailyMessage":27)" + tail;
   EXPECT_FALSE(parseJson(body.data(), body.size(), profile, error, &present));
 }
+
+TEST_F(PocketProfileStoreTest, HomeWidgetsRoundTripPersistAndStayRollbackCompatible) {
+  constexpr auto doc =
+      R"({"schema":1,"home":{"items":["readingDashboard"],"dailyWord":false,"weather":"off","nextEvent":false,"dailyMessage":13,"widgets":["clock","book","weather","dailyMessage"]},"sleep":{"mode":"brief","sections":["reading"]}})";
+  const char* error = nullptr;
+  bool hasMessage = false;
+  bool hasWidgets = false;
+  Profile parsed;
+  ASSERT_TRUE(parseJson(doc, strlen(doc), parsed, error, &hasMessage, &hasWidgets)) << (error ? error : "");
+  EXPECT_TRUE(hasMessage);
+  EXPECT_TRUE(hasWidgets);
+  EXPECT_EQ(parsed.homeWidgetCount, 4);
+  EXPECT_EQ(parsed.homeWidgets[0], HomeWidget::Clock);
+  EXPECT_EQ(parsed.homeWidgets[1], HomeWidget::Book);
+  EXPECT_EQ(parsed.homeWidgets[2], HomeWidget::Weather);
+  EXPECT_EQ(parsed.homeWidgets[3], HomeWidget::DailyMessage);
+
+  ASSERT_EQ(save(parsed, 0), SaveResult::Ok);
+  resetForTest();
+  loadAtBoot();
+  EXPECT_EQ(current(), parsed);
+
+  char out[1024]{};
+  const size_t n = writeJson(current(), generation(), "12345678", out, sizeof(out));
+  ASSERT_GT(n, 0u);
+  EXPECT_NE(std::string(out, n).find(R"("widgets":["clock","book","weather","dailyMessage"])"), std::string::npos);
+  EXPECT_NE(std::string(out, n).find(R"("maxHomeWidgets":4)"), std::string::npos);
+
+  // Explicit empty array clears custom widgets.
+  constexpr auto clearDoc =
+      R"({"schema":1,"home":{"items":["readingDashboard"],"dailyWord":false,"weather":"off","nextEvent":false,"widgets":[]},"sleep":{"mode":"brief","sections":["reading"]}})";
+  Profile cleared;
+  ASSERT_TRUE(parseJson(clearDoc, strlen(clearDoc), cleared, error, &hasMessage, &hasWidgets));
+  EXPECT_TRUE(hasWidgets);
+  EXPECT_EQ(cleared.homeWidgetCount, 0);
+  ASSERT_EQ(save(cleared, generation()), SaveResult::Ok);
+  resetForTest();
+  loadAtBoot();
+  EXPECT_EQ(current().homeWidgetCount, 0);
+}

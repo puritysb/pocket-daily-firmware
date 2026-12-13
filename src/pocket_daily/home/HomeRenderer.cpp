@@ -257,30 +257,38 @@ int drawFlipClock(const GfxRenderer& r, const HomeView& view, const Env& env, in
 }
 
 // Draws the strip before allocating the remaining height to the Home layout.
+// Formats title and message inline in a smaller font, capped at two lines so
+// every panel geometry keeps room for the main layout above it.
 int drawDailyMessage(const GfxRenderer& renderer, const HomeView& view, const Env& env, int x, int bottom, int width,
                      int minTop) {
   if (!view.profile.dailyMessage) return bottom;
   auto line = DailyMessage::forDay(view.profile.dailyMessage, DailyMessage::calendarDay(view.clock.date));
   if (!line.text) return bottom;
 
-  int font = UI_10_FONT_ID;
+  int font = SMALL_FONT_ID;
   if (line.fallbackText) {
     char sample[192];
     snprintf(sample, sizeof(sample), "%s %s", line.title, line.text);
-    font = env.text.resolve(sample, UI_10_FONT_ID);
-    if (font == UI_10_FONT_ID) {
+    font = env.text.resolve(sample, SMALL_FONT_ID);
+    if (font == SMALL_FONT_ID) {
       line.title = line.fallbackTitle;
       line.text = line.fallbackText;
     }
   }
-  const int gap = env.metrics.verticalSpacing;
-  const int advance = renderer.getLineHeight(font) + 2;
-  const int lines = renderer.getTextWidth(font, line.text) <= width ? 1 : 2;
-  const int top = bottom - (1 + lines) * advance - gap;
+  char combined[256];
+  if (line.title && line.title[0]) {
+    const char* separator = font == SMALL_FONT_ID ? ": " : " · ";
+    snprintf(combined, sizeof(combined), "%s%s%s", line.title, separator, line.text);
+  } else {
+    snprintf(combined, sizeof(combined), "%s", line.text);
+  }
+  const int gap = std::min(6, std::max(4, env.metrics.verticalSpacing / 2));
+  const int advance = renderer.getLineHeight(font) + 1;
+  const int lines = std::max(1, HomeDraw::measureWrappedFixed(renderer, font, combined, width, 2));
+  const int top = bottom - lines * advance - gap * 2;
   if (top < minTop) return bottom;
   renderer.drawLine(x, top, x + width, top);
-  renderer.drawText(font, x, top + gap, line.title);
-  HomeDraw::drawWrappedFixed(renderer, font, x, top + gap + advance, line.text, width, lines, advance);
+  HomeDraw::drawWrappedFixed(renderer, font, x, top + gap, combined, width, 2, advance);
   return top - gap;
 }
 
@@ -532,16 +540,24 @@ int drawMonthGrid(const GfxRenderer& r, const HomeView& view, const Env& env, co
   return (first + days + 6) / 7;
 }
 
-void drawDashboardMonth(const GfxRenderer& r, const HomeView& view, const Env& env, int x, int y, int width,
-                        int cellH) {
+int dashboardMonthWeeks(const uint32_t clockDate) {
+  const auto date = calendarMonth(clockDate, 0);
+  if (!date) return 5;
+  const int year = date / 10000, month = date / 100 % 100;
+  return (calendarWeekday(year, month) + calendarDays(year, month) + 6) / 7;
+}
+
+int drawDashboardMonth(const GfxRenderer& r, const HomeView& view, const Env& env, int x, int y, int width,
+                       int cellH) {
   const auto date = calendarMonth(view.clock.date, 0);
   char label[16] = "---- / --";
   if (date) snprintf(label, sizeof(label), "%04u / %02u", unsigned(date / 10000), unsigned(date / 100 % 100));
   const int labelWidth = r.getTextWidth(UI_12_FONT_ID, label, EpdFontFamily::BOLD);
   r.drawText(UI_12_FONT_ID, x + (width - labelWidth) / 2, y, label, true, EpdFontFamily::BOLD);
   if (date)
-    drawMonthGrid(r, view, env, x, y + r.getLineHeight(UI_12_FONT_ID) + 10, width, cellH, date, view.clock.date % 100,
-                  false);
+    return drawMonthGrid(r, view, env, x, y + r.getLineHeight(UI_12_FONT_ID) + 10, width, cellH, date,
+                         view.clock.date % 100, false);
+  return 5;
 }
 
 void drawCalendar(const GfxRenderer& r, const HomeView& view, const Env& env, const int x, const int y, const int width,
@@ -679,15 +695,17 @@ void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& deviceEn
     const int titleFont = env.labels.resolve(s.home, UI_12_FONT_ID);
     renderer.drawText(titleFont, pad, headerY + 8, s.home, true, EpdFontFamily::BOLD);
     int y = headerY + renderer.getLineHeight(titleFont) + 32;
-    const int choices = 3 + (sections > 1 ? sections : 0);
-    const int rowHeight = view.touchControls ? 78 : 62;
-    const char* actions[] = {view.settingsLabel, view.filesLabel, view.launcherLabel};
+    const bool hasCustomize = view.touchControls && view.customizeLabel;
+    const int baseActions = hasCustomize ? 4 : 3;
+    const int choices = baseActions + (sections > 1 ? sections : 0);
+    const int rowHeight = view.touchControls ? 74 : 62;
+    const char* actions[] = {view.settingsLabel, view.filesLabel, view.launcherLabel, view.customizeLabel};
     for (int i = 0; i < choices; ++i) {
       const char* label;
-      if (i < 3) {
+      if (i < baseActions) {
         label = actions[i];
       } else {
-        const auto section = static_cast<Section>(groups[starts[i - 3]]);
+        const auto section = static_cast<Section>(groups[starts[i - baseActions]]);
         label = section == Section::Reading    ? s.reading
                 : section == Section::Calendar ? s.calendar
                 : section == Section::Clock    ? s.clock
@@ -706,7 +724,7 @@ void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& deviceEn
       renderer.drawText(font, pad + 14, y + (rowHeight - renderer.getLineHeight(font)) / 2,
                         renderer.truncatedText(font, label, w - 2 * pad - 28).c_str(), !selected);
       y += rowHeight;
-      if (i == 2) y += 12;
+      if (i == baseActions - 1) y += 12;
     }
     if (view.touchControls)
       HomeDraw::drawTouchActions(renderer, env.labels, s.back, nullptr, nullptr, nullptr,
@@ -746,9 +764,11 @@ void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& deviceEn
     }
     return;
   }
+  const bool customWidgets = view.profile.usesCustomWidgets();
   const bool readingPage = n > 0 && (rows[cursor].reading || selectedShelf >= 0);
   const bool branded =
-      dashboard || env.templateHeaders || (readingPage && view.profile.shows(DailyProfile::HomeItem::ClockCompact));
+      customWidgets || dashboard || env.templateHeaders ||
+      (readingPage && view.profile.shows(DailyProfile::HomeItem::ClockCompact));
   const int headerHeight = branded ? std::max(HeaderPainter::BRAND_LOGO_HEIGHT, line12) + 10
                                    : std::min(m.headerHeight, line12 + (readingPage ? 4 : m.verticalSpacing * 2));
   const int selectedIndex = view.selected >= 0 && view.selected < n ? view.selected : 0;
@@ -776,7 +796,9 @@ void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& deviceEn
                              : pageH - std::max(renderer.getLineHeight(SMALL_FONT_ID) + 16, hardwareMargin);
   const bool portrait = pageH > w;
   const int hintTop =
-      drawDailyMessage(renderer, view, env, pad, actionsTop, w - 2 * pad, contentTop + (portrait ? 420 : 180));
+      customWidgets ? actionsTop
+                    : drawDailyMessage(renderer, view, env, pad, actionsTop, w - 2 * pad,
+                                       contentTop + (portrait ? 420 : 180));
 
   // The row list is also the visible carousel: the current book and carried
   // study items use the same large content area instead of competing cards.
@@ -881,33 +903,64 @@ void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& deviceEn
 
     // A wide panel: cover column beside the title, author and progress.
     const int wideBottom = y + ch;
-    const int coverColumn = cw * 47 / 100;
-    const int coverH = std::min(ch - 24, (coverColumn - 24) * 3 / 2);
+    const bool compactStrip = ch < 145;
+    const int padY = compactStrip ? 6 : 12;
+    const int maxCoverCol = cw * (compactStrip ? 32 : 47) / 100;
+    const int coverH = std::max(0, std::min(ch - padY * 2, std::max(0, (maxCoverCol - 16) * 3 / 2)));
     const int coverW = coverH * 2 / 3;
-    drawReadingCover(x + (coverColumn - coverW) / 2, y + (ch - coverH) / 2, coverW, coverH);
+    const int coverColumn = compactStrip ? std::max(coverW + 20, cw * 22 / 100) : cw * 47 / 100;
+    if (coverW >= 24 && coverH >= 36)
+      drawReadingCover(x + (coverColumn - coverW) / 2, y + (ch - coverH) / 2, coverW, coverH);
     const int metaX = x + coverColumn;
     renderer.drawLine(metaX, y, metaX, wideBottom, 2, true);
     const int textX = metaX + 14;
-    const int textW = x + cw - textX - 13;
-    const int titleFont = fontForText(UI_12_FONT_ID, renderReadingSnapshot.title);
+    const int textW = std::max(40, x + cw - textX - 13);
+    const int titleFont = fontForText(compactStrip ? UI_10_FONT_ID : UI_12_FONT_ID, renderReadingSnapshot.title);
     const int titleAdvance = renderer.getLineHeight(titleFont) + 2;
     const int authorFont = fontForText(SMALL_FONT_ID, renderReadingSnapshot.author);
-    const int authorH = renderReadingSnapshot.author[0] ? renderer.getLineHeight(authorFont) + 5 : 0;
-    const int textTop = y + 12;
-    const int textBottom = wideBottom - (renderReadingSnapshot.percent >= 0 ? line12 + 36 : 14);
-    const int maxTitleLines = std::max(1, std::min(4, (textBottom - textTop - authorH) / titleAdvance));
+    const int authorLineH = renderReadingSnapshot.author[0] ? renderer.getLineHeight(authorFont) : 0;
+    const int authorH = authorLineH ? authorLineH + 4 : 0;
+    const int smallH = renderer.getLineHeight(SMALL_FONT_ID);
+    const int progressBlockH = renderReadingSnapshot.percent >= 0 ? (compactStrip ? smallH + 12 : line12 + 36) : padY;
+    const int textTop = y + padY;
+    const int textBottom = std::max(textTop + titleAdvance, wideBottom - progressBlockH);
+    const int availableTextH = std::max(titleAdvance, textBottom - textTop);
+    const int maxTitleLines = std::max(
+        1, std::min(compactStrip ? 2 : 4,
+                    (availableTextH >= titleAdvance + authorH ? availableTextH - authorH : availableTextH) /
+                        titleAdvance));
     const int titleLines = HomeDraw::measureWrappedFixed(renderer, titleFont, renderReadingSnapshot.title, textW,
                                                          maxTitleLines, EpdFontFamily::BOLD);
-    int ty = textTop + std::max(0, (textBottom - textTop - titleLines * titleAdvance - authorH) / 2);
+    const bool showAuthor = authorLineH > 0 && titleLines * titleAdvance + authorH <= availableTextH;
+    const int usedTextH = titleLines * titleAdvance + (showAuthor ? authorH : 0);
+    int ty = textTop + std::max(0, (availableTextH - usedTextH) / 2);
     ty += drawWrappedFixed(renderer, titleFont, textX, ty, renderReadingSnapshot.title, textW, maxTitleLines,
                            titleAdvance, EpdFontFamily::BOLD) *
           titleAdvance;
-    if (renderReadingSnapshot.author[0]) {
-      ty += 5;
+    if (showAuthor) {
+      ty += 4;
       renderer.drawText(authorFont, textX, ty,
                         renderer.truncatedText(authorFont, renderReadingSnapshot.author, textW).c_str(), true);
     }
-    drawProgress(textX, textW, wideBottom);
+    if (compactStrip) {
+      if (renderReadingSnapshot.percent >= 0) {
+        char pct[8];
+        snprintf(pct, sizeof(pct), "%d%%", renderReadingSnapshot.percent);
+        const int py = wideBottom - smallH - 4;
+        const int pctW = renderer.getTextWidth(SMALL_FONT_ID, pct, EpdFontFamily::BOLD);
+        renderer.drawText(SMALL_FONT_ID, textX + textW - pctW, py, pct, true, EpdFontFamily::BOLD);
+        const int barW = std::max(1, textW - pctW - 10);
+        const int barY = py + smallH / 2;
+        renderer.drawLine(textX, barY, textX + barW, barY, 1, true);
+        if (renderReadingSnapshot.percent > 0)
+          renderer.drawLine(textX, barY, textX + barW * renderReadingSnapshot.percent / 100, barY, 4, true);
+      } else if (carouselPosition[0]) {
+        renderer.drawText(SMALL_FONT_ID, textX + textW - renderer.getTextWidth(SMALL_FONT_ID, carouselPosition),
+                          wideBottom - smallH - 4, carouselPosition, true);
+      }
+    } else {
+      drawProgress(textX, textW, wideBottom);
+    }
   };
 
   auto drawStudy = [&](int x, int y, int cw, int ch) {
@@ -993,6 +1046,189 @@ void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& deviceEn
     }
   };
 
+  if (customWidgets) {
+    using W = DailyProfile::HomeWidget;
+    const int width = w - pad * 2;
+    const int count = std::min<int>(view.profile.homeWidgetCount, DailyProfile::HOME_WIDGET_CAP);
+    const int gap = 10;
+    const int totalAvail = std::max(0, actionsTop - contentTop - 4 - gap * std::max(0, count - 1));
+    const int smallH = renderer.getLineHeight(SMALL_FONT_ID);
+    const int weeks = std::max(4, std::min(6, dashboardMonthWeeks(view.clock.date)));
+    const int monthHeaderH = line12 + smallH + 16;
+
+    // Resolve the daily message once so we know its exact 1-2 line height.
+    auto resolveDailyLine = [&](int& outFont, char* buf, size_t cap, int& outLines, int& outAdvance) -> bool {
+      const uint8_t code = view.profile.dailyMessage ? view.profile.dailyMessage : 1;
+      auto line = DailyMessage::forDay(code, DailyMessage::calendarDay(view.clock.date));
+      if (!line.text) return false;
+      outFont = SMALL_FONT_ID;
+      if (line.fallbackText) {
+        char sample[192];
+        snprintf(sample, sizeof(sample), "%s %s", line.title, line.text);
+        outFont = env.text.resolve(sample, SMALL_FONT_ID);
+        if (outFont == SMALL_FONT_ID) {
+          line.title = line.fallbackTitle;
+          line.text = line.fallbackText;
+        }
+      }
+      if (line.title && line.title[0]) {
+        const char* sep = outFont == SMALL_FONT_ID ? ": " : " · ";
+        snprintf(buf, cap, "%s%s%s", line.title, sep, line.text);
+      } else {
+        snprintf(buf, cap, "%s", line.text);
+      }
+      outAdvance = renderer.getLineHeight(outFont) + 1;
+      outLines = std::max(1, HomeDraw::measureWrappedFixed(renderer, outFont, buf, width, 2));
+      return true;
+    };
+
+    int msgFont = SMALL_FONT_ID, msgLines = 1, msgAdvance = smallH + 1;
+    char msgBuf[256]{};
+    const bool hasMsg = resolveDailyLine(msgFont, msgBuf, sizeof(msgBuf), msgLines, msgAdvance);
+
+    int minH[DailyProfile::HOME_WIDGET_CAP]{};
+    int maxH[DailyProfile::HOME_WIDGET_CAP]{};
+    int weight[DailyProfile::HOME_WIDGET_CAP]{};
+    int alloc[DailyProfile::HOME_WIDGET_CAP]{};
+    int sumMin = 0;
+    for (int i = 0; i < count; ++i) {
+      switch (view.profile.homeWidgets[i]) {
+        case W::Clock:
+          minH[i] = count >= 4 ? 55 : 66;
+          maxH[i] = count == 1 ? std::min(165, totalAvail) : 110;
+          weight[i] = 1;
+          break;
+        case W::Calendar:
+          minH[i] = monthHeaderH + weeks * (line12 + 1);
+          maxH[i] = monthHeaderH + weeks * (line12 + 6);
+          weight[i] = 1;
+          break;
+        case W::Book:
+          minH[i] = 104;
+          maxH[i] = totalAvail;
+          weight[i] = 4;
+          break;
+        case W::Weather:
+          minH[i] = 132;
+          maxH[i] = 260;
+          weight[i] = 2;
+          break;
+        case W::NextEvent:
+          minH[i] = line12 + 14;
+          maxH[i] = minH[i];
+          weight[i] = 0;
+          break;
+        case W::DailyMessage:
+          minH[i] = hasMsg ? msgLines * msgAdvance + 8 : line10 + 10;
+          maxH[i] = minH[i];
+          weight[i] = 0;
+          break;
+      }
+      alloc[i] = minH[i];
+      sumMin += minH[i];
+    }
+
+    if (sumMin > totalAvail && sumMin > 0) {
+      int excess = sumMin - totalAvail;
+      for (int pass = 0; pass < 2 && excess > 0; ++pass) {
+        for (int i = 0; i < count && excess > 0; ++i) {
+          const int floorH = view.profile.homeWidgets[i] == W::Book ? 92
+                             : view.profile.homeWidgets[i] == W::Weather ? 104
+                             : view.profile.homeWidgets[i] == W::Clock ? 55
+                             : alloc[i];
+          const int reducible = std::max(0, alloc[i] - floorH);
+          const int take = std::min(reducible, excess);
+          alloc[i] -= take;
+          excess -= take;
+        }
+      }
+    } else if (sumMin < totalAvail) {
+      int extra = totalAvail - sumMin;
+      for (int pass = 0; pass < 3 && extra > 0; ++pass) {
+        int totalWeight = 0;
+        for (int i = 0; i < count; ++i)
+          if (alloc[i] < maxH[i] && weight[i] > 0) totalWeight += weight[i];
+        if (totalWeight == 0) break;
+        int distributed = 0;
+        for (int i = 0; i < count; ++i) {
+          if (alloc[i] >= maxH[i] || weight[i] == 0) continue;
+          const int share = std::max(1, extra * weight[i] / totalWeight);
+          const int add = std::min(maxH[i] - alloc[i], std::min(share, extra - distributed));
+          alloc[i] += add;
+          distributed += add;
+        }
+        if (distributed == 0) break;
+        extra -= distributed;
+      }
+    }
+
+    int wy = contentTop + 2;
+    for (int i = 0; i < count; ++i) {
+      const auto widget = view.profile.homeWidgets[i];
+      const int h = alloc[i];
+      if (i > 0 && widget != W::Weather && view.profile.homeWidgets[i - 1] != W::Weather)
+        renderer.drawLine(pad, wy - gap / 2, w - pad, wy - gap / 2);
+      switch (widget) {
+        case W::Clock: {
+          const int clockMax = std::max(55, h - 4);
+          const int clockH = drawFlipClock(renderer, view, env, pad, wy, width, clockMax);
+          if (clockH < h - 4) {
+            // Re-center vertically inside the slot if flip clock snapped to a smaller multiple of 11.
+            renderer.fillRect(pad, wy, width, h, false);
+            drawFlipClock(renderer, view, env, pad, wy + (h - clockH) / 2, width, clockMax);
+          }
+          break;
+        }
+        case W::Calendar: {
+          const int cellH = std::max(line12 + 1, (h - monthHeaderH) / weeks);
+          const int monthW = width * 9 / 10;
+          drawDashboardMonth(renderer, view, env, pad + (width - monthW) / 2, wy, monthW, cellH);
+          break;
+        }
+        case W::Book: {
+          if (view.touchTargets) {
+            view.touchTargets->bookTop = wy;
+            view.touchTargets->bookBottom = wy + h;
+          }
+          drawReading(pad, wy, width, h);
+          break;
+        }
+        case W::Weather:
+          drawUtilities(pad, wy, width, h);
+          break;
+        case W::NextEvent: {
+          char event[112]{};
+          if (renderGlanceSnapshot.eventCount)
+            GlanceFormat::formatEventLine(event, sizeof(event), renderGlanceSnapshot.events[0]);
+          else
+            snprintf(event, sizeof(event), "%s", s.noEvents);
+          const int font = env.text.resolve(event, UI_12_FONT_ID);
+          renderer.drawText(font, pad, wy + std::max(0, (h - renderer.getLineHeight(font)) / 2),
+                            renderer.truncatedText(font, event, width).c_str(), true);
+          break;
+        }
+        case W::DailyMessage: {
+          if (hasMsg) {
+            const int textH = msgLines * msgAdvance;
+            HomeDraw::drawWrappedFixed(renderer, msgFont, pad, wy + std::max(0, (h - textH) / 2), msgBuf, width, 2,
+                                       msgAdvance);
+          }
+          break;
+        }
+      }
+      wy += h + gap;
+    }
+
+    if (sidePaging && !view.touchControls) HomeDraw::drawPocketSideChevrons(renderer, keyLayout(view));
+    if (view.touchControls)
+      drawHomeBar(renderer, view, env, sections > 1);
+    else
+      HomeDraw::drawPocketActionStrip(renderer, keyLayout(view), env.labels, s.home,
+                                      view.moreKey || renderReadingSnapshot.valid ? s.select : s.library, leftAction,
+                                      s.sync);
+    return;
+  }
+
   if (dashboard && view.calendarBrowsing && view.touchControls) {
     drawCalendar(renderer, view, env, pad, contentTop, w - 2 * pad, hintTop - contentTop);
     HomeDraw::drawTouchActions(renderer, env.labels, s.back, nullptr, nullptr, nullptr,
@@ -1002,33 +1238,45 @@ void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& deviceEn
   if (dashboard) {
     const int width = w - pad * 2;
     const int height = hintTop - contentTop;
-    const int spacing = std::max(10, m.verticalSpacing);
-    const int bodyY = contentTop + spacing;
-    // The rounded panel gives up its top and bottom strips; a tighter page keeps
-    // the whole book section above the footer.
-    const bool tight = HomeDraw::panelInsets(renderer).bottom > 0;
-    const int cellH = line12 + (tight ? 2 : 6);
+    const int spacing = std::max(8, m.verticalSpacing);
+    // Panels with rounded corners or a bottom touch bar + daily message have
+    // less vertical room; allocate clock and calendar from the remaining height
+    // so the book strip always keeps enough space to avoid overlapping text.
+    const bool tight = HomeDraw::panelInsets(renderer).bottom > 0 || height < 560;
+    const int bodyY = contentTop + (tight ? 6 : spacing);
+    const int weeks = std::max(4, std::min(6, dashboardMonthWeeks(view.clock.date)));
+    const int monthHeaderH = line12 + renderer.getLineHeight(SMALL_FONT_ID) + 18;
     if (portrait) {
-      const int clockHeight = drawFlipClock(renderer, view, env, pad, bodyY, width, height / (tight ? 5 : 4));
-      const int monthY = bodyY + clockHeight + (tight ? spacing : spacing * 2);
-      const int monthHeight = line12 + renderer.getLineHeight(SMALL_FONT_ID) + 18 + cellH * 6;
+      const int minBookH = std::min(144, std::max(108, height * 24 / 100));
+      const int clockGap = tight ? 8 : std::min(spacing * 2, 16);
+      const int bookGap = tight ? 8 : spacing;
+      const int upperBudget = std::max(0, hintTop - bodyY - minBookH - clockGap - bookGap);
+      int cellH = line12 + (tight ? 2 : 6);
+      constexpr int minClockH = 55;
+      if (monthHeaderH + cellH * weeks + minClockH > upperBudget)
+        cellH = std::max(line12 + 1, (upperBudget - monthHeaderH - minClockH) / weeks);
+      const int monthHeight = monthHeaderH + cellH * weeks;
+      const int clockMaxH = std::max(minClockH, std::min(height / (tight ? 5 : 4), upperBudget - monthHeight));
+      const int clockHeight = drawFlipClock(renderer, view, env, pad, bodyY, width, clockMaxH);
+      const int monthY = bodyY + clockHeight + clockGap;
       const int monthW = width * 9 / 10;
-      drawDashboardMonth(renderer, view, env, pad + (width - monthW) / 2, monthY, monthW, cellH);
-      const int bookY = monthY + monthHeight + spacing;
-      renderer.drawLine(pad, bookY - spacing / 2, w - pad, bookY - spacing / 2);
+      const int drawnWeeks = drawDashboardMonth(renderer, view, env, pad + (width - monthW) / 2, monthY, monthW, cellH);
+      const int bookY = monthY + monthHeaderH + drawnWeeks * cellH + bookGap;
+      renderer.drawLine(pad, bookY - bookGap / 2, w - pad, bookY - bookGap / 2);
       if (view.touchTargets) {
         view.touchTargets->bookTop = bookY;
         view.touchTargets->bookBottom = hintTop;
       }
-      drawReading(pad, bookY, width, hintTop - bookY);
+      drawReading(pad, bookY, width, std::max(0, hintTop - bookY));
     } else {
+      const int cellH = line12 + (tight ? 2 : 6);
       const int monthW = width / 2 - 20;
       drawDashboardMonth(renderer, view, env, pad, bodyY, monthW, cellH);
       const int bookX = pad + monthW + 32;
       const int bookW = w - pad - bookX;
       const int clockHeight = drawFlipClock(renderer, view, env, bookX, bodyY, bookW, height / 3);
       const int bookY = bodyY + clockHeight + spacing;
-      drawReading(bookX, bookY, bookW, hintTop - bookY);
+      drawReading(bookX, bookY, bookW, std::max(0, hintTop - bookY));
     }
     if (sidePaging && !view.touchControls) HomeDraw::drawPocketSideChevrons(renderer, keyLayout(view));
     if (view.touchControls)
