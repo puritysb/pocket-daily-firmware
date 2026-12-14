@@ -1054,6 +1054,7 @@ void PocketDailyActivity::renderHomeCustomizer() {
 
   PocketDaily::HomeDraw::drawTouchActions(renderer, homeEnv().labels, "Cancel", "Reset", "Save", nullptr,
                                           PocketDaily::HomeDraw::TouchActionLayout::Navigation);
+  renderer.displayBuffer();
 }
 
 void PocketDailyActivity::renderOverview(const OverviewRow* rows, int n) {
@@ -1463,7 +1464,8 @@ void PocketDailyActivity::render(RenderLock&&) {
   // With neither a book nor a card row, the personal glance remains useful as
   // an offline face (weather/today). It never outranks items that can be
   // opened.
-  if (!choosingView && !halClock.needsTimeCheck() && n == 0 && (glanceSnapshot.glance.valid || !continuePath.empty())) {
+  if (!choosingView && !customizingHome && !halClock.needsTimeCheck() && n == 0 &&
+      (glanceSnapshot.glance.valid || !continuePath.empty())) {
     clockRefresh.store(ClockRefresh::Off);
     renderGlance(GlanceReason::Ambient);
     ambientGlanceShown = true;
