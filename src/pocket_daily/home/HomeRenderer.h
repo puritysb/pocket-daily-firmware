@@ -184,6 +184,7 @@ struct TouchTargets {
 };
 
 struct HomeView {
+  const char* latestQuote = nullptr;
   bool isX3 = true;
   bool classicKeys = false;  // X4 Classic: the X4 panel with front rockers and edge page keys
   bool touchControls = false;
@@ -212,6 +213,9 @@ struct HomeView {
   bool snapshotStale = false;
   DailyProfile::Profile profile = DailyProfile::defaults();
   Strings strings;
+  enum class Face : uint8_t { Numerals, Dial, Flip };
+  Face face = Face::Flip;  // Legacy host previews
+  bool headerTime = false;
   DeskClock clock;
   const char* clockWarning = nullptr;
   // Runtime only. The rendered picker writes each row's vertical extent for tap routing.

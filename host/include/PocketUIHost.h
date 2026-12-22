@@ -169,7 +169,7 @@ int32_t pdui_set_classic_keys(pdui_context* context, uint32_t enabled) PDUI_NOEX
 int32_t pdui_set_interface_revision(pdui_context* context, uint32_t revision) PDUI_NOEXCEPT;
 // Row in the expanded Home carousel, and YYYYMMDD (0 uses today). Local preview only.
 int32_t pdui_set_home_selection(pdui_context* context, uint32_t row, uint32_t date) PDUI_NOEXCEPT;
-// Version 1 additive: optional custom Home widget stack (0..4 distinct HomeWidget IDs 1..6).
+// Version 1 additive: optional custom Home widget stack (0..4 distinct HomeWidget IDs 1..12).
 // Count 0 clears custom widgets and restores the standard Home layout.
 int32_t pdui_set_home_widgets(pdui_context* context, const uint8_t* widgets, uint32_t count) PDUI_NOEXCEPT;
 // Actual Home (surface0) or powered-off Brief (surface1), includes real cover,

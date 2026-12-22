@@ -24,7 +24,8 @@ class HalDisplay {
     if (mode == GrayscaleMode::Direct && direct && !inverted_)
       return {GrayscaleEncoding::AbsolutePlanes, GrayscaleBase::Combined, strips, false, false};
     if (mode != GrayscaleMode::Overlay) return {};
-    return {GrayscaleEncoding::OverlayMasks, GrayscaleBase::Separate, supportsStripGrayscale(), false, false};
+    return {GrayscaleEncoding::OverlayMasks, combined ? GrayscaleBase::Combined : GrayscaleBase::Separate,
+            supportsStripGrayscale(), false, false};
   }
   bool displayGrayscaleBase(GrayscaleMode mode, RefreshMode fallback, bool off = false);
   bool isInverted() const { return inverted_; }
@@ -72,7 +73,12 @@ class HalDisplay {
   void refreshDisplay(RefreshMode = FAST_REFRESH, bool = false) {}
   void drawImage(const uint8_t*, uint16_t, uint16_t, uint16_t, uint16_t, bool = false) const {}
   void drawImageTransparent(const uint8_t*, uint16_t, uint16_t, uint16_t, uint16_t, bool = false) const {}
-  void displayGrayscaleBase(RefreshMode = HALF_REFRESH, bool = false) {}
+  void displayGrayscaleBase(RefreshMode mode = HALF_REFRESH, bool = false) {
+    if (mode == FAST_REFRESH)
+      ++fastBases;
+    else
+      ++cleanBases;
+  }
   void preconditionGrayscale() {}
   void preconditionGrayscale(uint16_t, uint16_t, uint16_t, uint16_t) {}
   void copyGrayscaleLsbBuffers(const uint8_t* b) { memcpy(lsb_.data(), b, BUFFER_SIZE); }
@@ -109,6 +115,8 @@ class HalDisplay {
   unsigned bwFrames = 0;
   bool strips = true;
   bool direct = false;
+  bool combined = false;  // base and gray planes go out in one refresh (EEGO A4)
+  unsigned fastBases = 0, cleanBases = 0;
   bool grayShown = false;
   // Hashes of the frame and planes as displayed (taken after the turn, outside timed stages).
   void snapshotHashes() {

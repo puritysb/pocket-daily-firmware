@@ -55,8 +55,21 @@ enum class SleepSection : uint8_t {
 constexpr bool isSleepArtwork(SleepSection section) {
   return section >= SleepSection::Woodcut && section <= SleepSection::Almanac;
 }
-enum class HomeWidget : uint8_t { Clock = 1, Calendar = 2, Book = 3, Weather = 4, NextEvent = 5, DailyMessage = 6 };
-inline constexpr uint8_t HOME_WIDGET_MAX_ID = static_cast<uint8_t>(HomeWidget::DailyMessage);
+enum class HomeWidget : uint8_t {
+  Clock = 1,
+  Calendar = 2,
+  Book = 3,
+  Weather = 4,
+  NextEvent = 5,
+  DailyMessage = 6,
+  Photo = 7,
+  ReadingTime = 8,
+  Quote = 9,
+  Progress = 10,
+  Cover = 11,
+  Photo2 = 12
+};
+inline constexpr uint8_t HOME_WIDGET_MAX_ID = static_cast<uint8_t>(HomeWidget::Photo2);
 inline constexpr uint8_t HOME_WIDGET_CAP = 4;
 
 inline constexpr uint8_t HOME_ITEM_MAX_ID = static_cast<uint8_t>(HomeItem::ReadingDashboard);
@@ -95,10 +108,12 @@ struct Profile {
       if (isDeskClock(homeItems[i])) return homeItems[i];
     return HomeItem::Reading;
   }
-  bool deskClock() const { return homeCount == 1 && isDeskClock(homeItems[0]); }
+  bool deskClock() const { return !usesCustomWidgets() && homeCount == 1 && isDeskClock(homeItems[0]); }
   bool shows(HomeItem item) const;
   bool usesCustomWidgets() const { return homeWidgetCount > 0; }
   bool showsWidget(HomeWidget widget) const;
+  HomeWidget widgetAtRow(int row) const;
+  bool editWidget(int row, int direction);
   bool usesRecentBooks() const;
   bool sleeps(SleepSection section) const;
   uint8_t sleepArtworkCount() const;

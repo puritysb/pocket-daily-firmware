@@ -4,6 +4,48 @@ These formats describe the SD-card cache files under `/.crosspoint/epub_<hash>/`
 All POD fields are written in the ESP32 little-endian representation used by
 `Serialization.h`; strings are length-prefixed UTF-8.
 
+## Fitted covers
+
+Pocket Daily stores `fit2_<width>x<height>.bmp` in the EPUB or XTC cache
+directory. The dimensions identify the drawable box in pixels. The image
+fits inside it at the source aspect ratio. Each variant comes from the EPUB
+JPEG or PNG or the first XTC page. The converter averages grayscale samples
+before quantizing the output rows to a top-down 1-bit BMP.
+
+Home and Sync prepare panel sizes for recent books. The library and Home
+prepare smaller boxes as they are displayed. The reader checks the BMP
+header and length before publishing a temporary file. A missing or incomplete
+variant is rebuilt from the source. Legacy thumbnails remain available as
+fallbacks. Moving an SD card between devices can create additional sizes.
+This migration does not change book metadata, section or progress formats.
+
+Before Wi-Fi starts, Sync prepares the selected shelf and current book.
+It stores grayscale samples in `fit2_<width>x<height>.bmp.g1`. EPUB samples
+come from the decoder before scaling or tone adjustment (the reduced grid
+for progressive JPEG). XTC uses first-page averages at the panel fit size.
+Sync repacks valid legacy `.y8` rows on use and removes the old file once
+the replacement is in place. The layout cover protocol still serves BMP.
+
+The 16-byte header contains ASCII `PDY1`, decoded width and height (uint16),
+total file bytes and FNV-1a of decoded pixels (uint32). Each top-down row
+starts with a uint16 payload length. A length equal to the width means raw
+bytes. Shorter rows start with a nibble per complete group of eight pixels,
+low nibble first. Codes 0–7 predict from the left with 0–7 bits per sample.
+Codes 8–14 predict from above with 1–7 bits. Missing neighbors are zero.
+Residuals use zigzag encoding, least significant bit first. Code 15 stores
+eight raw pixels. Any partial group ends the row as raw bytes.
+
+Sync averages samples at the requested size before Atkinson dithering.
+It retains up to four results per book and panel as `.bmp.m0` through
+`.bmp.m3`, replacing the oldest insertion. Each 16-byte header contains
+four uint32 values: a versioned source key derived from dimensions and
+pixel hash, width in the high 16 bits and height in the low 16, insertion
+sequence and FNV-1a of the mask seeded with key XOR dimensions. Rows use
+one bit per pixel (black is 1, MSB first) and end on byte boundaries.
+Hits require no rewrite. A failed mask check triggers a fresh reduction.
+Sync removes a source with a detected row or checksum error and can
+rebuild it on the next entry.
+
 ## `book.bin`
 
 ### Version 128

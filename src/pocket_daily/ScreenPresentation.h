@@ -6,6 +6,7 @@
 
 #include "ContentPresentation.h"
 #include "home/BookTouch.h"
+#include "home/SyncCoverCache.h"
 
 class GfxRenderer;
 namespace HeaderPainter {
@@ -30,6 +31,8 @@ struct Receipt {
   Content::PresentationFailure failure = Content::PresentationFailure::None;
   uint32_t heap = 0;  // deferred admission sample, 0 before it
   uint32_t block = 0;
+  uint32_t coverSize = 0;
+  Home::SyncCover::Stats coverStats;
 #ifdef POCKET_READER_LAB
   int16_t sampledMinute = -1;
 #endif
@@ -58,7 +61,7 @@ class ScreenPresentation {
   bool visible() const { return phase_.load(std::memory_order_acquire) != Content::PresentationPhase::Idle; }
   // Main-task input only. The request identity is written on the main task.
   // Main-task only, immediately before service() or while a Home is retained.
-  bool clockRefreshDue(uint32_t minute);
+  bool clockRefreshDue(uint32_t minute, bool headerEnabled = false);
   // Caller holds the render lock. A queued, failed or hidden frame has no active targets.
   uint32_t bookAt(int x, int y) const {
     return isHomePreview() && phase_.load() == Content::PresentationPhase::Rendered ? books_.keyAt(x, y) : 0;
@@ -93,8 +96,10 @@ class ScreenPresentation {
 #ifdef POCKET_READER_LAB
   std::atomic<int16_t> sampledMinute_{-1};
 #endif
+  std::atomic<uint32_t> coverSize_{0}, sourceBytes_{0}, maskBytes_{0};
+  std::atomic<bool> cacheHit_{false};
   Receipt requested_{};
-  static_assert(sizeof(Receipt) <= 24, "Bound deferred screen presentation metadata");
+  static_assert(sizeof(Receipt) <= 40, "Bound deferred screen presentation metadata");
   bool sceneChanged_ = true;
   bool preparationPending_ = false;
   std::atomic<Content::PresentationPhase> phase_{Content::PresentationPhase::Idle};

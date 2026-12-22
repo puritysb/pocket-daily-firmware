@@ -376,9 +376,9 @@ std::unique_ptr<PngToFramebufferConverter> ImageDecoderFactory::pngDecoder;
 ImageToFramebufferDecoder* ImageDecoderFactory::getDecoder(const std::string&) { return &decoder; }
 bool ImageDecoderFactory::isFormatSupported(const std::string&) { return true; }
 bool PngToBmpConverter::pngFileToBmpStream(HalFile&, Print&, bool, bool) { return false; }
-bool PngToBmpConverter::pngFileTo1BitBmpStreamWithSize(HalFile&, Print&, int, int) { return false; }
+bool PngToBmpConverter::pngFileTo1BitBmpStreamWithSize(HalFile&, Print&, int, int, bool, Print*) { return false; }
 bool JpegToBmpConverter::jpegFileToBmpStream(HalFile&, Print&, bool, bool) { return false; }
-bool JpegToBmpConverter::jpegFileTo1BitBmpStreamWithSize(HalFile&, Print&, int, int) { return false; }
+bool JpegToBmpConverter::jpegFileTo1BitBmpStreamWithSize(HalFile&, Print&, int, int, bool, Print*) { return false; }
 
 TEST(KeyboardRemoteFramebuffer, RepeatedOwnershipTransfersReattachTheNewWhiteBuffer) {
   HalDisplay panel;
@@ -459,6 +459,39 @@ TEST_F(ReaderImageMemory, StreamingTextPreservesEveryPixelAcrossAAOrientationsAn
       ASSERT_TRUE(renderer.restoreFrameBufferAfterRemote());
     }
   }
+}
+
+// Regression: showing the base first on a combined panel re-drove the whole
+// page, white paper included, on every turn and left ghosts after a few pages.
+TEST_F(ReaderImageMemory, CombinedPanelDefersTheBaseAndNeverDropsAPage) {
+  panel.combined = true;
+  auto page = makePage(false);
+  ReaderPageRenderer::Options options;
+  options.fontId = FONT_ID;
+  options.textAntiAliasing = true;
+  options.refreshFrequency = 3;
+  options.nextTurnQueued = [](void*) { return true; };  // rapid turns must still show each stashed page
+  int untilClean = 3;
+  for (int turn = 1; turn <= 6; ++turn) {
+    renderer.clearScreen();
+    ReaderPageRenderer::render(renderer, page, options, untilClean);
+    EXPECT_EQ(panel.c.gray, static_cast<unsigned>(turn));
+  }
+  EXPECT_EQ(panel.bwFrames, 0U);
+  EXPECT_EQ(panel.fastBases, 4U);
+  EXPECT_EQ(panel.cleanBases, 2U);
+
+  // Without anti-aliasing there is no gray pass to carry the base.
+  options.textAntiAliasing = false;
+  ReaderPageRenderer::render(renderer, page, options, untilClean);
+  EXPECT_EQ(panel.bwFrames, 1U);
+
+  // Panels with a separate base keep the previous order and may yield.
+  panel.combined = false;
+  options.textAntiAliasing = true;
+  ReaderPageRenderer::render(renderer, page, options, untilClean);
+  EXPECT_EQ(panel.bwFrames, 2U);
+  EXPECT_EQ(panel.c.gray, 6U);
 }
 
 TEST_F(ReaderImageMemory, StreamingRefusesImagesUnsupportedPanelsAndInvalidScratchBeforeDrawing) {

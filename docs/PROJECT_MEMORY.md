@@ -1,5 +1,9 @@
 # Pocket Daily Firmware Project Memory
 
+2026-12-15. [Fitted covers](file-formats.md#fitted-covers) use independent panel and slot BMPs built from the source. Sync losslessly repacks legacy grayscale rows on SD before Wi-Fi starts and caches up to four final-size dithered masks per book and panel. [Presentation receipts](pocket-screen-present-v1.md) report the last cover’s file sizes and mask reuse. Migrate on use and keep old thumbnails for fallback. Do not clear the book cache to update covers.
+
+2026-12-15. [Reading tools](reader-tools-v1.md) extends private Sync to EPUB time logs, StarDict installation and passage questions. All seven models and the companion edit [Home widgets](pocket-profile-v1.md#home-widgets) through one profile. Two independent photo files survive a template reset. C3 uses shared RISC-V prologues to fit the unchanged OTA slot. Hardware acceptance pending.
+
 2026-12-13. [Script fonts](reader-fonts-v1.md#script-fonts) use CrossPoint develop e204e686 OtShaper for Indic SD bitmaps, existing MiniBidi for Arabic and Thai mark placement. `scriptFonts: 1` gates app delivery. Section v141 reflows old pages.
 
 2026-12-13. Follow EPUB spine progression before script and language for touch page turns. Fork metadata cache v128 rebuilds older entries. See [multilingual checks](reader-fonts-v1.md#multilingual-checks).
@@ -21,7 +25,15 @@ and releases below. For earlier theme trials and integration results see the
 Retain the original fixture evidence in `build/themes-20261113/public` and
 `build/themes-clock-fix-20261113`. The tracked `scripts/storage_sdk.patch`
 reproduces SDK changes. Inspect a dirty submodule before attributing its diff
-to that patch.
+to that patch. `scripts/a4_display_sdk.patch` (2026-12-23) backports
+the A4 driver of FreeInk f588436f: stock rails, power-off 500 ms after a
+refresh (`idleDisplayWhileAwake`), full waveform waits on units whose BUSY never
+asserts, and per-unit VCOM (Settings, Display, Calibrate Display). Rails alone
+(w16011199) still ghosted on a physical A4 on 2026-12-23. Remove the patch, with
+its line in `scripts/patch_storage_sdk.py`, once the SDK includes f588436f, but
+keep the `panel` status fields it adds. On A4 the EPUB renderer must defer the
+base (`displayGrayscaleBase`) and mark book pages (`setReaderRefresh`). Optical
+results for this version are not yet verified.
 
 ## Repositories and collaboration
 
@@ -87,9 +99,9 @@ to that patch.
   64-entry revision, so the final revision still needs device acceptance.
 - A book returns to the shell that opened it. CrossPoint Home, Library and
   File Browser host no BLE window. The CrossPoint launcher retains its
-  Pocket Daily entry. The default dashboard uses a Pocket Daily title and
-  mark with the standard battery indicator. The sleep cover records the
-  battery level at sleep entry. Library includes EPUBs under `/Articles`.
+  Pocket Daily entry. [Model defaults](pocket-profile-v1.md#reading-interfaces-and-explicit-views-2026-11-13)
+  apply only without a stored profile (2026-12-15). Display owns the Home clock
+  style and header time. Empty photo slots draw a cat. Sleep defaults to a full-panel book cover. Library includes EPUBs under `/Articles`.
 - 2026-12-13. The EPUB touch toolbar offers Go Home and Library above
   the scrubber. The list menu also offers both. Sticky retains its upward
   swipe from the bottom edge. A tap on a page with multiple links to open

@@ -15,6 +15,38 @@ Contract between this repository and the companion app (`pocket-daily`).
 > monitoring card and the AgentDeck toggles are historical.
 
 
+## Home widgets
+
+As of December 15, 2026, all seven models and the Apple app edit the same
+ordered `home.widgets` array. Check `capabilities.homeWidgets` and
+`maxHomeWidgets` before editing. A custom Home uses one to four different
+widgets. It temporarily replaces the template pages. A book widget opens
+the current book or Library if the reader has no current book.
+
+| Wire name | Stored ID | Content |
+|---|---|---|
+| clock | 1 | Reader clock |
+| calendar | 2 | Month grid |
+| book | 3 | Current book and details |
+| weather | 4 | Last synced weather |
+| nextEvent | 5 | Next synced event |
+| dailyMessage | 6 | Daily message |
+| photo | 7 | Photo 1 |
+| readingTime | 8 | Minutes today and in the last seven days on this reader |
+| quote | 9 | Most recent local EPUB clipping |
+| progress | 10 | Book title and progress |
+| cover | 11 | Large cover or title fallback |
+| photo2 | 12 | Photo 2 |
+
+POST with no `widgets` key preserves the existing order for older clients.
+An explicit empty array restores the underlying template. The image files
+described in [reader tools](reader-tools-v1.md) survive both changes.
+The app and reader save against the generation read before editing. A stale
+save leaves the newer version intact. A 20-byte PDPW record carries the
+ordered IDs and CRC alongside each profile slot. Only matching generations
+load at boot. An older reader that cannot decode the widget record can
+still load the template. Host previews use samples for private content.
+
 ## Clock, Calendar & Book (2026-11-15)
 
 Firmware advertises `readingDashboard` in `capabilities.homeItems` when it
@@ -23,11 +55,11 @@ record and the existing PDLI5 clock and recent-book inputs. The app offers the
 preset when the capability is advertised. Apps and firmware that predate
 the new item need an update to consume profiles that select it.
 
-A new profile opens with a large split-flap HH:MM clock, the current month
+The dashboard shows a large clock, the current month
 with today highlighted, and one recent book with its cover and saved progress.
 Existing saved profiles keep their selected Home items. It uses the same up-to-four-book shelf and
 button navigation as Reading Focus. Page buttons stay within that shelf.
-Confirm opens the selected book, or Library when the shelf is empty. The
+Confirm opens the selected book, or Library when the shelf is empty. On the Flip face the
 colon toggles every two seconds while this Home view is open. The month
 grid uses the same local clock and weekday labels as Calendar and works without
 an agenda download. A separate Calendar view remains available for dated events
@@ -43,8 +75,28 @@ and the four-item limit unchanged. `readingShelf` (ID 11) now shows one large
 cover with title, author and progress; side keys cycle within the selected books.
 It retains all selected books, up to four. `readingList` (12) uses compact rows;
 `reading` remains the compatible single current-book layout. At most one of
-these reading layouts is allowed. The current default is `[readingDashboard]`;
-existing saved profiles retain their Home items.
+these reading layouts is allowed. Existing saved profiles retain their Home items.
+
+The firmware selects a layout only when no valid profile exists. Both A4
+variants share the same panel and visible insets.
+
+| Model | Home items | Custom widgets |
+| --- | --- | --- |
+| X3 | `readingShelf` | none |
+| X4 | `reading`, `clockCompact` | none |
+| X4 Classic | `readingList` | none |
+| X4 Pro | `readingDashboard` | none |
+| Sticky | `reading` | `photo`, `book` |
+| EEGO A4 with or without frontlight | `reading` | none |
+
+Settings → Display controls two local values. `homeClockStyle` selects
+white-ground numerals (0, default), an analog dial (1) or flip tiles (2).
+`homeHeaderTime` shows HH:MM beside the Home battery when there is no
+large clock (0, default), always when time is valid (1), or never (2).
+Neither setting consumes a widget slot or changes the profile schema.
+A missing photo shows a line drawing of a cat reading. The drawing is also
+used in a spacious empty book panel when no photo widget is present.
+Transferring a valid photo takes precedence without changing the layout.
 
 When Home shows more than one section, the left front button is labelled
 **Views** and lists the available Reading, Calendar, Study and Clock sections.
@@ -99,11 +151,11 @@ hardware evidence recorded by the developer runner.
 ## Full-screen sleep cover
 
 `fullScreenSleepCover: 2` indicates that the reading-only Pocket Daily sleep
-face scales cached book artwork to cover the panel, crops centered overflow and
-draws a small battery-percentage badge. Without cached artwork the same layout
+face displays the book at panel size, preserving the artwork's proportions.
+All models default to `brief` with only `reading` and the sleep cover enabled. Without cached artwork the same layout
 shows a full-screen typeset title. The artwork uses the existing asset route and
 row-buffered bitmap decoder. The connected preview and physical sleep face are
-separate surfaces. The battery badge represents the charge at sleep entry.
+separate surfaces. The connected preview reserves a bottom line for returning to Sync.
 A retained sleep frame does not update as the clock runs or as the battery
 charges. X4 drops CPU power on battery in deep sleep.
 
@@ -135,12 +187,12 @@ full-screen clock to be its sole Home item.
 Desk Clock follows the companion time and offset from the Sync clock
 endpoint when available. Without that offset, it uses the saved glance's
 offset or the reader's configured timezone. An unset clock shows dashes.
-In production, a visible full-screen clock toggles the colon every two seconds and paints one
+Numerals and the dial update once per minute. In production, Flip toggles the colon every two seconds and paints one
 folded intermediate frame at consecutive minute changes. Confirm resumes the book
 or opens Library. Back, Articles and Sync keep their existing actions.
-Continue Reading remains the default Home. The clock has no deep-sleep
+The clock has no deep-sleep
 refresh and does not change the Sleep profile.
-Developer firmware currently displays HH:MM:SS with steady colons and one
+Developer firmware with Flip displays HH:MM:SS with steady colons and one
 folded frame per consecutive second for the physical panel trial. The saved
 profile and app preview continue to use the same format.
 
@@ -277,7 +329,7 @@ theme is Lyra (spacing 16), so the "exact" canvas differed on default readers.
 - Home shows at most `maxHomeItems` (4, the existing `kOverviewCap`) items;
   when the ordered sources produce more, later ones are dropped.
 - A reader with no stored profile uses the reading-first defaults above
-  (2026-10-13). Existing profiles retain their choices. Sleep Study uses own
+  (2026-12-15). Existing profiles retain their choices. Sleep Study uses own
   cards, then vocabulary only when `dailyWord` is enabled; a standalone Home
   Word page does not silently enable that fallback. Selected weather without
   saved data explains how to configure and sync it from the app.

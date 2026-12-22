@@ -73,6 +73,17 @@ class HalDisplay {
   // applied by the display driver while sending it to the panel.
   void setInverted(bool inverted);
   bool toggleInverted();
+  // True while book pages are presented; panels with a reading waveform use it.
+  void setReaderRefresh(bool reading) { einkDisplay.setReaderRefresh(reading); }
+  // Power the panel down between frames, keeping its image; the next paint wakes it.
+  void controllerIdle() { einkDisplay.controllerIdle(); }
+#if FREEINK_DEVICE_EEGO_A4
+  // About 35 s, and disturbs the image: redraw afterwards. Zero on failure.
+  uint8_t calibrateVcom() { return einkDisplay.calibrateVcom(); }
+  bool a4RefreshInfo(uint8_t& vcom, uint16_t& refreshMs, bool& busySeen, bool& powered) const {
+    return einkDisplay.a4RefreshInfo(vcom, refreshMs, busySeen, powered);
+  }
+#endif
   bool isInverted() const;
 
   // Power management

@@ -1,10 +1,10 @@
 #include "LibraryListActivity.h"
 
 #include <BoardConfig.h>
-#include <Epub.h>
 #include <FreeInkUIIcon.h>
 #include <FsHelpers.h>
 #include <GfxRenderer.h>
+#include <HalDisplay.h>
 #include <HalStorage.h>
 #include <I18n.h>
 #include <LibraryBuilder.h>
@@ -12,7 +12,6 @@
 #include <Logging.h>
 #include <Memory.h>
 #include <Utf8.h>
-#include <Xtc.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -41,7 +40,6 @@ namespace fui = freeink::ui;
 
 namespace {
 constexpr int SIDE_PADDING = 12;
-using PocketDaily::Home::SHELF_THUMB_HEIGHT;
 
 // Side clearance for the footer text in the panel's bottom corners.
 int bottomCornerClearance() {
@@ -1275,7 +1273,13 @@ void LibraryListActivity::buildSingleCover(UiScreen& screen) {
 }
 
 bool LibraryListActivity::paintCover(fui::DrawTarget& target, const fui::Rect rect, const uint16_t slot) const {
-  const auto& book = coverShelf->books[slot];
+  auto& book = coverShelf->books[slot];
+  if (book.width != rect.width || book.height != rect.height) {
+    book.width = rect.width;
+    book.height = rect.height;
+    book.thumbnail.clear();
+    coverShelf->next = std::min<int>(coverShelf->next, slot);
+  }
   const auto ink = fui::Paint::solid(fui::Color::Black);
   if (!PocketDaily::Home::drawCachedCover(renderer, book.thumbnail.c_str(), rect.x, rect.y, rect.width, rect.height)) {
     auto text = app.theme().smallText;
@@ -1309,34 +1313,19 @@ void LibraryListActivity::prepareCover() {
   } else if (shelf.next < shelf.count) {
     const int slot = shelf.next++;
     if (!readBookPath(shelf.index[slot], shelf.path)) return;
-    auto& thumbnail = shelf.books[slot].thumbnail;
-    // The existing parsers exceed the loop stack budget. Only one lives at a time,
-    // and cached thumbnails do not open the source book.
-    if (FsHelpers::hasEpubExtension(shelf.path)) {
-      auto epub = makeUniqueNoThrow<Epub>(shelf.path, "/.crosspoint");
-      if (!epub) {
-        LOG_ERR("LIB", "OOM: EPUB thumbnail");
-        return;
-      }
-      auto large = epub->getThumbBmpPath(PocketDaily::Home::HOME_THUMB_HEIGHT);
-      if (Storage.exists(large.c_str()) && Storage.open(large.c_str()).fileSize() > 0)
-        thumbnail = std::move(large);
-      else if (epub->generateThumbBmpFromSource(SHELF_THUMB_HEIGHT))
-        thumbnail = epub->getThumbBmpPath(SHELF_THUMB_HEIGHT);
-    } else if (FsHelpers::hasXtcExtension(shelf.path)) {
-      auto xtc = makeUniqueNoThrow<Xtc>(shelf.path, "/.crosspoint");
-      if (!xtc) {
-        LOG_ERR("LIB", "OOM: XTC thumbnail");
-        return;
-      }
-      auto path = xtc->getThumbBmpPath(SHELF_THUMB_HEIGHT);
-      if (Storage.exists(path.c_str()) || (xtc->load() && xtc->generateThumbBmp(SHELF_THUMB_HEIGHT)))
-        thumbnail = std::move(path);
-    }
-    shelf.repaint |= !thumbnail.empty();
+    auto& book = shelf.books[slot];
+    book.thumbnail = PocketDaily::Home::prepareFittedCover(shelf.path, book.width - 4, book.height - 4);
+    if (book.thumbnail.empty()) book.thumbnail = PocketDaily::Home::panelCoverPath(shelf.path);
+    shelf.repaint |= !book.thumbnail.empty();
   }
   if (shelf.next == shelf.count && shelf.repaint) {
     shelf.repaint = false;
+    // The A4's fast waveform is differential and leaves the previous cover's
+    // dither behind, so finished covers get one full waveform.
+    const bool drawn =
+        std::any_of(shelf.books.begin(), shelf.books.end(), [](const auto& book) { return !book.thumbnail.empty(); });
+    if (drawn && display.getController() == HalDisplay::Controller::UC8279C)
+      renderer.promoteNextRefresh(HalDisplay::HALF_REFRESH);
     requestUpdate();
   }
 }

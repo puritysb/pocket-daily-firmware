@@ -561,3 +561,43 @@ TEST_F(PocketProfileStoreTest, HomeWidgetsRoundTripPersistAndStayRollbackCompati
   loadAtBoot();
   EXPECT_EQ(current().homeWidgetCount, 0);
 }
+
+TEST_F(PocketProfileStoreTest, WidgetEditorProtectsBoundsAndPreservesReaderChanges) {
+  auto draft = defaults();
+  EXPECT_TRUE(draft.editWidget(6, 0));
+  EXPECT_EQ(draft.homeWidgets[0], HomeWidget::Photo);
+  EXPECT_FALSE(draft.editWidget(0, 0));
+  for (auto target : {HomeWidget::Quote, HomeWidget::ReadingTime, HomeWidget::Photo2}) {
+    int row = 0;
+    while (row < HOME_WIDGET_MAX_ID && draft.widgetAtRow(row) != target) ++row;
+    ASSERT_TRUE(draft.editWidget(row, 0));
+  }
+  EXPECT_FALSE(draft.editWidget(4, 0));
+  EXPECT_FALSE(draft.editWidget(-1, 0));
+  EXPECT_FALSE(draft.editWidget(0, -1));
+  EXPECT_FALSE(draft.editWidget(3, 1));
+  EXPECT_TRUE(draft.editWidget(1, -1));
+  EXPECT_EQ(draft.homeWidgets[0], HomeWidget::Quote);
+  ASSERT_EQ(save(draft, 0), SaveResult::Ok);
+  EXPECT_TRUE(draft.editWidget(0, 0));
+  EXPECT_EQ(save(draft, 0), SaveResult::Conflict);
+  resetForTest();
+  loadAtBoot();
+  EXPECT_EQ(current().homeWidgetCount, 4);
+  EXPECT_EQ(current().homeWidgets[0], HomeWidget::Quote);
+  EXPECT_EQ(current().homeWidgets[3], HomeWidget::Photo2);
+}
+
+TEST(PocketProfile, CompleteWidgetCapabilitiesWithFullArtwork) {
+  auto profile = defaults();
+  profile.sleepMode = SleepMode::Brief;
+  for (uint8_t i = 0; i < SLEEP_ARTWORK_COUNT; ++i) ASSERT_TRUE(profile.sleepArtwork.insert(i));
+  profile.homeWidgetCount = 4;
+  profile.homeWidgets[0] = HomeWidget::ReadingTime;
+  profile.homeWidgets[1] = HomeWidget::DailyMessage;
+  profile.homeWidgets[2] = HomeWidget::NextEvent;
+  profile.homeWidgets[3] = HomeWidget::Progress;
+  char out[1536]{};
+  ASSERT_GT(writeJson(profile, UINT32_MAX, "0123456789abcdef0123456789abcdef", out, sizeof(out)), 0u);
+  EXPECT_NE(std::string(out).find(R"("photo","readingTime","quote","progress","cover","photo2")"), std::string::npos);
+}

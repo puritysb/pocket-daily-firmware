@@ -4,7 +4,7 @@
 
 #include "activities/UiListActivity.h"
 
-enum class NetworkMode { JOIN_NETWORK, CONNECT_CALIBRE, CREATE_HOTSPOT, USB_DRIVE, CHECK_FOR_UPDATES };
+enum class NetworkMode { JOIN_NETWORK, CONNECT_CALIBRE, CREATE_HOTSPOT, USB_DRIVE, CHECK_FOR_UPDATES, POCKET_APP };
 
 /**
  * NetworkModeSelectionActivity presents the user with a choice:
@@ -23,9 +23,9 @@ class NetworkModeSelectionActivity final : public UiListActivity {
                                         bool pocketSync = false);
 
 #if FREEINK_CAP_USB_MSC
-  static constexpr int MENU_ITEM_COUNT = 4;
+  static constexpr int MENU_ITEM_COUNT = 5;
 #else
-  static constexpr int MENU_ITEM_COUNT = 3;
+  static constexpr int MENU_ITEM_COUNT = 4;
 #endif
 
   void onModeSelected(NetworkMode mode);

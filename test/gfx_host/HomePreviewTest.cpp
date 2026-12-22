@@ -1051,6 +1051,55 @@ TEST(BriefHeader, ResolvedFontLineBoxSeparatesHeaderAndBody) {
   EXPECT_TRUE(panel.guardsIntact());
 }
 
+TEST(HomeDeskClock, NewFacesChangeWithTimeButIgnoreFlipAnimation) {
+  using namespace PocketDaily;
+  HalDisplay panel(800, 480);
+  GfxRenderer renderer(panel);
+  renderer.begin();
+  PocketUIHost::registerUiFonts(renderer);
+  renderer.setOrientation(GfxRenderer::Portrait);
+  Glance glance{};
+  Home::HomeView view{};
+  view.glance = &glance;
+  view.profile.homeCount = 1;
+  view.profile.homeItems[0] = DailyProfile::HomeItem::ClockEvent;
+  view.clock.date = 20261215;
+  Home::Env env{};
+  env.metrics = {5, 84, 10, 20, 30};
+  std::string label;
+  env.context = &label;
+  env.drawHeader = [](void* ctx, const GfxRenderer&, int, int, int, int, const char*, const char* time, bool) {
+    *static_cast<std::string*>(ctx) = time ? time : "";
+  };
+  auto render = [&](Home::HomeView::Face face, int minute) {
+    view.face = face;
+    view.clock.minute = minute;
+    Home::renderHome(renderer, view, env);
+    return std::vector<uint8_t>(panel.getFrameBuffer(), panel.getFrameBuffer() + panel.getBufferSize());
+  };
+  using Face = Home::HomeView::Face;
+  const auto flip = render(Face::Flip, 581);
+  EXPECT_TRUE(label.empty());
+  view.headerTime = true;
+  const auto numerals = render(Face::Numerals, 581);
+  EXPECT_EQ(label, "09:41");
+  const auto dial = render(Face::Dial, 581);
+  EXPECT_NE(numerals, dial);
+  EXPECT_NE(numerals, flip);
+  EXPECT_NE(dial, flip);
+  for (auto face : {Face::Numerals, Face::Dial}) {
+    const auto first = render(face, 581);
+    view.clock.hideColon = true;
+    view.clock.foldingFromMinute = 580;
+    EXPECT_EQ(first, render(face, 581));
+    EXPECT_NE(first, render(face, 582));
+    view.clock.hideColon = false;
+    view.clock.foldingFromMinute = 1440;
+  }
+  render(Face::Dial, 1440);
+  EXPECT_TRUE(label.empty());
+}
+
 TEST(HomeDeskClock, BlinkAndFoldOnlyChangeTheirOwnRegions) {
   for (bool x3 : {false, true}) {
     HalDisplay panel(x3 ? 792 : 800, x3 ? 528 : 480);
@@ -1569,6 +1618,18 @@ TEST(HomeDashboard, CustomWidgetStackRendersSafelyAcrossPanelsAndHostAbi) {
     ASSERT_EQ(pdui_render_home(ctx.get(), &profile, PDUI_SAMPLE_ALL, 0), PDUI_OK);
     const auto customFrame = capture();
     EXPECT_NE(customFrame, standardFrame);
+
+    for (uint8_t id = 7; id <= DailyProfile::HOME_WIDGET_MAX_ID; ++id) {
+      const uint8_t stack[] = {1, 2, 4, id};
+      ASSERT_EQ(pdui_set_home_widgets(ctx.get(), stack, 4), PDUI_OK);
+      ASSERT_EQ(pdui_render_home(ctx.get(), &profile, PDUI_SAMPLE_ALL, 0), PDUI_OK);
+      EXPECT_NE(capture(), standardFrame);
+      ASSERT_EQ(pdui_set_home_widgets(ctx.get(), &id, 1), PDUI_OK);
+      ASSERT_EQ(pdui_render_home(ctx.get(), &profile, 0, 0), PDUI_OK);
+      EXPECT_NE(capture(), standardFrame);
+    }
+    const uint8_t invalid[] = {13};
+    EXPECT_EQ(pdui_set_home_widgets(ctx.get(), invalid, 1), PDUI_INVALID_ARGUMENT);
 
     // Clearing custom widgets restores the exact standard layout.
     ASSERT_EQ(pdui_set_home_widgets(ctx.get(), nullptr, 0), PDUI_OK);

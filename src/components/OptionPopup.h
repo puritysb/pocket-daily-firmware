@@ -77,7 +77,7 @@ class OptionPopup {
     if (!active || !uiReady || index < 0 || index >= static_cast<int>(ownedStrings.size())) return false;
     selectedIndex = index;
     active = false;
-    if (onSelectCallback) onSelectCallback(index);
+    fireSelection();
     return true;
   }
 #endif
@@ -95,7 +95,7 @@ class OptionPopup {
           // Tap released on an option: select it, fire, dismiss.
           selectedIndex = event.value;
           active = false;
-          if (onSelectCallback) onSelectCallback(selectedIndex);
+          fireSelection();
           haptic_feedback::touchAction();
           requestUpdate();
           return true;
@@ -148,7 +148,7 @@ class OptionPopup {
       return true;
     } else if (confirm) {
       active = false;
-      if (onSelectCallback) onSelectCallback(selectedIndex);
+      fireSelection();
       requestUpdate();
       return true;
     } else if (back) {
@@ -285,6 +285,14 @@ class OptionPopup {
   static constexpr size_t INTERACTION_CAPACITY = MAX_OPTIONS + 1;
   static constexpr freeink::ui::ActionId ACTION_OPTION = 1;
   static constexpr freeink::ui::ActionId ACTION_CHROME = 2;
+
+  void fireSelection() {
+    // A selection can open another popup, which replaces onSelectCallback: run
+    // it from a local so the replacement cannot destroy it mid-call.
+    auto callback = std::move(onSelectCallback);
+    onSelectCallback = nullptr;
+    if (callback) callback(selectedIndex);
+  }
 
   void activate(int currentIndex, std::function<void(int)> onSelect) {
     const int count = std::min<int>(ownedStrings.size(), MAX_OPTIONS);

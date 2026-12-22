@@ -213,6 +213,17 @@ static bool deepSleepInProgress = false;
 static bool devHomeWakePending = false;
 #endif
 
+// The EEGO A4 panel must not stay powered under a static image: it fuzzes and
+// earlier screens show through. Its driver sends the power-off 500 ms after the
+// last refresh, as the stock firmware does; the next paint powers it on again.
+static void idleDisplayWhileAwake() {
+#if FREEINK_DEVICE_EEGO_A4
+  if (!BoardConfig::isEegoA4()) return;
+  RenderLock lock(RenderLock::Mode::Try);
+  if (lock.ownsLock()) display.controllerIdle();
+#endif
+}
+
 // A silent restart is internal maintenance, so the light must come back exactly
 // as the user left it. SETTINGS.frontlightOn is the saved preference and
 // legitimately diverges from the live state (a wake with Restore Light on Wake
@@ -753,7 +764,7 @@ void setup() {
   OPDS_STORE.loadFromFile();
   OPDS_TOKENS.loadFromFile();
   UITheme::getInstance().reload();
-  PocketDaily::Boot::loadPersistedState();
+  PocketDaily::Boot::loadPersistedState(gpio.deviceIsX3());
   ButtonNavigator::setMappedInputManager(mappedInputManager);
   pluginevents::refreshSubscriptions();
   // Seed the system clock from the battery-backed RTC: on RTC boards it is the
@@ -1202,6 +1213,8 @@ void loop() {
     return;
   }
 #endif
+
+  idleDisplayWhileAwake();
 
   if (activityManager.requiresExclusiveStorageLoop()) {
     // USB Drive handed the raw SD card to the host. Do not run screenshots,

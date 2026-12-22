@@ -17,8 +17,9 @@ constexpr Name kHomeItems[] = {
     {"reading", 1},       {"study", 2},        {"provider", 3},  {"monitor", 4},          {"word", 5},
     {"clockEvent", 6},    {"clockWeather", 7}, {"clockLine", 8}, {"clockCompact", 9},     {"clockLandscape", 10},
     {"readingShelf", 11}, {"readingList", 12}, {"calendar", 13}, {"readingDashboard", 14}};
-constexpr Name kHomeWidgets[] = {{"clock", 1},   {"calendar", 2},  {"book", 3},
-                                 {"weather", 4}, {"nextEvent", 5}, {"dailyMessage", 6}};
+constexpr Name kHomeWidgets[] = {{"clock", 1},     {"calendar", 2},     {"book", 3},   {"weather", 4},
+                                 {"nextEvent", 5}, {"dailyMessage", 6}, {"photo", 7},  {"readingTime", 8},
+                                 {"quote", 9},     {"progress", 10},    {"cover", 11}, {"photo2", 12}};
 // `provider` and `monitor` were fed only by the retired AgentDeck daemon. Stored
 // profiles and documents naming them stay valid (and round-trip), but the
 // reader no longer advertises them and never shows them.

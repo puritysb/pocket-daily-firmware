@@ -12,7 +12,7 @@ inline constexpr const char* SLOT_PATHS[] = {"/.crosspoint/pocket-profile.0.bin"
 enum class SaveResult : uint8_t { Ok, Conflict, Invalid, StorageError };
 
 // Newest valid slot wins; none (or both corrupt) means defaults at generation 0.
-void loadAtBoot();
+void loadAtBoot(const Profile& initial = defaults());
 const Profile& current();
 uint32_t generation();
 

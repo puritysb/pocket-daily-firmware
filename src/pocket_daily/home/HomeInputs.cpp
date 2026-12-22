@@ -164,7 +164,6 @@ const RecentBook* readOpenBook(OpenBook& out) {
 bool resolveBookCoverPath(const RecentBook& book, char* path, const size_t capacity) {
   if (!path || !capacity) return false;
   path[0] = 0;
-  if (book.coverBmpPath.empty()) return false;
   const auto accept = [&](const std::string& candidate) {
     if (candidate.empty() || candidate.size() >= capacity) return false;
     HalFile file;
@@ -173,6 +172,8 @@ bool resolveBookCoverPath(const RecentBook& book, char* path, const size_t capac
     memcpy(path, candidate.c_str(), candidate.size() + 1);
     return true;
   };
+  if (accept(panelCoverPath(book.path))) return true;
+  if (book.coverBmpPath.empty()) return false;
   std::string full = book.coverBmpPath;
   const auto thumb = full.rfind("/thumb_");
   if (thumb != std::string::npos) {

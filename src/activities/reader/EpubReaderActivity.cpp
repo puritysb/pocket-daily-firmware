@@ -62,7 +62,7 @@
 #include "pocket_daily/dev/ScreenCapture.h"
 #include "pocket_daily/home/ShelfCover.h"
 #include "pocket_daily/nearby_sync/KeyboardRemote.h"
-#if defined(POCKET_READER_TOOLS) && FREEINK_DEVICE_STICKY
+#if defined(POCKET_READER_TOOLS)
 #include "activities/pocket_daily/StickyAiActivity.h"
 #endif
 #include "pocket_daily/clippings/ClippingFile.h"
@@ -177,6 +177,7 @@ void moveFinishedBookToReadFolder(const std::string& srcPath, const std::string&
 EpubReaderActivity::~EpubReaderActivity() {
   Pocket::KeyboardRemote::stop();
   flushPendingProgress(/*fromLoop=*/false);
+  if (epub) PocketDaily::ReadingLog::flush(readingInterval, std::time(nullptr), epub->getTitle().c_str());
   layoutAhead.reset();
   PocketDaily::ReaderPerf::close();
   ImageBlock::setExtractor(nullptr, nullptr);
@@ -247,8 +248,7 @@ bool EpubReaderActivity::loadBook() {
   epub->setupCacheDir();
   // Direct opens can bypass the library grid. Use loaded OPF metadata once,
   // outside rendering. Missing artwork must never prevent reading.
-  epub->generateThumbBmp(PocketDaily::Home::SHELF_THUMB_HEIGHT);
-  epub->generateThumbBmp(PocketDaily::Home::HOME_THUMB_HEIGHT);
+  PocketDaily::Home::preparePanelCover(epub->getPath(), epub.get());
 
   HalFile f;
   if (Storage.openFileForRead("ERS", epub->getCachePath() + "/progress.bin", f)) {
@@ -390,7 +390,7 @@ void EpubReaderActivity::openTextSelection(const int initialTouchX, const int in
   ctx.initialTouchX = initialTouchX;
   ctx.initialTouchY = initialTouchY;
   ctx.allowClipping = !requireDictionary;
-#if defined(POCKET_READER_TOOLS) && FREEINK_DEVICE_STICKY
+#if defined(POCKET_READER_TOOLS)
   ctx.allowAskAi = true;
 #endif
 
@@ -403,7 +403,7 @@ void EpubReaderActivity::openTextSelection(const int initialTouchX, const int in
       if (clip.action == ClippingResult::Action::Clip && !clip.text.empty()) {
         saveClipping(clip.text);
       }
-#if defined(POCKET_READER_TOOLS) && FREEINK_DEVICE_STICKY
+#if defined(POCKET_READER_TOOLS)
       if (clip.action == ClippingResult::Action::AskAi && epub && section) {
         PocketDaily::StickyAiActivity::Context aiCtx;
         aiCtx.isBookMode = true;
@@ -420,7 +420,9 @@ void EpubReaderActivity::openTextSelection(const int initialTouchX, const int in
             static_cast<uint8_t>(clampPercent(static_cast<int>(currentSpineInfo().bookProgress(frac) * 100.0f + 0.5f)));
         aiCtx.xpointer = ProgressMapper::toSavedProgress(epub, getCurrentPosition()).xpath;
         aiCtx.selectedText = clip.text;
+#if FREEINK_DEVICE_STICKY
         aiCtx.pageExcerpt = section->getTextFromSectionFile();
+#endif
         auto ai = makeUniqueNoThrow<PocketDaily::StickyAiActivity>(renderer, mappedInput, std::move(aiCtx));
         if (ai) {
           startActivityForResult(std::move(ai), [this](const ActivityResult&) { requestUpdate(); });
@@ -545,6 +547,22 @@ void EpubReaderActivity::loop() {
   if (!epub) {
     finish();
     return;
+  }
+
+  if (millis() - lastReadingCheck >= 1000 && !RenderLock::peek()) {
+    lastReadingCheck = millis();
+    const auto now = static_cast<uint32_t>(std::time(nullptr));
+    const bool pageChanged = lastRenderDoneMs && observedPage != lastRenderDoneMs;
+    const bool idle = readingInterval.end && now >= readingInterval.end && now - readingInterval.end >= 120;
+    if (readingInterval.due(now)) {
+      const auto lastPage = readingInterval.end;
+      PocketDaily::ReadingLog::flush(readingInterval, now, epub->getTitle().c_str());
+      if (!idle && now >= lastPage) readingInterval = {now, lastPage};
+    }
+    if (pageChanged && overlay == Overlay::None) {
+      observedPage = lastRenderDoneMs;
+      readingInterval.page(now);
+    }
   }
 
   if (Pocket::KeyboardRemote::active() && (mappedInput.wasAnyPressed() || mappedInput.wasAnyReleased())) {
@@ -2424,7 +2442,9 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int or
   if (Pocket::KeyboardRemote::streaming())
     return ReaderPageRenderer::renderStreaming(renderer, *page, options, Pocket::KeyboardRemote::streamBuffer(),
                                                Pocket::KeyboardRemote::STREAM_BYTES);
+  display.setReaderRefresh(true);  // EEGO A4 uses a separate waveform for book pages
   ReaderPageRenderer::render(renderer, *page, options, pagesUntilFullRefresh);
+  display.setReaderRefresh(false);
   return true;
 }
 

@@ -24,7 +24,7 @@ Not supported: dictionaries with 64-bit index offsets (`idxoffsetbits=64` in the
 2. Open **Settings → Reader → Dictionary** on the device.
 3. Select a dictionary from the list, or **None** to disable lookups.
 
-The Dictionary setting only appears when at least one usable dictionary folder exists. Folders containing more than one dictionary (multiple `.idx` stems) are skipped as ambiguous.
+When no dictionary is installed the setting points to Pocket Daily. With compatible firmware, use Reading History & Tools → Reader Tools in the paired app to install a dictionary during private Sync. Folders containing more than one dictionary (multiple `.idx` stems) are skipped as ambiguous.
 
 ## Looking Up Words and Phrases
 

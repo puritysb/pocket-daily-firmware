@@ -19,6 +19,7 @@
 #include "ReaderToolbarUi.h"
 #include "activities/Activity.h"
 #include "components/OptionPopup.h"
+#include "pocket_daily/ReadingLog.h"
 #include "pocket_daily/nearby_sync/KeyboardRemote.h"
 
 class EpubReaderActivity final : public ReaderActivity {
@@ -150,6 +151,9 @@ class EpubReaderActivity final : public ReaderActivity {
   // Params of the section on screen (valid once a section was opened).
   SectionLayout shownLayout;
   bool shownLayoutValid = false;
+  PocketDaily::ReadingLog::Interval readingInterval;
+  unsigned long observedPage = 0;
+  unsigned long lastReadingCheck = 0;
   unsigned long lastRenderDoneMs = 0UL;
 
   // Layout ahead of the reader (ReaderLayoutAhead): after each page (AA included) the render

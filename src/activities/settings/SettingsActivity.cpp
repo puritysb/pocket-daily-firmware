@@ -89,6 +89,12 @@ void SettingsActivity::rebuildSettingsLists() {
   }
 
   // Append device-only ACTION items
+#if FREEINK_DEVICE_EEGO_A4
+  if (BoardConfig::isEegoA4()) {
+    displaySettings.push_back(
+        SettingInfo::Action(StrId::STR_EEGO_A4_CALIBRATE_DISPLAY, SettingAction::CalibrateDisplay));
+  }
+#endif
   if (!BoardConfig::hasTouch()) {
     controlsSettings.insert(controlsSettings.begin(),
                             SettingInfo::Action(StrId::STR_REMAP_FRONT_BUTTONS, SettingAction::RemapFrontButtons));
@@ -415,6 +421,31 @@ void SettingsActivity::toggleCurrentSetting() {
         });
         break;
       }
+#if FREEINK_DEVICE_EEGO_A4
+      case SettingAction::CalibrateDisplay: {
+        const char* const options[] = {tr(STR_CANCEL), tr(STR_CONFIRM)};
+        optionPopup.showMessage(
+            tr(STR_EEGO_A4_CALIBRATE_DISPLAY), tr(STR_EEGO_A4_CALIBRATE_DISPLAY_PROMPT), options, 2, 0,
+            [this](int selection) {
+              if (selection != 1) return;
+              // Keep other renders off the panel until the measurement finishes.
+              RenderLock lock;
+              renderer.clearScreen();
+              GUI.drawPopup(renderer, tr(STR_EEGO_A4_CALIBRATING_DISPLAY));
+              const auto median = display.calibrateVcom();
+              if (median) {
+                LOG_INF("SET", "Display calibration saved: VCOM 0x%02X", static_cast<unsigned>(median));
+              } else {
+                LOG_ERR("SET", "Display calibration failed; previous setting kept");
+              }
+              const char* const done[] = {tr(STR_OK_BUTTON)};
+              optionPopup.showMessage(tr(STR_EEGO_A4_CALIBRATE_DISPLAY),
+                                      median ? tr(STR_DONE) : tr(STR_ERROR_GENERAL_FAILURE), done, 1, 0, nullptr);
+              redrawPopupBackground = true;
+            });
+        break;
+      }
+#endif
       case SettingAction::ClearCache:
         startActivityForResult(std::make_unique<ClearCacheActivity>(renderer, mappedInput), resultHandler);
         break;
@@ -625,6 +656,16 @@ void SettingsActivity::drawFooter() {
 }
 
 void SettingsActivity::render(RenderLock&& lock) {
+#if FREEINK_DEVICE_EEGO_A4
+  if (redrawPopupBackground) {
+    redrawPopupBackground = false;
+    if (optionPopup.isActive()) {
+      renderer.clearScreen();
+      drawChrome();
+      renderUi();
+    }
+  }
+#endif
   if (optionPopup.processRender(renderer, mappedInput)) return;
   UiListActivity::render(std::move(lock));
 }

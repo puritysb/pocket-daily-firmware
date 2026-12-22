@@ -27,6 +27,8 @@ struct Frame {
   Home::DeskClock clock;
   Content::ContentViewState cards;  // separate <=2400 B snapshot when cards exist
   Home::OpenBook book{};
+  mutable uint32_t coverSize = 0;
+  mutable Home::SyncCover::Stats coverStats;
   mutable Home::TouchTargets targets{};  // output of the portrait paint
   Home::BookSummary recentBooks[Home::RECENT_CAP]{};
   char recentCovers[Home::RECENT_CAP][Home::RECENT_PATH_BYTES]{};

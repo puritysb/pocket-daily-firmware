@@ -19,28 +19,23 @@ constexpr StrId POCKET_DESCS[] = {StrId::STR_POCKET_WIFI_DESC, StrId::STR_POCKET
 constexpr UIIcon POCKET_ICONS[] = {UIIcon::Wifi, UIIcon::Hotspot, UIIcon::Settings};
 constexpr NetworkMode POCKET_MODES[] = {NetworkMode::JOIN_NETWORK, NetworkMode::CREATE_HOTSPOT,
                                         NetworkMode::CHECK_FOR_UPDATES};
-constexpr NetworkMode TRANSFER_MODES[] = {NetworkMode::JOIN_NETWORK, NetworkMode::CONNECT_CALIBRE,
-                                          NetworkMode::CREATE_HOTSPOT, NetworkMode::USB_DRIVE};
+constexpr NetworkMode TRANSFER_MODES[] = {NetworkMode::POCKET_APP, NetworkMode::JOIN_NETWORK,
+                                          NetworkMode::CONNECT_CALIBRE, NetworkMode::CREATE_HOTSPOT,
+                                          NetworkMode::USB_DRIVE};
 constexpr StrId menuItems[NetworkModeSelectionActivity::MENU_ITEM_COUNT] = {
-    StrId::STR_JOIN_NETWORK,
-    StrId::STR_CALIBRE_WIRELESS,
-    StrId::STR_CREATE_HOTSPOT,
+    StrId::STR_POCKET_DAILY_APP, StrId::STR_JOIN_NETWORK, StrId::STR_CALIBRE_WIRELESS, StrId::STR_CREATE_HOTSPOT,
 #if FREEINK_CAP_USB_MSC
     StrId::STR_USB_DRIVE,
 #endif
 };
 constexpr StrId menuDescs[NetworkModeSelectionActivity::MENU_ITEM_COUNT] = {
-    StrId::STR_JOIN_DESC,
-    StrId::STR_CALIBRE_DESC,
-    StrId::STR_HOTSPOT_DESC,
+    StrId::STR_SEND_APP,       StrId::STR_JOIN_DESC, StrId::STR_CALIBRE_DESC, StrId::STR_HOTSPOT_DESC,
 #if FREEINK_CAP_USB_MSC
     StrId::STR_USB_DRIVE_DESC,
 #endif
 };
 constexpr UIIcon menuIcons[NetworkModeSelectionActivity::MENU_ITEM_COUNT] = {
-    UIIcon::Wifi,
-    UIIcon::Library,
-    UIIcon::Hotspot,
+    UIIcon::Recent, UIIcon::Wifi, UIIcon::Library, UIIcon::Hotspot,
 #if FREEINK_CAP_USB_MSC
     UIIcon::Usb,
 #endif
@@ -61,13 +56,7 @@ NetworkModeSelectionActivity::NetworkModeSelectionActivity(GfxRenderer& renderer
   }
 }
 
-int NetworkModeSelectionActivity::listCount() const {
-#if FREEINK_CAP_USB_MSC
-  return pocketSync ? 3 : MENU_ITEM_COUNT;
-#else
-  return MENU_ITEM_COUNT;
-#endif
-}
+int NetworkModeSelectionActivity::listCount() const { return pocketSync ? 3 : MENU_ITEM_COUNT; }
 
 const char* NetworkModeSelectionActivity::headerTitle() const {
   return pocketSync ? tr(STR_POCKET_CONNECT_TITLE) : tr(STR_FILE_TRANSFER);

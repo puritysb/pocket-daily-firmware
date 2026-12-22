@@ -1,8 +1,23 @@
 #include <gtest/gtest.h>
 
+#include "pocket_daily/ReadingLog.h"
 #include "pocket_daily/clippings/ClippingStore.h"
 
 namespace {
+TEST(ReadingTime, IgnoresUnsetClockAndLimitsIdlePage) {
+  PocketDaily::ReadingLog::Interval interval;
+  interval.page(10);
+  EXPECT_EQ(interval.until(80), 0U);
+  constexpr uint32_t start = 1800000000;
+  interval.page(start);
+  interval.page(start + 55);
+  EXPECT_FALSE(interval.due(start + 174));
+  EXPECT_TRUE(interval.due(start + 175));
+  EXPECT_EQ(interval.until(start + 3000), start + 175);
+  EXPECT_EQ(interval.until(start + 40), 0U);
+  interval.page(start + 280);
+  EXPECT_TRUE(interval.due(start + 301));
+}
 
 TEST(ClippingStoreTest, RoundTripsUtf8AndEscapedText) {
   ClippingEntry entry;

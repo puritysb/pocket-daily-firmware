@@ -84,6 +84,8 @@ class LibraryListActivity final : public UiTabListActivity {
       std::string title;
       std::string author;
       std::string thumbnail;
+      int16_t width = 0;
+      int16_t height = 0;
     };
     std::array<Book, 3> books;  // selected, previous, next
     int index[3]{};

@@ -822,6 +822,46 @@ bool Epub::generateThumbBmp(int height) const {
   return generateThumbBmpForCover(height, bookMetadataCache->coreMetadata.coverItemHref);
 }
 
+bool Epub::writeFittedCover(const std::string& output, int width, int height, Print* graySource) {
+  std::string href;
+  if (bookMetadataCache && bookMetadataCache->isLoaded()) {
+    href = bookMetadataCache->coreMetadata.coverItemHref;
+  } else {
+    // Cold path only. Reuse the bounded OPF parser without writing spine or progress files.
+    auto metadata = makeUniqueNoThrow<BookMetadataCache::BookMetadata>();
+    auto zip = makeUniqueNoThrow<ZipFile>(filepath);
+    if (!metadata || !zip) {
+      LOG_ERR("EBP", "OOM reading cover metadata");
+      return false;
+    }
+    if (!zip->open() || !parseContentOpf(*metadata, false, false, zip.get())) return false;
+    href = std::move(metadata->coverItemHref);
+  }
+  const bool jpeg = FsHelpers::hasJpgExtension(href);
+  if (!jpeg && !FsHelpers::hasPngExtension(href)) return false;
+  setupCacheDir();
+  const auto source = cachePath + "/.fit-source";
+  {
+    HalFile file;
+    if (!Storage.openFileForWrite("EBP", source, file)) return false;
+    if (!readItemContentsToStream(href, file, 1024)) {
+      file.close();
+      Storage.remove(source.c_str());
+      return false;
+    }
+  }
+  bool ok = false;
+  {
+    HalFile image, bmp;
+    if (Storage.openFileForRead("EBP", source, image) && Storage.openFileForWrite("EBP", output, bmp)) {
+      ok = jpeg ? JpegToBmpConverter::jpegFileTo1BitBmpStreamWithSize(image, bmp, width, height, false, graySource)
+                : PngToBmpConverter::pngFileTo1BitBmpStreamWithSize(image, bmp, width, height, false, graySource);
+    }
+  }
+  Storage.remove(source.c_str());
+  return ok;
+}
+
 bool Epub::generateThumbBmpFromSource(int height) {
   if (Storage.exists(getThumbBmpPath(height).c_str())) return true;
   // Parser input and metadata outlive parsing but exceed the small task stack budget.

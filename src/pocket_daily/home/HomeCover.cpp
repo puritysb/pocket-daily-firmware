@@ -53,7 +53,7 @@ bool recentCoverMetadata(unsigned index, uint32_t& key, uint32_t& size, uint32_t
   char path[RECENT_PATH_BYTES];
   return recentBookCoverPath(index, path, sizeof(path)) && coverMetadataForPath(path, key, size, crc);
 }
-bool drawCachedCover(const GfxRenderer& r, const char* path, int x, int y, int width, int height) {
+bool drawCachedCover(const GfxRenderer& r, const char* path, int x, int y, int width, int height, bool border) {
   if (!path || !path[0] || width <= 4 || height <= 4) return false;
   HalFile file = Storage.open(path, O_RDONLY);
   if (!file) return false;
@@ -61,9 +61,14 @@ bool drawCachedCover(const GfxRenderer& r, const char* path, int x, int y, int w
   if (bitmap.parseHeaders() != BmpReaderError::Ok || bitmap.getWidth() <= 0 || bitmap.getHeight() <= 0 ||
       bitmap.getWidth() > 2048 || bitmap.getHeight() > 2048)
     return false;
-  const float scale = std::min(float(width - 4) / bitmap.getWidth(), float(height - 4) / bitmap.getHeight());
+  // Never enlarge the already quantized output to fill a rounding gap.
+  const bool fitted = strstr(path, "/fit2_") && bitmap.getWidth() <= width - 4 && bitmap.getHeight() <= height - 4;
+  const float scale =
+      fitted ? 1.0f : std::min(float(width - 4) / bitmap.getWidth(), float(height - 4) / bitmap.getHeight());
   const int dw = std::max(1, int(bitmap.getWidth() * scale)), dh = std::max(1, int(bitmap.getHeight() * scale));
-  r.drawBitmap(bitmap, x + (width - dw) / 2, y + (height - dh) / 2, dw, dh, 0, 0, true);
+  const int left = x + (width - dw) / 2, top = y + (height - dh) / 2;
+  if (!r.drawBitmap(bitmap, left, top, dw, dh, 0, 0, true)) return false;
+  if (border) r.drawRect(left, top, dw, dh, 2, true);
   return true;
 }
 }  // namespace PocketDaily::Home

@@ -138,7 +138,7 @@ class SyncRoutesTest(unittest.TestCase):
         compact = re.sub(r"\s+", " ", chooser)
         self.assertIn("POCKET_MODES[] = {NetworkMode::JOIN_NETWORK, NetworkMode::CREATE_HOTSPOT, "
                       "NetworkMode::CHECK_FOR_UPDATES}", compact)
-        self.assertIn("TRANSFER_MODES[] = {NetworkMode::JOIN_NETWORK, NetworkMode::CONNECT_CALIBRE, "
+        self.assertIn("TRANSFER_MODES[] = {NetworkMode::POCKET_APP, NetworkMode::JOIN_NETWORK, NetworkMode::CONNECT_CALIBRE, "
                       "NetworkMode::CREATE_HOTSPOT, NetworkMode::USB_DRIVE}", compact)
         self.assertIn("pocketSync ? POCKET_MODES[index] : TRANSFER_MODES[index]", chooser)
         activity = (root / "src/activities/network/CrossPointWebServerActivity.cpp").read_text()
@@ -150,6 +150,18 @@ class SyncRoutesTest(unittest.TestCase):
         self.assertNotIn("QrUtils", pocket)
         self.assertNotIn("STR_OPEN_URL_HINT", pocket)
         self.assertIn("STR_OPEN_URL_HINT", view)  # Browser mode still works.
+
+    def test_reading_tools_require_private_sync_and_voice_requires_sticky(self):
+        root = Path(__file__).resolve().parents[1] / "src/pocket_daily/web"
+        source = (root / "PocketEndpoints.cpp").read_text()
+        routes = source[source.index('routes.on("/api/pocket/v1/clippings"'):]
+        routes = routes[:routes.index('\n    }\n#endif')]
+        for suffix in ("reading-log", "dictionary", "ai/pending", "ai/answer"):
+            self.assertIn(f'routes.on("/api/pocket/v1/{suffix}"', routes)
+        voice = routes.split("#if FREEINK_DEVICE_STICKY")[1].split("#endif")[0]
+        self.assertIn("ai/audio", voice)
+        self.assertNotIn("ai/answer", voice)
+        self.assertIn("pending.id != ans.id", source)
 
     def test_sync_dispatch_and_legacy_registry_share_route_definitions(self):
         root = Path(__file__).resolve().parents[1]
@@ -245,7 +257,8 @@ class SyncRoutesTest(unittest.TestCase):
         sleep = activity[activity.index("bool PocketDailyActivity::paintSleepFrame() {"):]
         self.assertLess(sleep.index("SleepMode::Reader) return false;"), sleep.index("requestUpdateAndWait();"))
         boot = (root / "src/pocket_daily/boot/ProductBoot.cpp").read_text()
-        self.assertIn("PocketDaily::DailyProfile::loadAtBoot();", boot)
+        self.assertIn("loadAtBoot(initial);", boot)
+        self.assertIn("PocketDaily::Boot::loadPersistedState(gpio.deviceIsX3());", (root / "src/main.cpp").read_text())
         endpoints = (root / "src/pocket_daily/web/PocketEndpoints.cpp").read_text()
         body = endpoints[endpoints.index("void configurePocketRoutes("):endpoints.index("void registerPocketRoutes(")]
         self.assertIn('routes.on("/api/pocket/v1/profile", HTTP_GET', body)

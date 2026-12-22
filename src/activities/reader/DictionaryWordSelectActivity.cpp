@@ -375,7 +375,8 @@ void DictionaryWordSelectActivity::drawActionBar() const {
   renderer.fillRect(0, barTop, screenW, 2, true);
 
   const int buttonCount = selectionContext.allowAskAi ? 4 : 3;
-  const char* labels[4] = {tr(STR_LOOKUP), rangeMode ? tr(STR_CANCEL) : tr(STR_SELECT), tr(STR_CLIP), "Ask AI"};
+  const char* labels[4] = {tr(STR_LOOKUP), rangeMode ? tr(STR_CANCEL) : tr(STR_SELECT), tr(STR_CLIP),
+                           tr(STR_PASSAGE_ASK)};
 
   const int textH = renderer.getLineHeight(UI_12_FONT_ID);
   const int textY = barTop + (visibleH - textH) / 2;
@@ -432,6 +433,11 @@ void DictionaryWordSelectActivity::loop() {
 
   if (mappedInput.wasReleased(MappedInputManager::Button::Back)) {
     finish();
+    return;
+  }
+  if (selectionContext.allowAskAi && !words.empty() &&
+      mappedInput.wasLongPressed(MappedInputManager::Button::Confirm, 650)) {
+    finishWithSelection(ClippingResult::Action::AskAi);
     return;
   }
   if (mappedInput.wasReleased(MappedInputManager::Button::Confirm) && !words.empty()) {
@@ -556,7 +562,10 @@ void DictionaryWordSelectActivity::drawHints() const {
     return;
   }
   const auto labels = mappedInput.mapDirectionalLabels(
-      tr(STR_BACK), selectionContext.allowClipping ? (rangeMode ? tr(STR_CLIP) : tr(STR_SELECT)) : tr(STR_LOOKUP),
+      tr(STR_BACK),
+      selectionContext.allowClipping
+          ? (rangeMode ? (selectionContext.allowAskAi ? tr(STR_CLIP_OR_ASK) : tr(STR_CLIP)) : tr(STR_SELECT))
+          : tr(STR_LOOKUP),
       tr(STR_DIR_LEFT), tr(STR_DIR_RIGHT), tr(STR_DIR_UP), tr(STR_DIR_DOWN));
   GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
 }

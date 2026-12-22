@@ -154,7 +154,7 @@ inline SettingInfo buildDictionarySetting(const std::vector<DictionaryEntry>& di
   s.key = "dictionaryName";
   s.type = SettingType::ENUM;
   s.enumStringValues.reserve(folderNames.size() + 1);
-  s.enumStringValues.push_back(I18N.get(StrId::STR_NONE_OPT));
+  s.enumStringValues.push_back(I18N.get(folderNames.empty() ? StrId::STR_INSTALL_DICT : StrId::STR_NONE_OPT));
   s.enumStringValues.insert(s.enumStringValues.end(), folderNames.begin(), folderNames.end());
   s.category = StrId::STR_CAT_READER;
 
@@ -248,6 +248,12 @@ inline const std::vector<SettingInfo>& getBaseSettingsList() {
 
     std::vector<SettingInfo> v = {
         // --- Display ---
+        SettingInfo::Enum(StrId::STR_HOME_CLOCK_STYLE, &CrossPointSettings::homeClockStyle,
+                          {StrId::STR_CLOCK_NUMERALS, StrId::STR_CLOCK_DIAL, StrId::STR_CLOCK_FLIP}, "homeClockStyle",
+                          StrId::STR_CAT_DISPLAY),
+        SettingInfo::Enum(StrId::STR_HOME_HEADER_TIME, &CrossPointSettings::homeHeaderTime,
+                          {StrId::STR_CLOCK_DST_AUTO, StrId::STR_STATE_ON, StrId::STR_STATE_OFF}, "homeHeaderTime",
+                          StrId::STR_CAT_DISPLAY),
         SettingInfo::Enum(StrId::STR_SLEEP_SCREEN, &CrossPointSettings::sleepScreen, std::move(sleepScreenValues),
                           "sleepScreen", StrId::STR_CAT_DISPLAY),
         SettingInfo::Enum(StrId::STR_SLEEP_COVER_MODE, &CrossPointSettings::sleepScreenCoverMode,
@@ -630,7 +636,7 @@ inline std::vector<SettingInfo> getSettingsList(const SdCardFontRegistry* regist
       *it = buildFontSizeSetting(registry);
     }
   }
-  if (dictionaries && !dictionaries->empty()) {
+  if (dictionaries) {
     // Insert at the end of the Reader category (just before the first Controls entry).
     auto it =
         std::find_if(v.begin(), v.end(), [](const SettingInfo& s) { return s.category == StrId::STR_CAT_CONTROLS; });

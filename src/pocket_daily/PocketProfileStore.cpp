@@ -73,11 +73,11 @@ int newest(Profile (&profiles)[2], uint32_t (&generations)[2]) {
 }
 }  // namespace
 
-void loadAtBoot() {
+void loadAtBoot(const Profile& initial) {
   Profile profiles[2];
   uint32_t generations[2]{};
   const int slot = newest(profiles, generations);
-  gCurrent = slot < 0 ? defaults() : profiles[slot];
+  gCurrent = slot < 0 ? initial : profiles[slot];
   gGeneration = slot < 0 ? 0 : generations[slot];
   if (slot < 0) return;
   if (!gCurrent.dailyMessage) {

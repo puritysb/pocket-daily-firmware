@@ -100,15 +100,20 @@ class StageClock {
   uint32_t last_;
 };
 
-void displayWithRefreshCycle(const GfxRenderer& renderer, const int refreshFrequency, int& pagesUntilFullRefresh) {
-  if (pagesUntilFullRefresh <= 1) {
-    Perf::addFlags(Perf::FLAG_HALF);
-    renderer.displayBuffer(HalDisplay::HALF_REFRESH);
-    pagesUntilFullRefresh = refreshFrequency;
+// `deferBase`: the panel sends the B/W base together with the gray planes that
+// follow, so only stash it. Showing it first re-drives every pixel of the page,
+// white paper included, on every turn.
+void displayWithRefreshCycle(const GfxRenderer& renderer, const int refreshFrequency, int& pagesUntilFullRefresh,
+                             const bool deferBase) {
+  const bool clean = pagesUntilFullRefresh <= 1;
+  const auto mode = clean ? HalDisplay::HALF_REFRESH : HalDisplay::FAST_REFRESH;
+  if (clean) Perf::addFlags(Perf::FLAG_HALF);
+  if (deferBase) {
+    renderer.displayGrayscaleBase(mode);
   } else {
-    renderer.displayBuffer();
-    pagesUntilFullRefresh--;
+    renderer.displayBuffer(mode);
   }
+  pagesUntilFullRefresh = clean ? refreshFrequency : pagesUntilFullRefresh - 1;
 }
 
 uint32_t prewarmedGlyphs(const GfxRenderer& renderer) {
@@ -163,6 +168,9 @@ __attribute__((noinline)) static void renderPage(GfxRenderer& renderer, const Pa
   const bool needsTextGrayscale = options.textAntiAliasing;
   const bool needsAnyGrayscale = needsTextGrayscale || pageHasImages;
   if (pageHasImages) Perf::addFlags(Perf::FLAG_IMAGES);
+  // Image pages keep their own two-step base below.
+  const bool deferBase = needsAnyGrayscale && !pageHasImages && renderer.supportsStripGrayscale() &&
+                         renderer.grayscaleCapabilities().base == HalDisplay::GrayscaleBase::Combined;
   renderBwTrackingInk(renderer, page, fontId, left, top, ink);
   Perf::mark(Perf::STAGE_BW_RENDER);
   clock.close(&Timings::bwRenderUs);
@@ -196,14 +204,15 @@ __attribute__((noinline)) static void renderPage(GfxRenderer& renderer, const Pa
     // regardless of residue.
     pagesUntilFullRefresh = 1;
   } else {
-    displayWithRefreshCycle(renderer, options.refreshFrequency, pagesUntilFullRefresh);
+    displayWithRefreshCycle(renderer, options.refreshFrequency, pagesUntilFullRefresh, deferBase);
   }
   Perf::mark(Perf::STAGE_BW_REFRESH);
   clock.close(&Timings::bwDisplayUs);
 
   if (!needsAnyGrayscale) return;
-  const auto leaving = [&options]() {
-    return options.nextTurnQueued != nullptr && options.nextTurnQueued(options.context);
+  // A deferred base reaches the panel only with its grays: always finish that page.
+  const auto leaving = [&options, deferBase]() {
+    return !deferBase && options.nextTurnQueued != nullptr && options.nextTurnQueued(options.context);
   };
   if (leaving()) return;  // nothing written to the gray planes yet: no re-sync needed
 
@@ -222,6 +231,7 @@ __attribute__((noinline)) static void renderPage(GfxRenderer& renderer, const Pa
     auto scratch = makeUniqueNoThrow<uint8_t[]>(static_cast<size_t>(gwBytes) * stripRows);
     if (!scratch) {
       LOG_ERR("RPR", "OOM: grayscale strip scratch (%d bytes); skipping AA this page", gwBytes * stripRows);
+      if (deferBase) renderer.cleanupGrayscaleWithFrameBuffer();  // shows the stashed base
       return;
     }
     Perf::sampleHeap();

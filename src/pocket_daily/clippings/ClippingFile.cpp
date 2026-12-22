@@ -48,6 +48,24 @@ bool containsId(const std::string& id) {
 
 }  // namespace
 
+std::string latestText() {
+  if (!recover() || !Storage.exists(kFilePath)) return {};
+  auto file = Storage.open(kFilePath);
+  if (!file) return {};
+  std::string line;
+  const auto bytes = file.size();
+  if (bytes > kMaxLineBytes + 2) {
+    if (!file.seek(bytes - kMaxLineBytes - 2)) return {};
+    readNextLine(file, line);
+  }
+  ClippingEntry entry;
+  std::string result;
+  while (readNextLine(file, line)) {
+    if (line.size() <= kMaxLineBytes && ClippingStore::parseJsonLine(line, entry)) result.swap(entry.text);
+  }
+  return result;
+}
+
 bool append(const ClippingEntry& entry) {
   if (!recover() || entry.text.empty() || entry.bookPath.size() > ClippingEntry::MAX_FIELD_BYTES ||
       entry.xpointer.size() > ClippingEntry::MAX_FIELD_BYTES)

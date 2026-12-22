@@ -32,6 +32,7 @@
 #include "pocket_daily/PocketAgendaStore.h"
 #include "pocket_daily/PocketGlanceStore.h"
 #include "pocket_daily/PocketProfileStore.h"
+#include "pocket_daily/clippings/ClippingFile.h"
 #include "pocket_daily/dev/WakeClockTrace.h"
 #include "pocket_daily/home/DailyWord.h"
 #include "pocket_daily/home/HomeCover.h"
@@ -147,6 +148,8 @@ void PocketDailyActivity::onEnter() {
   // Same book as stock Home's first recent entry when no book is open; a book
   // deleted from the card drops out instead of offering a title it cannot open.
   continuePath = PocketDaily::Home::continueReadingPath();
+  openFit = {};
+  PocketDaily::Home::preparePanelCover(continuePath);
 
   exitToNearbySync = false;
   viewMode = ViewMode::Overview;
@@ -170,7 +173,9 @@ void PocketDailyActivity::onEnter() {
   }
   localStudyOffset = 0;
   const auto& profile = PocketDaily::DailyProfile::current();
-  if (profile.shows(PocketDaily::DailyProfile::HomeItem::Calendar)) {
+  if (profile.showsWidget(PocketDaily::DailyProfile::HomeWidget::Quote)) latestQuote = ClippingFile::latestText();
+  if (profile.shows(PocketDaily::DailyProfile::HomeItem::Calendar) ||
+      profile.showsWidget(PocketDaily::DailyProfile::HomeWidget::Calendar)) {
     // A bounded ~1.4 KB snapshot belongs to the calendar activity, not its stack.
     agendaSnapshot = makeUniqueNoThrow<PocketDaily::Agenda::Snapshot>();
     if (agendaSnapshot)
@@ -246,6 +251,7 @@ void PocketDailyActivity::loop() {
     }
   }
   lastClockRefresh = refresh;
+  if (!mappedInput.wasAnyPressed() && !mappedInput.wasAnyReleased()) prepareVisibleCover();
   handleButtons();
 }
 
@@ -444,7 +450,8 @@ void PocketDailyActivity::handleButtons() {
     RenderLock lock(*this);
     if (mappedInput.wasScreenTapped(tapX, tapY)) {
       using Layout = PocketDaily::HomeDraw::TouchActionLayout;
-      const auto layout = viewMode == ViewMode::Card          ? Layout::Adaptive
+      const auto layout = customizingHome                     ? Layout::FourSlots
+                          : viewMode == ViewMode::Card        ? Layout::Adaptive
                           : choosingView || dashboardCalendar ? Layout::FullWidth
                                                               : Layout::Navigation;
       const auto orientation = renderer.getOrientation();
@@ -457,7 +464,8 @@ void PocketDailyActivity::handleButtons() {
       }
       footer = PocketDaily::HomeDraw::touchActionAt(renderer, tapX, tapY, layout);
 #if defined(POCKET_READER_TOOLS) && FREEINK_DEVICE_STICKY
-      if (!choosingView && viewMode == ViewMode::Overview && tapY < 48 && tapX >= renderer.getScreenWidth() - 104) {
+      if (!customizingHome && !choosingView && viewMode == ViewMode::Overview && tapY < 48 &&
+          tapX >= renderer.getScreenWidth() - 104) {
         renderer.setOrientation(orientation);
         openStickyAi();
         return;
@@ -475,7 +483,8 @@ void PocketDailyActivity::handleButtons() {
       if (viewMode == ViewMode::Overview && !choosingView && !customizingHome && tapContent) {
         const auto day = touchTargets.dayAt(tapX, tapY);
         if (day) {
-          dashboardCalendar = touchTargets.bookTop >= 0 || dashboardCalendar;
+          dashboardCalendar = PocketDaily::DailyProfile::current().usesCustomWidgets() || touchTargets.bookTop >= 0 ||
+                              dashboardCalendar;
           browsingCalendar = true;
           calendarSelection = day;
           renderer.setOrientation(orientation);
@@ -485,7 +494,8 @@ void PocketDailyActivity::handleButtons() {
         if (touchTargets.books.reading) {
           tappedShelf = touchTargets.books.indexAt(tapX, tapY);
           tapContent = tappedShelf >= 0;
-        } else if (touchTargets.cellW > 0 || dashboardCalendar)
+        } else if (PocketDaily::DailyProfile::current().usesCustomWidgets() || touchTargets.cellW > 0 ||
+                   dashboardCalendar)
           tapContent = false;
       }
       renderer.setOrientation(orientation);
@@ -530,57 +540,74 @@ void PocketDailyActivity::handleButtons() {
 
   // A reader with interrupted touch still has a way out using its page keys.
   constexpr unsigned long homeShortcutHoldMs = 800;
-  if (touchControls && customizingHome) {
-    using W = PocketDaily::DailyProfile::HomeWidget;
-    if (footer == 1 || mappedInput.wasReleased(Btn::Back) || mappedInput.wasHomeGesture()) {
+  if (customizingHome) {
+    using namespace PocketDaily::DailyProfile;
+    RenderLock lock(*this);
+    if (footer == 0 || gpio.wasReleased(HalGPIO::BTN_BACK) || mappedInput.wasReleased(Btn::Back) ||
+        mappedInput.wasHomeGesture()) {
       customizingHome = false;
       requestUpdate();
       return;
     }
-    if (footer == 3) {
-      // Reset custom widgets back to the active template.
-      customDraft.homeWidgetCount = 0;
-      for (uint8_t i = 0; i < PocketDaily::DailyProfile::HOME_WIDGET_CAP; ++i) customDraft.homeWidgets[i] = W{};
-      PocketDaily::DailyProfile::save(customDraft, PocketDaily::DailyProfile::generation());
-      customizingHome = false;
+    const int total = HOME_WIDGET_MAX_ID + (touchControls ? 0 : 2);
+    const bool quickSave = !touchControls && mappedInput.wasLongPressed(Btn::Confirm, homeShortcutHoldMs);
+    const bool confirm = !touchControls && mappedInput.wasReleased(Btn::Confirm);
+    const bool reset = footer == 1 || (confirm && customCursor == HOME_WIDGET_MAX_ID + 1);
+    if (quickSave || reset || footer == 2 || (confirm && customCursor == HOME_WIDGET_MAX_ID)) {
+      auto candidate = customDraft;
+      if (reset) candidate.homeWidgetCount = 0;
+      const auto result = save(candidate, customGeneration);
+      if (result == SaveResult::Ok) {
+        customizingHome = false;
+        overviewCursor = readingCursor = 0;
+        latestQuote = candidate.showsWidget(HomeWidget::Quote) ? ClippingFile::latestText() : std::string{};
+        if (candidate.showsWidget(HomeWidget::Calendar) && !agendaSnapshot) {
+          agendaSnapshot = makeUniqueNoThrow<PocketDaily::Agenda::Snapshot>();
+          if (agendaSnapshot) PocketDaily::Agenda::load(*agendaSnapshot);
+        }
+      } else
+        customError = result == SaveResult::Conflict ? tr(STR_WIDGET_STALE) : tr(STR_WIDGET_ERROR);
       requestUpdate();
       return;
     }
-    if (footer == 2) {
-      PocketDaily::DailyProfile::save(customDraft, PocketDaily::DailyProfile::generation());
-      customizingHome = false;
+    const bool previous = mappedInput.wasReleased(Btn::Up);
+    const bool next = mappedInput.wasReleased(Btn::Down);
+    if (footer == 3 || previous || next) {
+      if (footer == 3) {
+        customCursor = (customCursor / customPageSize + 1) * customPageSize;
+        if (customCursor >= total) customCursor = 0;
+      } else
+        customCursor = (customCursor + (previous ? total - 1 : 1)) % total;
+      customError = nullptr;
       requestUpdate();
       return;
+    }
+    int direction = 0;
+    bool edit = confirm;
+    if (!touchControls && (gpio.wasReleased(HalGPIO::BTN_LEFT) || gpio.wasReleased(HalGPIO::BTN_RIGHT))) {
+      direction = gpio.wasReleased(HalGPIO::BTN_LEFT) ? -1 : 1;
+      edit = true;
     }
     if (tapContent) {
-      RenderLock lock(*this);
-      const int w = renderer.getScreenWidth();
       const auto insets = PocketDaily::HomeDraw::panelInsets(renderer);
-      const int pad = std::max({UITheme::getInstance().getMetrics().contentSidePadding, insets.left, insets.right});
-      const int downLeft = w - pad - 56;
-      const int upLeft = downLeft - 60;
+      const int right = renderer.getScreenWidth() -
+                        std::max({UITheme::getInstance().getMetrics().contentSidePadding, insets.left, insets.right});
       for (int i = 0; i < customRowCount; ++i) {
         const auto& row = customRows[i];
         if (tapY < row.top || tapY >= row.bottom) continue;
-        if (row.active) {
-          if (tapX >= downLeft && row.index + 1 < customDraft.homeWidgetCount) {
-            std::swap(customDraft.homeWidgets[row.index], customDraft.homeWidgets[row.index + 1]);
-          } else if (tapX >= upLeft && tapX < downLeft && row.index > 0) {
-            std::swap(customDraft.homeWidgets[row.index], customDraft.homeWidgets[row.index - 1]);
-          } else if (customDraft.homeWidgetCount > 1) {
-            for (int j = row.index; j + 1 < customDraft.homeWidgetCount; ++j)
-              customDraft.homeWidgets[j] = customDraft.homeWidgets[j + 1];
-            --customDraft.homeWidgetCount;
-            customDraft.homeWidgets[customDraft.homeWidgetCount] = W{};
-          }
-        } else if (customDraft.homeWidgetCount < PocketDaily::DailyProfile::HOME_WIDGET_CAP) {
-          const auto widget = static_cast<W>(row.widget);
-          customDraft.homeWidgets[customDraft.homeWidgetCount++] = widget;
-          if (widget == W::DailyMessage && customDraft.dailyMessage == 0) customDraft.dailyMessage = 1;
-        }
-        requestUpdate();
-        return;
+        customCursor = row.index;
+        if (customCursor < customDraft.homeWidgetCount && tapX >= right - 120) direction = tapX >= right - 60 ? 1 : -1;
+        edit = true;
+        break;
       }
+    }
+    if (edit) {
+      customError = nullptr;
+      if (customDraft.editWidget(customCursor, direction)) {
+        if (direction) customCursor += direction;
+      } else if (!direction)
+        customError = tr(STR_WIDGET_LIMIT);
+      requestUpdate();
     }
     return;
   }
@@ -642,7 +669,7 @@ void PocketDailyActivity::handleButtons() {
   uint8_t starts[4]{};
   const int sections = PocketDaily::Home::homeSectionStarts(groups, n, starts, 4);
   if (n > 0 && groups[selected] == static_cast<uint8_t>(PocketDaily::Home::Section::Reading)) readingCursor = selected;
-  const int baseActions = touchControls ? 4 : 3;
+  constexpr int baseActions = 4;
   const int choices = baseActions + (sections > 1 ? sections : 0);
   const auto swipe = touchControls ? mappedInput.wasSwipe() : MappedInputManager::SwipeDir::None;
   const bool previous = mappedInput.wasReleased(Btn::Up) || swipe == MappedInputManager::SwipeDir::Right;
@@ -679,7 +706,7 @@ void PocketDailyActivity::handleButtons() {
         activityManager.goHome();
         return;
       }
-      if (touchControls && viewChoice == 3) {
+      if (viewChoice == 3) {
         beginHomeCustomizer();
         requestUpdate();
         return;
@@ -716,7 +743,7 @@ void PocketDailyActivity::handleButtons() {
     choosingView = true;
     viewChoice = 0;
     for (int i = 0; i < sections; ++i)
-      if (groups[starts[i]] == groups[selected]) viewChoice = i + 3;
+      if (groups[starts[i]] == groups[selected]) viewChoice = i + baseActions;
     requestUpdate();
     return;
   }
@@ -857,32 +884,50 @@ void PocketDailyActivity::preparePersonalSnapshot() {
   PocketDaily::Home::openBookCoverPath(renderReadingSnapshot.coverBmpPath, sizeof(renderReadingSnapshot.coverBmpPath));
 }
 
+const char* PocketDailyActivity::CoverFit::select(const std::string& book, int w, int h, const char* fallback) {
+  if (width != w || height != h) {
+    width = w;
+    height = h;
+    // A cached cover goes straight into this paint. Showing the rescaled
+    // fallback first leaves its pattern under the final cover.
+    path = PocketDaily::Home::cachedFittedCover(book, w - 4, h - 4);
+    pending = path.empty();
+  }
+  return pending || path.empty() ? fallback : path.c_str();
+}
+
+bool PocketDailyActivity::CoverFit::prepare(const std::string& book) {
+  pending = false;
+  path = PocketDaily::Home::prepareFittedCover(book, width - 4, height - 4);
+  return !path.empty();
+}
+
+void PocketDailyActivity::prepareVisibleCover() {
+  RenderLock lock(RenderLock::Mode::Try);
+  if (!lock.ownsLock() || customizingHome || choosingView) return;
+  if (openFit.pending) {
+    if (openFit.prepare(continuePath)) {
+      firstOverviewPaint = true;  // replaces the rescaled fallback
+      requestUpdate();
+    }
+    return;
+  }
+  if (!recentShelf) return;
+  for (unsigned i = 0; i < recentShelf->count; ++i) {
+    auto& fit = recentShelf->fits[i];
+    if (!fit.pending) continue;
+    if (fit.prepare(recentShelf->paths[i])) requestUpdate();
+    return;
+  }
+}
+
 bool PocketDailyActivity::drawReadingCover(int x, int y, int width, int height) const {
   if (width <= 12 || height <= 18) return false;
 #ifdef ENABLE_DEV_REMOTE_FLASH
   const uint32_t coverStart = millis();
 #endif
-  bool coverDrawn = false;
-  if (renderReadingSnapshot.coverBmpPath[0]) {
-    HalFile coverFile;
-    if (Storage.openFileForRead("POCKET", renderReadingSnapshot.coverBmpPath, coverFile)) {
-      Bitmap bitmap(coverFile);
-      if (bitmap.parseHeaders() == BmpReaderError::Ok && bitmap.getWidth() > 0 && bitmap.getHeight() > 0) {
-        // Home thumbnails are intentionally small. Pocket's editorial hero is
-        // allowed to scale that retained 1-bit bitmap up to the available
-        // frame; capping at 1.0 left a tiny image floating inside a large box.
-        const float scale = std::min((float)(width - 4) / bitmap.getWidth(), (float)(height - 4) / bitmap.getHeight());
-        const int drawW = std::max(1, (int)(bitmap.getWidth() * scale));
-        const int drawH = std::max(1, (int)(bitmap.getHeight() * scale));
-        const int artX = x + (width - drawW) / 2;
-        const int artY = y + (height - drawH) / 2;
-        renderer.drawBitmap(bitmap, artX, artY, drawW, drawH, 0, 0, true);
-        renderer.drawRect(artX, artY, drawW, drawH, 2, true);
-        coverDrawn = true;
-      }
-      coverFile.close();
-    }
-  }
+  const char* path = openFit.select(continuePath, width, height, renderReadingSnapshot.coverBmpPath);
+  const bool coverDrawn = PocketDaily::Home::drawCachedCover(renderer, path, x, y, width, height, true);
   // Without art the shared renderer draws a title card instead.
 #ifdef ENABLE_DEV_REMOTE_FLASH
   Pocket::NearbySync::Window::noteHomeCover(millis() - coverStart);
@@ -937,13 +982,22 @@ PocketDaily::Home::Env PocketDailyActivity::homeEnv() const {
     HalFile file = Storage.open(path, O_RDONLY);
     if (!file) return false;
     Bitmap bitmap(file);
-    return bitmap.parseHeaders() == BmpReaderError::Ok && PocketDaily::Home::drawFullCover(r, bitmap, width, height);
+    if (bitmap.parseHeaders() != BmpReaderError::Ok) return false;
+    // Panel-fit artwork has already been quantized at display resolution.
+    if (strstr(path, "/fit2_") && bitmap.getWidth() <= width && bitmap.getHeight() <= height)
+      return r.drawBitmap(bitmap, (width - bitmap.getWidth()) / 2, (height - bitmap.getHeight()) / 2, bitmap.getWidth(),
+                          bitmap.getHeight());
+    return PocketDaily::Home::drawFullCover(r, bitmap, width, height);
   };
   env.batteryPercent = std::min<int>(100, powerManager.getBatteryPercentage());
   env.drawRecentCover = [](void* self, GfxRenderer& r, unsigned index, int x, int y, int w, int h) {
     const auto* activity = static_cast<PocketDailyActivity*>(self);
     return activity->recentShelf && index < activity->recentShelf->count &&
-           PocketDaily::Home::drawCachedCover(r, activity->recentShelf->covers[index], x, y, w, h);
+           PocketDaily::Home::drawCachedCover(
+               r,
+               activity->recentShelf->fits[index].select(activity->recentShelf->paths[index], w, h,
+                                                         activity->recentShelf->covers[index]),
+               x, y, w, h);
   };
   env.drawCardImage = [](void* self, GfxRenderer&, const char* cardId, int x, int y, int width, int height) {
     return static_cast<PocketDailyActivity*>(self)->drawAppCardImage(cardId, x, y, width, height);
@@ -953,7 +1007,15 @@ PocketDaily::Home::Env PocketDailyActivity::homeEnv() const {
 
 void PocketDailyActivity::beginHomeCustomizer() {
   using namespace PocketDaily::DailyProfile;
+  RenderLock lock(*this);
+  customGeneration = generation();
   customDraft = current();
+  customCursor = 0;
+  customError = nullptr;
+  customRowCount = 0;
+  touchFooterLandscape = false;
+  dashboardCalendar = false;
+  clockRefresh.store(ClockRefresh::Off);
   if (customDraft.homeWidgetCount == 0) {
     auto add = [&](HomeWidget w) {
       if (customDraft.homeWidgetCount < HOME_WIDGET_CAP && !customDraft.showsWidget(w))
@@ -983,82 +1045,106 @@ void PocketDailyActivity::renderHomeCustomizer() {
   const int w = renderer.getScreenWidth();
   const int pad = std::max({m.contentSidePadding, insets.left, insets.right});
   const int topY = std::max(m.topPadding, insets.top);
-  const int actionsTop =
-      PocketDaily::HomeDraw::touchActionsTop(renderer, PocketDaily::HomeDraw::TouchActionLayout::Navigation);
+  const bool touch = gpio.hasTouchPanel();
+  using Layout = PocketDaily::HomeDraw::TouchActionLayout;
   renderer.clearScreen();
-  const int titleFont = UI_12_FONT_ID;
-  const int smallFont = SMALL_FONT_ID;
-  renderer.drawText(titleFont, pad, topY + 6, "Customize Home", true, EpdFontFamily::BOLD);
+  const auto env = homeEnv();
+  int bottom = PocketDaily::HomeDraw::touchActionsTop(renderer, Layout::FourSlots);
+  if (!touch) {
+    // Reserve a separate line so paging and validation messages never hide Save.
+    const char* saveHint = tr(STR_WIDGET_HOLD_SAVE);
+    constexpr auto bold = EpdFontFamily::BOLD;
+    const int font = env.labels.resolve(saveHint, SMALL_FONT_ID, bold);
+    const int textWidth = renderer.getTextWidth(font, saveHint, bold);
+    bottom = renderer.getScreenHeight() - insets.bottom - renderer.getLineHeight(font) - 20;
+    renderer.drawLine(pad, bottom, w - pad, bottom);
+    renderer.drawText(font, (w - textWidth) / 2, bottom + 8, saveHint, true, bold);
+  }
+  const int titleFont = env.labels.resolve(tr(STR_WIDGET_EDIT), UI_12_FONT_ID);
+  renderer.drawText(titleFont, pad, topY + 6, tr(STR_WIDGET_EDIT), true, EpdFontFamily::BOLD);
   const int subY = topY + renderer.getLineHeight(titleFont) + 12;
-  char subtitle[64];
-  snprintf(subtitle, sizeof(subtitle), "Tap to toggle  |  Up/Down to reorder (%u/%u)",
-           static_cast<unsigned>(customDraft.homeWidgetCount), static_cast<unsigned>(HOME_WIDGET_CAP));
-  renderer.drawText(smallFont, pad, subY, subtitle, true);
-
-  auto widgetName = [](HomeWidget widget) -> const char* {
-    switch (widget) {
-      case HomeWidget::Clock:
-        return "Clock";
-      case HomeWidget::Calendar:
-        return "Calendar";
-      case HomeWidget::Book:
-        return "Book";
-      case HomeWidget::Weather:
-        return "Weather";
-      case HomeWidget::NextEvent:
-        return "Next event";
-      case HomeWidget::DailyMessage:
-        return "Daily message";
-    }
-    return "";
-  };
-
+  const char* hint = customError ? customError : (touch ? tr(STR_WIDGET_TAP) : tr(STR_WIDGET_KEYS));
+  const int small = env.labels.resolve(hint, SMALL_FONT_ID);
+  renderer.drawText(small, pad, subY, renderer.truncatedText(small, hint, w - 2 * pad).c_str(), true);
+  int y = subY + renderer.getLineHeight(small) + 8;
+  const int total = HOME_WIDGET_MAX_ID + (touch ? 0 : 2);
+  customPageSize = std::clamp((bottom - y) / (touch ? 62 : 46), 1, total);
+  const int start = customCursor / customPageSize * customPageSize;
+  const int rowH = std::min(78, (bottom - y) / customPageSize);
+  char counter[32];
+  snprintf(counter, sizeof(counter), "%d/%d   %d/%d", int(customDraft.homeWidgetCount), int(HOME_WIDGET_CAP),
+           start / customPageSize + 1, (total + customPageSize - 1) / customPageSize);
+  renderer.drawText(SMALL_FONT_ID, w - pad - renderer.getTextWidth(SMALL_FONT_ID, counter), topY + 6, counter, true);
   customRowCount = 0;
-  int y = subY + renderer.getLineHeight(smallFont) + 16;
-  const int avail = std::max(180, actionsTop - y - 12);
-  const int rowH = std::min(72, avail / HOME_WIDGET_MAX_ID);
-  const int downLeft = w - pad - 56;
-  const int upLeft = downLeft - 60;
-  const int textLineH = renderer.getLineHeight(UI_12_FONT_ID);
-
-  for (uint8_t i = 0; i < customDraft.homeWidgetCount && customRowCount < HOME_WIDGET_MAX_ID; ++i) {
-    const auto widget = customDraft.homeWidgets[i];
-    customRows[customRowCount++] = {y, y + rowH, static_cast<uint8_t>(widget), true, static_cast<int>(i)};
-    renderer.drawLine(pad, y, w - pad, y);
-    char label[48];
-    snprintf(label, sizeof(label), "[x] %u. %s", static_cast<unsigned>(i + 1), widgetName(widget));
-    renderer.drawText(UI_12_FONT_ID, pad + 8, y + (rowH - textLineH) / 2, label, true, EpdFontFamily::BOLD);
-    if (i > 0) {
-      renderer.drawRect(upLeft, y + 10, 52, rowH - 20, 1, true);
-      renderer.drawText(UI_10_FONT_ID, upLeft + 15, y + (rowH - renderer.getLineHeight(UI_10_FONT_ID)) / 2, "Up", true);
+  for (int i = start; i < std::min(start + customPageSize, total); ++i) {
+    const bool active = i < customDraft.homeWidgetCount;
+    const bool selected = !touch && i == customCursor;
+    const char* name = i == HOME_WIDGET_MAX_ID ? tr(STR_WIDGET_SAVE) : tr(STR_WIDGET_RESET);
+    if (i < HOME_WIDGET_MAX_ID) {
+      switch (customDraft.widgetAtRow(i)) {
+        case HomeWidget::Clock:
+          name = tr(STR_CLOCK);
+          break;
+        case HomeWidget::Calendar:
+          name = tr(STR_POCKET_CALENDAR);
+          break;
+        case HomeWidget::Book:
+          name = tr(STR_BOOK);
+          break;
+        case HomeWidget::Weather:
+          name = tr(STR_POCKET_WEATHER);
+          break;
+        case HomeWidget::NextEvent:
+          name = tr(STR_WIDGET_EVENT);
+          break;
+        case HomeWidget::DailyMessage:
+          name = tr(STR_WIDGET_MESSAGE);
+          break;
+        case HomeWidget::Photo:
+          name = tr(STR_WIDGET_PHOTO);
+          break;
+        case HomeWidget::ReadingTime:
+          name = tr(STR_WIDGET_TIME);
+          break;
+        case HomeWidget::Quote:
+          name = tr(STR_WIDGET_QUOTE);
+          break;
+        case HomeWidget::Progress:
+          name = tr(STR_WIDGET_PROGRESS);
+          break;
+        case HomeWidget::Cover:
+          name = tr(STR_WIDGET_COVER);
+          break;
+        case HomeWidget::Photo2:
+          name = tr(STR_WIDGET_SECOND);
+          break;
+      }
     }
-    if (i + 1 < customDraft.homeWidgetCount) {
-      renderer.drawRect(downLeft, y + 10, 52, rowH - 20, 1, true);
-      renderer.drawText(UI_10_FONT_ID, downLeft + 11, y + (rowH - renderer.getLineHeight(UI_10_FONT_ID)) / 2, "Dn",
-                        true);
+    if (touch) customRows[customRowCount++] = {y, y + rowH, i};
+    if (selected)
+      renderer.fillRect(pad, y, w - 2 * pad, rowH, true);
+    else
+      renderer.drawLine(pad, y, w - pad, y);
+    const int font = env.labels.resolve(name, UI_12_FONT_ID);
+    const int ty = y + (rowH - renderer.getLineHeight(font)) / 2;
+    if (i < HOME_WIDGET_MAX_ID) renderer.drawText(UI_12_FONT_ID, pad + 6, ty, active ? "-" : "+", !selected);
+    renderer.drawText(font, pad + 36, ty,
+                      renderer.truncatedText(font, name, w - 2 * pad - 40 - (active ? 120 : 0)).c_str(), !selected);
+    if (active) {
+      if (i > 0) renderer.drawText(UI_12_FONT_ID, w - pad - 98, ty, "<", !selected);
+      if (i + 1 < customDraft.homeWidgetCount) renderer.drawText(UI_12_FONT_ID, w - pad - 38, ty, ">", !selected);
     }
     y += rowH;
   }
-
-  for (uint8_t id = 1; id <= HOME_WIDGET_MAX_ID && customRowCount < HOME_WIDGET_MAX_ID; ++id) {
-    const auto widget = static_cast<HomeWidget>(id);
-    if (customDraft.showsWidget(widget)) continue;
-    customRows[customRowCount++] = {y, y + rowH, id, false, -1};
-    renderer.drawLine(pad, y, w - pad, y);
-    char label[48];
-    snprintf(label, sizeof(label), "[ + ] %s", widgetName(widget));
-    renderer.drawText(UI_12_FONT_ID, pad + 8, y + (rowH - textLineH) / 2, label, true);
-    y += rowH;
-  }
-  renderer.drawLine(pad, y, w - pad, y);
-
-  PocketDaily::HomeDraw::drawTouchActions(renderer, homeEnv().labels, "Cancel", "Reset", "Save", nullptr,
-                                          PocketDaily::HomeDraw::TouchActionLayout::Navigation);
+  if (touch)
+    PocketDaily::HomeDraw::drawTouchActions(renderer, env.labels, tr(STR_CANCEL), tr(STR_WIDGET_RESET),
+                                            tr(STR_WIDGET_SAVE), customPageSize < total ? tr(STR_TOOL_MORE) : nullptr,
+                                            Layout::FourSlots);
   renderer.displayBuffer();
 }
 
 void PocketDailyActivity::renderOverview(const OverviewRow* rows, int n) {
-  if (customizingHome && gpio.hasTouchPanel()) {
+  if (customizingHome) {
     renderHomeCustomizer();
     return;
   }
@@ -1071,12 +1157,18 @@ void PocketDailyActivity::renderOverview(const OverviewRow* rows, int n) {
   const bool fullClock = n > 0 && rows[selected].clockPage;
   using PocketDaily::DailyProfile::HomeItem;
   const bool dashboard = n > 0 && rows[selected].shelfPage && profile.shows(HomeItem::ReadingDashboard);
-  const bool compactClock = dashboard || (n > 0 && (rows[selected].reading || rows[selected].shelfPage) &&
-                                          profile.shows(HomeItem::ClockCompact));
+  const bool compactClock =
+      profile.usesCustomWidgets() || dashboard ||
+      (n > 0 && (rows[selected].reading || rows[selected].shelfPage) && profile.shows(HomeItem::ClockCompact));
   const bool calendarPage = n > 0 && rows[selected].calendarPage;
-  const auto clock = fullClock || compactClock || calendarPage || profile.dailyMessage
-                         ? halClock.companionTime(systemTime)
-                         : HalClock::CompanionTime{systemTime, HalClock::UNSPECIFIED_OFFSET};
+  const bool largeClock = profile.usesCustomWidgets()
+                              ? profile.showsWidget(PocketDaily::DailyProfile::HomeWidget::Clock)
+                              : compactClock || fullClock;
+  const bool headerTime = SETTINGS.homeHeaderTime == 1 || (SETTINGS.homeHeaderTime == 0 && !largeClock);
+  const bool flip = SETTINGS.homeClockStyle == 2;
+  const bool needsClock = headerTime || fullClock || compactClock || calendarPage || profile.dailyMessage;
+  const auto clock = needsClock ? halClock.companionTime(systemTime)
+                                : HalClock::CompanionTime{systemTime, HalClock::UNSPECIFIED_OFFSET};
   const time_t now = clock.epoch;
   if (fullClock || dashboard) {
     // Clock ticks use RAM inputs and the book route resolved on entry.
@@ -1086,11 +1178,18 @@ void PocketDailyActivity::renderOverview(const OverviewRow* rows, int n) {
   }
   if (profile.dailyMessage)
     dailyMessageOffset.store(glanceSnapshot.savedEpoch ? glanceSnapshot.utcOffsetMinutes : INT16_MIN);
-  clockRefresh.store(fullClock                        ? ClockRefresh::Animated
-                     : dashboard                      ? ClockRefresh::Dashboard
-                     : (compactClock || calendarPage) ? ClockRefresh::Minute
-                     : profile.dailyMessage           ? ClockRefresh::Day
-                                                      : ClockRefresh::Off);
+  using Widget = PocketDaily::DailyProfile::HomeWidget;
+  const bool customMinute = headerTime || profile.showsWidget(Widget::Clock);
+  const bool customDay = profile.showsWidget(Widget::Calendar) || profile.showsWidget(Widget::ReadingTime) ||
+                         profile.showsWidget(Widget::DailyMessage);
+  clockRefresh.store(profile.usesCustomWidgets()                                 ? (customMinute ? ClockRefresh::Minute
+                                                                                    : customDay  ? ClockRefresh::Day
+                                                                                                 : ClockRefresh::Off)
+                     : fullClock && flip                                         ? ClockRefresh::Animated
+                     : dashboard && flip                                         ? ClockRefresh::Dashboard
+                     : (headerTime || fullClock || compactClock || calendarPage) ? ClockRefresh::Minute
+                     : profile.dailyMessage                                      ? ClockRefresh::Day
+                                                                                 : ClockRefresh::Off);
 #ifdef ENABLE_DEV_REMOTE_FLASH
   Pocket::NearbySync::Window::noteHomeDetail(Pocket::NearbySync::Stats::PaintDetail::Snapshot, millis() - composeStart);
 #endif
@@ -1114,7 +1213,7 @@ void PocketDailyActivity::renderOverview(const OverviewRow* rows, int n) {
   view.launcherLabel = tr(STR_POCKET_HOME);
   view.settingsLabel = tr(STR_SETTINGS_TITLE);
   view.filesLabel = tr(STR_BROWSE_FILES);
-  view.customizeLabel = view.touchControls ? "Customize Home" : nullptr;
+  view.customizeLabel = tr(STR_WIDGET_EDIT);
   touchFooterLandscape = view.touchControls && !choosingView && (fullClock || profile.deskClock()) &&
                          profile.clockPage() == HomeItem::ClockLandscape;
   if (view.touchControls && choosingView) view.viewTargets = touchViewTargets;
@@ -1133,6 +1232,8 @@ void PocketDailyActivity::renderOverview(const OverviewRow* rows, int n) {
                   renderReadingSnapshot.percent};
   view.glance = &glanceSnapshot.glance;
   view.snapshotStale = PocketDaily::HomeDraw::snapshotIsStale(glanceSnapshot.savedEpoch, now);
+  view.openBookKey = PocketDaily::Home::bookKey(continuePath.c_str());
+  view.latestQuote = latestQuote.c_str();
   view.profile = profile;
   view.strings = homeStrings();
   const bool needsTime = halClock.needsTimeCheck();
@@ -1140,8 +1241,9 @@ void PocketDailyActivity::renderOverview(const OverviewRow* rows, int n) {
     view.clockWarning = tr(STR_CLOCK_CHECK_REQUIRED);
     if (!choosingView && !view.touchControls) view.strings.sync = tr(STR_CLOCK_FIX_NOW);
   }
-  if (!needsTime && (fullClock || compactClock || calendarPage || profile.dailyMessage))
-    view.clock = PocketDaily::Home::readDeskClock(glanceSnapshot, now, clock.offsetMinutes);
+  view.face = static_cast<PocketDaily::Home::HomeView::Face>(SETTINGS.homeClockStyle);
+  view.headerTime = headerTime;
+  if (!needsTime && needsClock) view.clock = PocketDaily::Home::readDeskClock(glanceSnapshot, now, clock.offsetMinutes);
   if (dashboard && view.clock.minute < 1440) view.clock.hideColon = (now / kDashboardClockInterval) % 2 != 0;
   if (fullClock) {
     view.reading.valid = !continuePath.empty();
@@ -1159,7 +1261,7 @@ void PocketDailyActivity::renderOverview(const OverviewRow* rows, int n) {
     view.clock.hideColon = minute < 1440 && (now / kDeskClockInterval) % 2 != 0;
     constexpr bool secondAdvanced = false;
 #endif
-    if (minuteAdvanced || secondAdvanced) {
+    if (flip && (minuteAdvanced || secondAdvanced)) {
       if (minuteAdvanced) view.clock.foldingFromMinute = lastDeskMinute;
       PocketDaily::Home::renderHome(renderer, view, homeEnv());
       renderer.displayBuffer();

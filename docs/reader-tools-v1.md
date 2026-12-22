@@ -1,7 +1,7 @@
-# Reader tools v1: quotes and Sticky questions
+# Reader tools v1: quotes, reading time, dictionary, Home and questions
 
 Firmware built with `POCKET_READER_TOOLS` (every release environment since
-2026-12-13) lets a reader keep quotes and, on Sticky, ask a question. The
+2026-12-13) lets a reader keep quotes and ask a question. The
 Pocket Daily app collects them only in the paired private Sync session
 (`Profile::POCKET_SYNC`): the reader's temporary Wi-Fi network is protected by
 the passkey agreed over Bluetooth pairing, so only the paired Apple device can
@@ -14,8 +14,29 @@ low (503).
 
 ## Status
 
-`GET /api/status` adds `"clippings": 1` on every model and `"stickyAi": 1` on
-Sticky, in the private Sync profile only.
+In private Sync, `GET /api/status` adds `clippings: 1`, `stickyAi: 1` and
+`readingTools: 1`. Older builds may have only a subset. Treat each separately.
+
+## Reading tools (2026-12-15)
+
+- `GET /api/pocket/v1/reading-log?deviceID=` returns 204 or UTF-8 TSV rows of
+  UTC start seconds, end seconds and title (up to 120 bytes). No header.
+  Count up to 120 seconds since the last page render. Ignore an unset clock.
+  The current log rotates at 512 KiB and keeps the previous file on SD.
+  Only the current file is exported. The app merges overlapping intervals.
+- `POST /api/pocket/v1/dictionary?deviceID=&action=prepare&name=` creates
+  a new folder under /dictionaries. Names start with PD- and use ASCII letters,
+  digits and hyphens, up to 31 bytes. An existing folder gives 409. Use the
+  existing atomic uploader for book.ifo, book.dict, then book.idx. The index
+  is last so discovery skips interrupted transfers. POST action=select
+  with the same name checks all three files and saves the active dictionary.
+  An interrupted transfer can leave an incomplete folder on SD.
+- The app uploads `/PD-Home.bin` (Photo 1) or `/PD-Home-2.bin` (Photo 2)
+  atomically. Each image is exactly 6,400 bytes, 320 × 160, one bit per
+  pixel, most significant bit first, 1 for black. The renderer reads one
+  40-byte row at a time. Missing or invalid files display the slot label.
+  An upload only replaces the chosen image. The [Home profile](pocket-profile-v1.md#home-widgets)
+  selects where it appears. A template reset keeps both files.
 
 ## Quotes
 
@@ -30,7 +51,12 @@ Sticky, in the private Sync profile only.
   deletes quotes on the reader. A quote removed in the app is remembered by ID
   and not re-imported.
 
-## Sticky questions
+## Reader questions
+
+On button readers, select a range in Create Clipping and hold Confirm for
+650 ms. Choose explanation, translation, historical context or the last answer.
+Text-only requests omit page excerpts and audio. The audio route only exists
+on Sticky. An answer for a different or missing pending ID gets HTTP 409.
 
 - The reader records voice (16-bit mono WAV at `/ai/voice.wav`) only after the
   person starts recording on the Sticky AI screen, until they stop it or the

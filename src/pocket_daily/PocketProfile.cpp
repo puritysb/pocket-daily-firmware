@@ -93,6 +93,37 @@ bool Profile::showsWidget(const HomeWidget widget) const {
   return false;
 }
 
+HomeWidget Profile::widgetAtRow(int row) const {
+  if (row < 0 || row >= HOME_WIDGET_MAX_ID) return {};
+  if (row < homeWidgetCount) return homeWidgets[row];
+  row -= homeWidgetCount;
+  for (uint8_t i = 1; i <= HOME_WIDGET_MAX_ID; ++i) {
+    const auto widget = static_cast<HomeWidget>(i);
+    if (!showsWidget(widget) && row-- == 0) return widget;
+  }
+  return {};
+}
+
+bool Profile::editWidget(int row, int direction) {
+  const auto widget = widgetAtRow(row);
+  if (widget == HomeWidget{}) return false;
+  if (direction) {
+    if ((direction != 1 && direction != -1) || row >= homeWidgetCount || row + direction < 0 ||
+        row + direction >= homeWidgetCount)
+      return false;
+    homeWidgets[row] = homeWidgets[row + direction];
+    homeWidgets[row + direction] = widget;
+  } else if (row < homeWidgetCount) {
+    if (homeWidgetCount == 1) return false;
+    for (int i = row; i + 1 < homeWidgetCount; ++i) homeWidgets[i] = homeWidgets[i + 1];
+    homeWidgets[--homeWidgetCount] = {};
+  } else {
+    if (homeWidgetCount >= HOME_WIDGET_CAP) return false;
+    homeWidgets[homeWidgetCount++] = widget;
+  }
+  return true;
+}
+
 bool Profile::usesRecentBooks() const {
   if (usesCustomWidgets() && showsWidget(HomeWidget::Book)) return true;
   for (uint8_t i = 0; i < homeCount; ++i)

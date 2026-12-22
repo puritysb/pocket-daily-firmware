@@ -119,6 +119,24 @@ recovery options before proceeding.
 
 The Home screen is the main entry point to the firmware. From here you can navigate to **[Reading Mode](#4-reading-mode)** with the most recently read book, **[Browse Files](#33-browse-files-screen)**, the **[Library](#34-library-screen)**, **[File Transfer](#35-file-transfer-screen)**, or **[Settings](#36-settings)**.
 
+#### Customize Pocket Daily Home
+
+Open Pocket Daily and press **Back** or tap **More**, then choose
+**Customize Home**. This works offline without the app.
+
+- With buttons, use the page keys to select a row. Press **OK** to add or
+  remove it. Use **Left** and **Right** to move a selected widget up or down.
+  Hold **OK** for a second on any row to save. The reminder stays below the
+  list. You can also select **Save** above **Reset** and press **OK**.
+  **Back** cancels.
+- On a touchscreen, tap a row to add or remove it. Use **<** and **>** to
+  change the order and **More** for the next page. The **Save** and
+  **Cancel** buttons stay at the bottom on every page.
+- Keep one to four widgets. **Reset** restores the template immediately.
+  Both photos stay on the card. To supply a photo, use **Home photos** in
+  the app or copy a [prepared image](docs/reader-tools-v1.md) to the SD card.
+  To change the excerpt, save a new clipping while reading an EPUB.
+
 ### 3.2 Reading Mode
 
 See [Reading Mode](#4-reading-mode) below for more information.
@@ -155,7 +173,7 @@ The index is created automatically the first time the Library is opened. To pick
 
 ### 3.5 File Transfer Screen
 
-The File Transfer screen allows you to upload and manage files on the device. When you enter the screen, choose **Join a Network**, **Calibre Wireless**, or **Create Hotspot**. The reader then starts the web server for the selected mode.
+Open **Get Books** and choose **Pocket Daily** for the companion app, **Calibre Wireless** for the CrossPoint Reader plugin, or **Join a Network** or **Create Hotspot** for browser transfers. On models with **USB Drive**, eject the drive on the computer before unplugging it.
 
 See the [web server docs](./docs/webserver.md) for more information on how to connect to the web server and upload files.
 
@@ -239,7 +257,7 @@ If you don't already have the plugin installed:
 
 To upload a book using the CrossPoint plugin in Calibre:
 
-1. On the device: File Transfer -> Calibre Wireless, then join a network.
+1. On the device: Get Books → Calibre Wireless, then join a network.
 2. Select one or more books.
 3. Right-click on that selection.
 4. Select "Send to Device" > "Send to main memory"
@@ -342,7 +360,7 @@ Settings are grouped into **System**, **Display**, **Reader**, **Controls**, **L
   - "ON" - Vertical space will be added between paragraphs in Reading Mode
   - "OFF" - Paragraphs will not have vertical space added, but will have first-line indentation
 
-- **Dictionary**: Select the StarDict dictionary used for word lookups while reading, or "None" to disable lookups. *(Only shown when at least one dictionary folder exists under `/dictionaries/` on the SD card — see [docs/dictionary.md](docs/dictionary.md) for setup and usage.)*
+- **Dictionary**: Select the StarDict dictionary used for word lookups while reading, or "None" to disable lookups. *(See [dictionary setup and usage](docs/dictionary.md).)*
 
 - **Text Anti-Aliasing**: Whether to show smooth grey edges (anti-aliasing) on text in reading mode. Note this slows down page turns slightly.
 

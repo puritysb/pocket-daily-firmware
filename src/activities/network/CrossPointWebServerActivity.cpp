@@ -15,6 +15,7 @@
 
 #include <cstddef>
 
+#include "CrossPointSettings.h"
 #include "MappedInputManager.h"
 #include "NetworkModeSelectionActivity.h"
 #include "SdCardFontSystem.h"
@@ -96,7 +97,7 @@ void CrossPointWebServerActivity::onEnter() {
     LOG_DBG("WEBACT", "Free heap after SD font cache release: %d bytes", ESP.getFreeHeap());
   }
 
-  PocketDaily::Home::prepareLibrarySuggestion();
+  PocketDaily::Home::prepareLibrarySuggestion(true);
   // Reset state
   state = WebServerActivityState::MODE_SELECTION;
   networkMode = NetworkMode::JOIN_NETWORK;
@@ -268,6 +269,10 @@ void CrossPointWebServerActivity::onExit() {
 void CrossPointWebServerActivity::onNetworkModeSelected(const NetworkMode mode) {
   if (launchMode == WebServerLaunchMode::POCKET_NEARBY_SYNC && mode == NetworkMode::CREATE_HOTSPOT) {
     startNearbySync();
+    return;
+  }
+  if (mode == NetworkMode::POCKET_APP) {
+    activityManager.goToPocketNearbySync();
     return;
   }
   if (mode == NetworkMode::CHECK_FOR_UPDATES) {
@@ -938,14 +943,16 @@ void CrossPointWebServerActivity::loop() {
       }
       if (presentation.screen.isHomePreview() && webServer->presentationTransportIdle() &&
           transferDisplay.phase == PocketDaily::Web::TransferPhase::Idle &&
-          presentation.screen.clockRefreshDue(halClock.companionTime(time(nullptr)).epoch / 60)) {
+          presentation.screen.clockRefreshDue(halClock.companionTime(time(nullptr)).epoch / 60,
+                                              SETTINGS.homeHeaderTime != 2)) {
         RenderLock lock;
         presentation.enqueueScreen(PocketDaily::Screen::Surface::Home, presentation.screen.receipt().generation,
                                    renderer);
       }
       if (presentation.preparationPending() && webServer->presentationTransportIdle()) {
         if (presentation.screen.isHomePreview())
-          presentation.screen.clockRefreshDue(halClock.companionTime(time(nullptr)).epoch / 60);
+          presentation.screen.clockRefreshDue(halClock.companionTime(time(nullptr)).epoch / 60,
+                                              SETTINGS.homeHeaderTime != 2);
         RenderLock lock;
         if (presentation.service(renderer, ESP.getFreeHeap(), ESP.getMaxAllocHeap())) requestUpdate();
       }

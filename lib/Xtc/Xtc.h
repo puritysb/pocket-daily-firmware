@@ -6,6 +6,7 @@
  */
 
 #pragma once
+class Print;
 
 #include <memory>
 #include <string>
@@ -66,7 +67,8 @@ class Xtc {
   // Thumbnail support (for Continue Reading card)
   std::string getThumbBmpPath() const;
   std::string getThumbBmpPath(int height) const;
-  bool generateThumbBmp(int height) const;
+  bool generateThumbBmp(int height, int fitWidth = 0, const char* destination = nullptr,
+                        Print* graySource = nullptr) const;
 
   // Page access
   uint32_t getPageCount() const;

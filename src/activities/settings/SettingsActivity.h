@@ -29,6 +29,9 @@ enum class SettingAction {
   KeyboardLayouts,
   HomeButton,
   About,
+#if FREEINK_DEVICE_EEGO_A4
+  CalibrateDisplay,
+#endif
 };
 
 struct SettingInfo {
@@ -186,6 +189,9 @@ class SettingsActivity final : public UiTabListActivity {
   bool quickResumeTimeoutAutoEnabled = false;
 
   OptionPopup optionPopup;
+#if FREEINK_DEVICE_EEGO_A4
+  bool redrawPopupBackground = false;
+#endif
 
   // Row structure (label/actionValue) for *currentSettings, rebuilt only when
   // the active category or a category's setting list changes

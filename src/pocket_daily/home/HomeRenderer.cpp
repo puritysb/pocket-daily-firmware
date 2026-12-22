@@ -1,6 +1,14 @@
 #include "HomeRenderer.h"
 
 #include <Bitmap.h>
+#if defined(POCKET_READER_TOOLS) || defined(SIMULATOR)
+#include <HalStorage.h>
+#endif
+#ifdef POCKET_READER_TOOLS
+#include <I18n.h>
+
+#include "pocket_daily/ReadingLog.h"
+#endif
 #include <EpdFontFamily.h>
 #include <GfxRenderer.h>
 
@@ -34,6 +42,10 @@ using OverviewRow = Row;
 int homeRowSources(const DailyProfile::Profile& profile, const RowAvailability& available,
                    RowSource (&out)[DailyProfile::HOME_ITEM_CAP]) {
   using DailyProfile::HomeItem;
+  if (profile.usesCustomWidgets()) {
+    out[0] = RowSource::Reading;
+    return 1;
+  }
   int n = 0;
   for (uint8_t k = 0; k < profile.homeCount && k < DailyProfile::HOME_ITEM_CAP; ++k) {
     switch (profile.homeItems[k]) {
@@ -186,10 +198,58 @@ constexpr uint8_t kDigits[10][7] = {
 // QA only, written and sampled under RenderLock, never accessed by HTTP.
 static int probeLeft, probeTop, probeUnit;
 #endif
-// Draws the same split-flap numerals on the standalone clock and Home.
-int drawFlipClock(const GfxRenderer& r, const HomeView& view, const Env& env, int x, int top, int width, int height) {
+// A quarter turn in minute steps, scaled by 100. No floating point or
+// temporary bitmap is needed for the dial.
+int sine(int minute) {
+  static constexpr uint8_t arc[] = {0, 10, 21, 31, 41, 50, 59, 67, 74, 81, 87, 91, 95, 98, 99, 100};
+  minute %= 60;
+  const int i = minute % 30;
+  return (minute < 30 ? 1 : -1) * arc[i <= 15 ? i : 30 - i];
+}
+
+void drawDial(const GfxRenderer& r, int cx, int cy, int radius, int minute) {
+  auto stroke = [&](int tick, int start, int end, int thickness) {
+    const int dx = sine(tick), dy = -sine(tick + 15);
+    r.drawLine(cx + dx * start / 100, cy + dy * start / 100, cx + dx * end / 100, cy + dy * end / 100, thickness, true);
+  };
+  const int pen = std::max(1, radius / 25);
+  for (int i = 0; i < 60; i += 5) {
+    const bool cardinal = i % 15 == 0;
+    stroke(i, radius * (cardinal ? 75 : 86) / 100, radius, pen + cardinal);
+  }
+  stroke((minute % 720 + 6) / 12, 0, radius * 49 / 100, 3 * pen);
+  stroke(minute % 60, -radius / 8, radius * 70 / 100, 2 * pen);
+  r.fillRect(cx - pen, cy - pen, 2 * pen + 1, 2 * pen + 1);
+}
+
+// Open, white-ground digits with consistent strokes even at small sizes.
+void drawNumerals(const GfxRenderer& r, int cx, int top, int u, const int* digits, bool valid) {
+  static constexpr uint8_t segments[] = {0x3f, 6, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 7, 0x7f, 0x6f};
+  for (int i = 0; i < 4; ++i) {
+    const int x = cx + (-15 + i * 7 + (i / 2) * 3) * u;
+    const int mask = valid ? segments[digits[i]] : 64;
+    if (mask & 1) r.fillRect(x + u, top + u, 3 * u, u);
+    if (mask & 2) r.fillRect(x + 4 * u, top + u, u, 4 * u);
+    if (mask & 4) r.fillRect(x + 4 * u, top + 5 * u, u, 5 * u);
+    if (mask & 8) r.fillRect(x + u, top + 9 * u, 3 * u, u);
+    if (mask & 16) r.fillRect(x, top + 5 * u, u, 5 * u);
+    if (mask & 32) r.fillRect(x, top + u, u, 4 * u);
+    if (mask & 64) r.fillRect(x + u, top + 5 * u, 3 * u, u);
+  }
+  r.fillRect(cx - u, top + 3 * u, u, u);
+  r.fillRect(cx - u, top + 7 * u, u, u);
+}
+
+const char* headerClock(const HomeView& view, char (&text)[6]) {
+  if (!view.headerTime || view.clock.minute >= 1440 || view.clockWarning) return nullptr;
+  const unsigned t = view.clock.minute;
+  snprintf(text, sizeof(text), "%02u:%02u", t / 60, t % 60);
+  return text;
+}
+
+int drawClock(const GfxRenderer& r, const HomeView& view, const Env& env, int x, int top, int width, int height) {
   const auto& clock = view.clock;
-  const int digitCount = clock.second < 60 ? 6 : 4;
+  const int digitCount = view.face == HomeView::Face::Flip && clock.second < 60 ? 6 : 4;
   const int widthInUnits = digitCount * 10 - 3;
   const int unit = std::max(1, std::min(width / widthInUnits, height / 11));
   if (view.clockWarning) {
@@ -213,6 +273,13 @@ int drawFlipClock(const GfxRenderer& r, const HomeView& view, const Env& env, in
   const int minute = clock.minute % 60;
   const int second = clock.second;
   const int numbers[] = {hour / 10, hour % 10, minute / 10, minute % 10, second / 10, second % 10};
+  if (view.face != HomeView::Face::Flip) {
+    if (view.face == HomeView::Face::Dial && valid)
+      drawDial(r, x + width / 2, top + 11 * unit / 2, 5 * unit, clock.minute);
+    else
+      drawNumerals(r, x + width / 2, top, unit, numbers, valid);
+    return 11 * unit;
+  }
   const int priorHour = clock.foldingFromMinute / 60;
   const int priorMinute = clock.foldingFromMinute % 60;
   const int priorSecond = clock.foldingFromSecond;
@@ -332,10 +399,11 @@ void drawDeskClock(GfxRenderer& r, const HomeView& view, const Env& portraitEnv,
   const bool valid = view.clock.minute < 1440;
 
   r.clearScreen();
+  char timeLabel[6];
   if (env.drawHeader)
-    env.drawHeader(env.context, r, 0, env.metrics.topPadding, w, headerHeight, view.strings.pocketDaily, nullptr,
-                   env.templateHeaders);
-  const int tileHeight = drawFlipClock(r, view, env, pad, top, w - 2 * pad, 11 * (h / (w > h ? 31 : 25)));
+    env.drawHeader(env.context, r, 0, env.metrics.topPadding, w, headerHeight, view.strings.pocketDaily,
+                   headerClock(view, timeLabel), env.templateHeaders);
+  const int tileHeight = drawClock(r, view, env, pad, top, w - 2 * pad, 11 * (h / (w > h ? 31 : 25)));
   const int unit = tileHeight / 11;
 
   char calendar[18]{};
@@ -547,6 +615,89 @@ int dashboardMonthWeeks(const uint32_t clockDate) {
   return (calendarWeekday(year, month) + calendarDays(year, month) + 6) / 7;
 }
 
+// Stream one 40-byte scan line at a time. The app pre-crops and dithers the image.
+// A tabby peeking over an open book. Scale the outlines directly to the
+// widget so an empty photo slot never needs an SD file or an image buffer.
+void drawBookCat(const GfxRenderer& r, int x, int y, int w, int h) {
+  const int size = std::min(w / 2, h);
+  if (size < 32) return;
+  x += w / 2;
+  y += (h - size) / 2;
+  const int pen = std::max(1, size / 55);
+  auto line = [&](int a, int b, int c, int d) {
+    r.drawLine(x + a * size / 100, y + b * size / 100, x + c * size / 100, y + d * size / 100, pen, true);
+  };
+  for (int side : {-1, 1}) {
+    auto edge = [&](int a, int b, int c, int d) { line(side * a, b, side * c, d); };
+    edge(0, 19, 13, 20);
+    edge(13, 20, 33, 5);
+    edge(33, 5, 35, 34);
+    edge(35, 34, 39, 44);
+    edge(39, 44, 35, 57);
+    edge(35, 57, 26, 63);
+    edge(22, 23, 29, 16);
+    edge(29, 16, 30, 29);
+    edge(9, 21, 7, 28);
+    edge(10, 42, 15, 45);
+    edge(15, 45, 21, 42);
+    edge(0, 51, 5, 55);
+    edge(5, 55, 9, 53);
+    edge(26, 49, 49, 45);
+    edge(26, 53, 50, 56);
+    edge(0, 70, 20, 63);
+    edge(20, 63, 47, 61);
+    edge(47, 61, 47, 86);
+    edge(47, 86, 21, 88);
+    edge(21, 88, 0, 95);
+    edge(6, 76, 20, 71);
+    edge(20, 71, 39, 69);
+    edge(6, 82, 20, 77);
+    edge(20, 77, 32, 76);
+    edge(52, 88, 75, 88);
+    edge(61, 39, 61, 51);
+    edge(55, 45, 67, 45);
+  }
+  line(0, 19, 0, 31);
+  line(-2, 49, 2, 49);
+  line(0, 70, 0, 95);
+}
+
+bool drawCompanion(const GfxRenderer& r, bool second, int x, int y, int width, int height) {
+#if defined(POCKET_READER_TOOLS) || defined(SIMULATOR)
+  constexpr int w = 320, h = 160;
+  auto file = Storage.open(second ? "/PD-Home-2.bin" : "/PD-Home.bin");
+  if (!file || file.size() != w * h / 8) return false;
+  const int outW = std::min({width, height * 2, w});
+  const int outH = outW / 2;
+  if (outH <= 0) return false;
+  x += (width - outW) / 2;
+  y += (height - outH) / 2;
+  uint8_t bits[w / 8];
+  int line = 0;
+  for (int row = 0; row < h; ++row) {
+    if (file.read(bits, sizeof(bits)) != sizeof(bits)) {
+      r.fillRect(x, y, outW, outH, false);
+      return false;
+    }
+    if (line >= outH || row != line * h / outH) continue;
+    for (int col = 0; col < outW; ++col) {
+      const int bit = col * w / outW;
+      if (bits[bit / 8] & (128 >> (bit % 8))) r.fillRect(x + col, y + line, 1, 1, true);
+    }
+    ++line;
+  }
+  return true;
+#else
+  (void)second;
+  (void)r;
+  (void)x;
+  (void)y;
+  (void)width;
+  (void)height;
+  return false;
+#endif
+}
+
 int drawDashboardMonth(const GfxRenderer& r, const HomeView& view, const Env& env, int x, int y, int width, int cellH) {
   const auto date = calendarMonth(view.clock.date, 0);
   char label[16] = "---- / --";
@@ -694,10 +845,12 @@ void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& deviceEn
     const int titleFont = env.labels.resolve(s.home, UI_12_FONT_ID);
     renderer.drawText(titleFont, pad, headerY + 8, s.home, true, EpdFontFamily::BOLD);
     int y = headerY + renderer.getLineHeight(titleFont) + 32;
-    const bool hasCustomize = view.touchControls && view.customizeLabel;
+    const bool hasCustomize = view.customizeLabel != nullptr;
     const int baseActions = hasCustomize ? 4 : 3;
     const int choices = baseActions + (sections > 1 ? sections : 0);
-    const int rowHeight = view.touchControls ? 74 : 62;
+    const int bottom =
+        view.touchControls ? HomeDraw::touchActionsTop(renderer, touchLayout) : pageH - hardwareMargin - line12;
+    const int rowHeight = std::min(view.touchControls ? 74 : 62, (bottom - y - 12) / choices);
     const char* actions[] = {view.settingsLabel, view.filesLabel, view.launcherLabel, view.customizeLabel};
     for (int i = 0; i < choices; ++i) {
       const char* label;
@@ -779,9 +932,10 @@ void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& deviceEn
     return;
   }
   renderer.clearScreen();
+  char timeLabel[6];
   if (env.drawHeader && headerHeight > 0)
     env.drawHeader(env.context, renderer, pad - originalPad, headerY, w - 2 * (pad - originalPad), headerHeight,
-                   s.pocketDaily, nullptr, branded);
+                   s.pocketDaily, headerClock(view, timeLabel), branded);
   int contentTop = headerY + headerHeight + m.verticalSpacing;
   const bool inlineClock = dashboard || (readingPage && view.profile.shows(DailyProfile::HomeItem::ClockCompact));
   if (view.clockWarning && !inlineClock) {
@@ -831,7 +985,8 @@ void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& deviceEn
     if (view.touchTargets) {
       const bool shelf = selectedShelf >= 0 && view.recentBooks && selectedShelf < view.recentCount;
       const uint32_t key = shelf ? view.recentBooks[selectedShelf].pathKey : view.openBookKey;
-      view.touchTargets->books.set(shelf ? selectedShelf : 0, x, y, cw, ch, renderReadingSnapshot.valid ? key : 0);
+      if (!customWidgets)
+        view.touchTargets->books.set(shelf ? selectedShelf : 0, x, y, cw, ch, renderReadingSnapshot.valid ? key : 0);
     }
     const int panelBottom = y + ch - (pageH > w ? 14 : 0);
     if (!renderReadingSnapshot.valid) {
@@ -839,7 +994,12 @@ void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& deviceEn
       y = sectionHeader(x + 12, y + 10, cw - 24, s.continueReading, carouselPosition);
       const int emptyFont = fontForText(UI_12_FONT_ID, s.noOpenBook);
       const int hintFont = fontForText(UI_10_FONT_ID, s.startReading);
-      const int mid = y + (panelBottom - y) / 2;
+      const int room = panelBottom - y;
+      const bool sample = room >= 180 && !view.profile.showsWidget(DailyProfile::HomeWidget::Photo) &&
+                          !view.profile.showsWidget(DailyProfile::HomeWidget::Photo2);
+      const int artH = sample ? std::min(150, room - 90) : 0;
+      const int mid = y + (room + artH) / 2;
+      if (sample) drawBookCat(renderer, x, mid - artH - 44, cw, artH);
       centeredIn(emptyFont, x + 12, cw - 24, mid - renderer.getLineHeight(emptyFont) - 4, s.noOpenBook,
                  EpdFontFamily::BOLD);
       centeredIn(hintFont, x + 12, cw - 24, mid + 8, s.startReading, EpdFontFamily::REGULAR);
@@ -1001,7 +1161,7 @@ void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& deviceEn
     x += inset;
     y += 10;
     cw -= inset * 2;
-    const bool hasEvent = view.profile.nextEvent && renderGlanceSnapshot.eventCount > 0;
+    const bool hasEvent = !customWidgets && view.profile.nextEvent && renderGlanceSnapshot.eventCount > 0;
     const int eventH = hasEvent ? line10 + line12 + 18 : 0;
     const int weatherBottom = panelBottom - 9 - eventH;
     if (renderGlanceSnapshot.weather.valid) {
@@ -1043,6 +1203,12 @@ void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& deviceEn
     }
   };
 
+  if (customWidgets && view.calendarBrowsing && view.touchControls) {
+    drawCalendar(renderer, view, env, pad, contentTop, w - 2 * pad, hintTop - contentTop);
+    HomeDraw::drawTouchActions(renderer, env.labels, s.back, nullptr, nullptr, nullptr,
+                               HomeDraw::TouchActionLayout::FullWidth);
+    return;
+  }
   if (customWidgets) {
     using W = DailyProfile::HomeWidget;
     const int width = w - pad * 2;
@@ -1081,7 +1247,8 @@ void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& deviceEn
 
     int msgFont = SMALL_FONT_ID, msgLines = 1, msgAdvance = smallH + 1;
     char msgBuf[256]{};
-    const bool hasMsg = resolveDailyLine(msgFont, msgBuf, sizeof(msgBuf), msgLines, msgAdvance);
+    const bool hasMsg = view.profile.showsWidget(W::DailyMessage) &&
+                        resolveDailyLine(msgFont, msgBuf, sizeof(msgBuf), msgLines, msgAdvance);
 
     int minH[DailyProfile::HOME_WIDGET_CAP]{};
     int maxH[DailyProfile::HOME_WIDGET_CAP]{};
@@ -1100,6 +1267,20 @@ void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& deviceEn
           maxH[i] = monthHeaderH + weeks * (line12 + 6);
           weight[i] = 1;
           break;
+        case W::Photo:
+        case W::Photo2:
+          minH[i] = 72;
+          maxH[i] = 160;
+          weight[i] = 2;
+          break;
+        case W::Quote:
+        case W::ReadingTime:
+        case W::Progress:
+          minH[i] = 2 * (line12 + 4);
+          maxH[i] = view.profile.homeWidgets[i] == W::Quote ? 5 * (line12 + 4) : minH[i];
+          weight[i] = 1;
+          break;
+        case W::Cover:
         case W::Book:
           minH[i] = 104;
           maxH[i] = totalAvail;
@@ -1129,10 +1310,12 @@ void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& deviceEn
       int excess = sumMin - totalAvail;
       for (int pass = 0; pass < 2 && excess > 0; ++pass) {
         for (int i = 0; i < count && excess > 0; ++i) {
-          const int floorH = view.profile.homeWidgets[i] == W::Book      ? 92
-                             : view.profile.homeWidgets[i] == W::Weather ? 104
-                             : view.profile.homeWidgets[i] == W::Clock   ? 55
-                                                                         : alloc[i];
+          const int floorH = view.profile.homeWidgets[i] == W::Cover                                               ? 48
+                             : view.profile.homeWidgets[i] == W::Photo || view.profile.homeWidgets[i] == W::Photo2 ? 40
+                             : view.profile.homeWidgets[i] == W::Book                                              ? 92
+                             : view.profile.homeWidgets[i] == W::Weather                                           ? 104
+                             : view.profile.homeWidgets[i] == W::Clock ? 55
+                                                                       : alloc[i];
           const int reducible = std::max(0, alloc[i] - floorH);
           const int take = std::min(reducible, excess);
           alloc[i] -= take;
@@ -1168,11 +1351,11 @@ void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& deviceEn
       switch (widget) {
         case W::Clock: {
           const int clockMax = std::max(55, h - 4);
-          const int clockH = drawFlipClock(renderer, view, env, pad, wy, width, clockMax);
+          const int clockH = drawClock(renderer, view, env, pad, wy, width, clockMax);
           if (clockH < h - 4) {
             // Re-center vertically inside the slot if flip clock snapped to a smaller multiple of 11.
             renderer.fillRect(pad, wy, width, h, false);
-            drawFlipClock(renderer, view, env, pad, wy + (h - clockH) / 2, width, clockMax);
+            drawClock(renderer, view, env, pad, wy + (h - clockH) / 2, width, clockMax);
           }
           break;
         }
@@ -1182,12 +1365,51 @@ void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& deviceEn
           drawDashboardMonth(renderer, view, env, pad + (width - monthW) / 2, wy, monthW, cellH);
           break;
         }
+        case W::Photo:
+        case W::Photo2:
+          if (!drawCompanion(renderer, widget == W::Photo2, pad, wy, width, h))
+            drawBookCat(renderer, pad, wy, width, h);
+          break;
+        case W::Quote:
+        case W::ReadingTime: {
+#ifdef POCKET_READER_TOOLS
+          char timeText[96]{};
+          const char* text = view.latestQuote && *view.latestQuote ? view.latestQuote : tr(STR_WIDGET_EMPTY);
+          if (widget == W::ReadingTime) {
+            const auto totals = ReadingLog::summary();
+            snprintf(timeText, sizeof(timeText), tr(STR_READING_MINUTES), unsigned(totals.today / 60),
+                     unsigned(totals.week / 60));
+            text = timeText;
+          }
+#else
+          const char* text = widget == W::ReadingTime ? "Today 12 min · Last 7 days 85 min" : "Latest clipping";
+#endif
+          const int font = env.text.resolve(text, UI_12_FONT_ID);
+          const int advance = renderer.getLineHeight(font) + 4;
+          if (h >= advance) HomeDraw::drawWrappedFixed(renderer, font, pad, wy, text, width, h / advance, advance);
+          break;
+        }
+        case W::Progress:
+        case W::Cover:
         case W::Book: {
           if (view.touchTargets) {
+            view.touchTargets->books.set(i, pad, wy, width, h, renderReadingSnapshot.valid ? view.openBookKey : 0);
             view.touchTargets->bookTop = wy;
             view.touchTargets->bookBottom = wy + h;
           }
-          drawReading(pad, wy, width, h);
+          if (widget == W::Cover && renderReadingSnapshot.valid) {
+            drawReadingCover(pad, wy, width, h);
+          } else if (widget == W::Progress || (widget == W::Cover && !renderReadingSnapshot.valid)) {
+            const char* title = renderReadingSnapshot.valid ? renderReadingSnapshot.title : s.library;
+            const int font = env.text.resolve(title, UI_12_FONT_ID);
+            renderer.drawText(font, pad, wy, renderer.truncatedText(font, title, width).c_str(), true);
+            if (renderReadingSnapshot.valid && renderReadingSnapshot.percent >= 0) {
+              char pct[12];
+              snprintf(pct, sizeof(pct), "%d%%", int(renderReadingSnapshot.percent));
+              renderer.drawText(SMALL_FONT_ID, pad, wy + h - smallH, pct, true);
+            }
+          } else
+            drawReading(pad, wy, width, h);
           break;
         }
         case W::Weather:
@@ -1254,7 +1476,7 @@ void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& deviceEn
         cellH = std::max(line12 + 1, (upperBudget - monthHeaderH - minClockH) / weeks);
       const int monthHeight = monthHeaderH + cellH * weeks;
       const int clockMaxH = std::max(minClockH, std::min(height / (tight ? 5 : 4), upperBudget - monthHeight));
-      const int clockHeight = drawFlipClock(renderer, view, env, pad, bodyY, width, clockMaxH);
+      const int clockHeight = drawClock(renderer, view, env, pad, bodyY, width, clockMaxH);
       const int monthY = bodyY + clockHeight + clockGap;
       const int monthW = width * 9 / 10;
       const int drawnWeeks = drawDashboardMonth(renderer, view, env, pad + (width - monthW) / 2, monthY, monthW, cellH);
@@ -1271,7 +1493,7 @@ void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& deviceEn
       drawDashboardMonth(renderer, view, env, pad, bodyY, monthW, cellH);
       const int bookX = pad + monthW + 32;
       const int bookW = w - pad - bookX;
-      const int clockHeight = drawFlipClock(renderer, view, env, bookX, bodyY, bookW, height / 3);
+      const int clockHeight = drawClock(renderer, view, env, bookX, bodyY, bookW, height / 3);
       const int bookY = bodyY + clockHeight + spacing;
       drawReading(bookX, bookY, bookW, std::max(0, hintTop - bookY));
     }
@@ -1298,7 +1520,7 @@ void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& deviceEn
     if (n > 0 && (rows[selectedIndex].reading || rows[selectedIndex].shelfIndex >= 0)) {
       if (view.profile.shows(DailyProfile::HomeItem::ClockCompact)) {
         const int clockMaxH = std::max(66, std::min(99, ch * 16 / 100));
-        const int clockH = drawFlipClock(renderer, view, env, x, y + 6, cw, clockMaxH);
+        const int clockH = drawClock(renderer, view, env, x, y + 6, cw, clockMaxH);
         const int advance = clockH + 18;
         renderer.drawLine(x, y + advance - 6, x + cw, y + advance - 6);
         y += advance;
@@ -1478,6 +1700,16 @@ void renderBrief(GfxRenderer& renderer, const BriefView& view, const Env& device
       env.drawHeader(env.context, renderer, 0, headerY, headerWidth, headerHeight, s.pocketDaily, view.headerMeta,
                      env.templateHeaders);
   };
+  const int hiddenBottom = view.contentBottomInset ? 0 : HomeDraw::panelInsets(renderer).bottom;
+  const int statusY = pageH - lineS - std::max(12, hiddenBottom + 4);
+  auto drawStatus = [&] {
+    // Localized status text (Korean, for example) needs the CJK font like every
+    // other label on this face; Latin text keeps the built-in small font.
+    const int statusFont = fontForText(SMALL_FONT_ID, view.status);
+    renderer.drawText(statusFont, pad, statusY,
+                      renderer.truncatedText(statusFont, view.status, w - pad * 2, EpdFontFamily::BOLD).c_str(), true,
+                      EpdFontFamily::BOLD);
+  };
   auto finishCover = [&] {
     if (isSleep && !env.legacySleepHeader) return;
     if (env.templateHeaders && env.drawHeader) {
@@ -1512,8 +1744,14 @@ void renderBrief(GfxRenderer& renderer, const BriefView& view, const Env& device
       finishCover();
       return;
     }
-    if (env.drawCover && env.drawCover(env.context, renderer, 0, 0, w, pageH)) {
-      if (env.templateHeaders) finishCover();
+    // Sync keeps Back guidance below the preview. Actual sleep uses
+    // drawFullCover above and can occupy the entire panel.
+    const bool preview = view.status && *view.status;
+    if (env.drawCover && env.drawCover(env.context, renderer, 0, 0, w, preview ? statusY - 8 : pageH)) {
+      if (preview)
+        drawStatus();
+      else if (env.templateHeaders)
+        finishCover();
       return;
     }
   }
@@ -1530,8 +1768,6 @@ void renderBrief(GfxRenderer& renderer, const BriefView& view, const Env& device
   const int headerInset = isSleep && !env.legacySleepHeader ? 0 : std::max<int>(m.headerHeight, headerHeight);
   const int topY =
       std::max((headerInset ? headerY : m.topPadding) + headerInset + m.verticalSpacing, view.contentTopInset);
-  const int hiddenBottom = view.contentBottomInset ? 0 : HomeDraw::panelInsets(renderer).bottom;
-  const int statusY = pageH - lineS - std::max(12, hiddenBottom + 4);
 
   // "LABEL ────" overline. CJK-capable: the weather section uses the
   // user-supplied place name as its label. Returns the content start y.
@@ -1803,12 +2039,7 @@ void renderBrief(GfxRenderer& renderer, const BriefView& view, const Env& device
     drawToday(pad + colW + gap, rightY, colW, statusY - 8);
   }
 
-  // Localized status text (Korean, for example) needs the CJK font like every
-  // other label on this face; Latin text keeps the built-in small font.
-  const int statusFont = fontForText(SMALL_FONT_ID, view.status);
-  renderer.drawText(statusFont, pad, statusY,
-                    renderer.truncatedText(statusFont, view.status, w - pad * 2, EpdFontFamily::BOLD).c_str(), true,
-                    EpdFontFamily::BOLD);
+  drawStatus();
 }
 #ifdef POCKET_READER_LAB
 void resetClockProbe() { probeUnit = 0; }
