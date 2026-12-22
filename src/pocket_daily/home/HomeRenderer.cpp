@@ -399,10 +399,11 @@ void drawDeskClock(GfxRenderer& r, const HomeView& view, const Env& portraitEnv,
   const bool valid = view.clock.minute < 1440;
 
   r.clearScreen();
-  char timeLabel[6];
-  if (env.drawHeader)
+  if (env.drawHeader) {
+    char timeLabel[6];
     env.drawHeader(env.context, r, 0, env.metrics.topPadding, w, headerHeight, view.strings.pocketDaily,
                    headerClock(view, timeLabel), env.templateHeaders);
+  }
   const int tileHeight = drawClock(r, view, env, pad, top, w - 2 * pad, 11 * (h / (w > h ? 31 : 25)));
   const int unit = tileHeight / 11;
 

@@ -48,7 +48,8 @@ class Input {
         offset = 0;
       }
       const auto count = std::min(n, left);
-      memcpy(dst, buffer.get() + offset, count);
+      const uint8_t* const bytes = buffer.get();
+      memcpy(dst, bytes + offset, count);
       offset += count;
       left -= count;
       dst += count;
@@ -150,10 +151,11 @@ bool reduce(const GfxRenderer& r, HalFile& file, const Source& src, const Box& b
         ++next;
       }
       if (edges && sw >= w) {
-        const uint8_t* current = row.get();
+        const uint8_t* const pixels = row.get();
+        const uint8_t* current = pixels;
         for (int dx = 0; dx < w; ++dx) {
           uint32_t value = 0;
-          const auto* end = row.get() + edges[dx + 1];
+          const auto* end = pixels + edges[dx + 1];
           do {
             value += *current++;
           } while (current < end);
