@@ -49,22 +49,28 @@ void copyToField(char* dest, const char* src, const size_t maxLen) {
 
 CrossPointSettings::CrossPointSettings() {
   if (usesClickSleep()) shortPwrBtn = SLEEP;
-  if (BoardConfig::isX4Pro()) doubleClickPwrLight = 0;
+  if (BoardConfig::isX4Pro()) doublePwrBtn = IGNORE;
 }
 
 void CrossPointSettings::validateFrontButtonMapping(CrossPointSettings& settings) {
   const uint8_t mapping[] = {settings.frontButtonBack, settings.frontButtonConfirm, settings.frontButtonLeft,
                              settings.frontButtonRight};
-  for (size_t i = 0; i < 4; i++) {
+  // Without Left/Right keys the remap screen is hidden, so a mapping carried over
+  // on the SD card from another device could not be undone on this one.
+  bool valid = BoardConfig::hasHorizontalKeys();
+  for (size_t i = 0; valid && i < 4; i++) {
     for (size_t j = i + 1; j < 4; j++) {
       if (mapping[i] == mapping[j]) {
-        settings.frontButtonBack = FRONT_HW_BACK;
-        settings.frontButtonConfirm = FRONT_HW_CONFIRM;
-        settings.frontButtonLeft = FRONT_HW_LEFT;
-        settings.frontButtonRight = FRONT_HW_RIGHT;
-        return;
+        valid = false;
+        break;
       }
     }
+  }
+  if (!valid) {
+    settings.frontButtonBack = FRONT_HW_BACK;
+    settings.frontButtonConfirm = FRONT_HW_CONFIRM;
+    settings.frontButtonLeft = FRONT_HW_LEFT;
+    settings.frontButtonRight = FRONT_HW_RIGHT;
   }
 }
 
@@ -110,6 +116,7 @@ void CrossPointSettings::toJson(JsonDocument& doc) const {
   // Dynamic shortcut rows have no valuePtr. Persist the wire IDs, not UI slots.
   doc["longPressMenuFunction"] = longPressMenuFunction;
   doc["shortPwrBtn"] = shortPwrBtn;
+  doc["doublePwrBtn"] = doublePwrBtn;
   // Front button remap — managed by RemapFrontButtons sub-activity, not in SettingsList.
   doc["frontButtonBack"] = frontButtonBack;
   doc["frontButtonConfirm"] = frontButtonConfirm;
@@ -213,13 +220,12 @@ bool CrossPointSettings::fromJson(JsonVariantConst doc) {
   if (!BoardConfig::hasHomeKey()) {
     const uint8_t hold = doc["longPressMenuFunction"] | longPressMenuFunction;
     if (hold <= LP_MENU_FOOTNOTES) longPressMenuFunction = hold;
-    const uint8_t press = doc["shortPwrBtn"] | shortPwrBtn;
-    if (!BoardConfig::hasTouch()) {
-      if (press <= FOOTNOTES || press == CREATE_CLIPPING) shortPwrBtn = press;
-    } else {
-      if (press <= PWR_CONFIRM || (press >= PWR_BOOKMARK && press <= PWR_READER_MENU)) shortPwrBtn = press;
-    }
   }
+  shortPwrBtn = clamp(doc["shortPwrBtn"] | shortPwrBtn, (uint8_t)SHORT_PWRBTN_COUNT, shortPwrBtn);
+  const uint8_t legacyDoublePwrBtn = doc["doubleClickPwrLight"].isNull()         ? doublePwrBtn
+                                     : (doc["doubleClickPwrLight"] | (uint8_t)1) ? (uint8_t)PWR_FRONTLIGHT
+                                                                                 : (uint8_t)IGNORE;
+  doublePwrBtn = clamp(doc["doublePwrBtn"] | legacyDoublePwrBtn, (uint8_t)SHORT_PWRBTN_COUNT, defaultDoublePwrBtn());
   // Earlier files saved 0 even when the user never selected justification.
   if (doc["languageAlignmentV1"].isNull() && paragraphAlignment == JUSTIFIED) {
     paragraphAlignment = LANGUAGE_DEFAULT;
@@ -228,9 +234,15 @@ bool CrossPointSettings::fromJson(JsonVariantConst doc) {
   const bool marked = !doc[PocketDaily::SettingsMigration::kClickSleepKey].isNull();
   if (PocketDaily::SettingsMigration::adoptClickSleep(usesClickSleep(), marked, shortPwrBtn)) {
     shortPwrBtn = SLEEP;
-    if (BoardConfig::isX4Pro()) doubleClickPwrLight = 0;
+    if (BoardConfig::isX4Pro()) doublePwrBtn = IGNORE;
   }
   if (usesClickSleep() && !marked) needsResave = true;
+
+  // Keep landscape swapping opt-in when loading older settings.
+  if (doc["sideButtonFollowOrientation"].isNull()) {
+    sideButtonFollowOrientation = 0;
+    needsResave = true;
+  }
 
   // Plugin System did not exist in older settings files. Preserve the behavior
   // of users who already have SD plugins installed, while keeping the new
@@ -478,10 +490,12 @@ void CrossPointSettings::clearSdFontFamily() {
   saveToFile();
 }
 
-int CrossPointSettings::getReaderFontId() const {
+int CrossPointSettings::getReaderFontId() const { return getReaderFontId(fontPointSize); }
+
+int CrossPointSettings::getReaderFontId(const uint8_t pointSize) const {
   // Check SD card font first
   if (sdFontFamilyName[0] != '\0' && sdFontIdResolver) {
-    int id = sdFontIdResolver(sdFontResolverCtx, sdFontFamilyName, fontPointSize);
+    int id = sdFontIdResolver(sdFontResolverCtx, sdFontFamilyName, pointSize);
     if (id != 0) return id;
     // Fall through to built-in if SD font not found
   }
@@ -491,7 +505,7 @@ int CrossPointSettings::getReaderFontId() const {
   // normally persists the snap; snap again here (without allocating — this runs
   // in the page render loop) so rendering is correct even before it has run.
   const uint8_t pt =
-      snapToNearestPointSize(BUILTIN_READER_POINT_SIZES, std::size(BUILTIN_READER_POINT_SIZES), fontPointSize);
+      snapToNearestPointSize(BUILTIN_READER_POINT_SIZES, std::size(BUILTIN_READER_POINT_SIZES), pointSize);
   const bool sans = (fontFamily == NOTOSANS);
   switch (pt) {
     case 12:

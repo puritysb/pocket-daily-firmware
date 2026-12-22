@@ -1,5 +1,6 @@
 #include "Epub.h"
 
+#include <BitmapHelpers.h>
 #include <FsHelpers.h>
 #include <HalStorage.h>
 #include <JpegToBmpConverter.h>
@@ -82,7 +83,7 @@ bool Epub::findContentOpfFile(std::string* contentOpfFile, ZipFile* sharedZip) c
 }
 
 bool Epub::parseContentOpf(BookMetadataCache::BookMetadata& bookMetadata, const bool writeSpineEntries,
-                           const bool metadataOnly, ZipFile* sharedZip) {
+                           const bool metadataOnly, ZipFile* sharedZip, bool* noCoverPathFound) {
   std::string contentOpfFilePath;
   if (!findContentOpfFile(&contentOpfFilePath, sharedZip)) {
     LOG_ERR("EBP", "Could not find content.opf in zip");
@@ -128,6 +129,7 @@ bool Epub::parseContentOpf(BookMetadataCache::BookMetadata& bookMetadata, const 
   }
 
   bookMetadata.coverItemHref = opfParser.coverItemHref;
+  if (noCoverPathFound) *noCoverPathFound = opfParser.coverItemHref.empty() && opfParser.guideCoverPageHref.empty();
   sanitizeMetadataStrings(bookMetadata, filepath);
 
   // Guide-based cover fallback: if no cover found via metadata/properties,
@@ -709,8 +711,9 @@ const std::string& Epub::getLanguage() const {
 }
 
 std::string Epub::getCoverBmpPath(bool cropped, bool originalThresholds) const {
-  const auto coverFileName =
-      std::string("cover") + (originalThresholds ? "_original" : "_legacy_v2") + (cropped ? "_crop" : "");
+  const auto coverFileName = std::string("cover") +
+                             (originalThresholds ? std::string("_original") + panelGrayLevelsTag() : "_legacy_v2") +
+                             (cropped ? "_crop" : "");
   return cachePath + "/" + coverFileName + ".bmp";
 }
 
@@ -875,9 +878,17 @@ bool Epub::generateThumbBmpFromSource(int height) {
     LOG_ERR("EBP", "Could not open EPUB for cover metadata");
     return false;
   }
-  if (!parseContentOpf(*metadata, /*writeSpineEntries=*/false, /*metadataOnly=*/false, zip.get())) return false;
+  bool noCoverPathFound = false;
+  if (!parseContentOpf(*metadata, /*writeSpineEntries=*/false, /*metadataOnly=*/false, zip.get(), &noCoverPathFound))
+    return false;
   zip.reset();
   setupCacheDir();
+  if (noCoverPathFound) {
+    HalFile marker;
+    if (!Storage.openFileForWrite("EBP", getThumbBmpPath(height), marker))
+      LOG_ERR("EBP", "Could not cache missing thumbnail");
+    return false;
+  }
   return generateThumbBmpForCover(height, metadata->coverItemHref);
 }
 

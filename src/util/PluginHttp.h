@@ -71,8 +71,8 @@ std::string inPluginDir(const std::string& pluginDir, const char* path);
 bool loadTokenFromFile(const std::string& file, const std::string& path, std::string& out);
 
 // Writes `value` at `path` into `file`, building the nesting the read path
-// expects (numeric segments unsupported). Removes the file on a short write so
-// a truncated token is never persisted.
+// expects (numeric segments unsupported). Uses Storage.writeFile to keep the
+// previous file on a short write or failed close.
 bool saveTokenToFile(const std::string& file, const std::string& path, const std::string& value);
 
 // Loads a flat JSON config file into {cfg.KEY} pairs. Missing file = empty.
@@ -84,18 +84,22 @@ void loadConfigFile(const std::string& file, Headers& out);
 // Collects one checked DRAM buffer, capped at maxResponse. Returns HTTP status
 // (including OAuth polling's 4xx bodies), or -1 on OOM, truncation, or transport failure.
 // responseHeaders (optional) receives the response headers in receive order,
-// duplicates kept. shouldAbort (optional) is polled in every wait loop.
+// duplicates kept. shouldAbort (optional) is polled before sending and in every
+// wait loop: an abort during the transfer fails the call, while a response that
+// already completed is returned as is.
 int request(Session* session, const std::string& url, const std::string& method, const std::string& body,
             const Headers& headers, String& out, size_t maxResponse, Headers* responseHeaders = nullptr,
             const std::function<bool()>& shouldAbort = nullptr);
 
 // Same request, body streamed to a file on SD instead of DRAM.
 int requestToFile(Session* session, const std::string& url, const std::string& method, const std::string& body,
-                  const Headers& headers, const char* destPath, size_t maxResponse);
+                  const Headers& headers, const char* destPath, size_t maxResponse,
+                  const std::function<bool()>& shouldAbort = nullptr);
 
 // Password-grant token mint: runs the (already-substituted) auth request and
 // extracts the token at `tokenPath` from a 2xx JSON response.
 bool mintPasswordToken(Session* session, const std::string& url, const std::string& method, const std::string& body,
-                       const Headers& headers, const std::string& tokenPath, std::string& outToken);
+                       const Headers& headers, const std::string& tokenPath, std::string& outToken,
+                       const std::function<bool()>& shouldAbort = nullptr);
 
 }  // namespace pluginhttp

@@ -37,6 +37,7 @@ class HalFile {
 
   size_t write(uint8_t byte) { return write(&byte, 1); }
 
+  bool seek(uint64_t offset) { return file_ && std::fseek(file_, static_cast<long>(offset), SEEK_SET) == 0; }
   bool seekCur(size_t count) { return file_ && std::fseek(file_, static_cast<long>(count), SEEK_CUR) == 0; }
 
   bool close() {

@@ -3,7 +3,9 @@
 #include <GfxRenderer.h>
 #include <I18n.h>
 
+#include "CrossPointSettings.h"
 #include "MappedInputManager.h"
+#include "OpdsServerStore.h"
 #include "components/UITheme.h"
 #include "components/UiAppHelpers.h"
 #include "pocket_daily/home/HomeDrawing.h"
@@ -13,50 +15,61 @@ namespace fui = freeink::ui;
 namespace TouchFooter = PocketDaily::HomeDraw;
 
 namespace {
-constexpr StrId POCKET_ITEMS[] = {StrId::STR_POCKET_WIFI, StrId::STR_POCKET_DIRECT, StrId::STR_CHECK_UPDATES};
-constexpr StrId POCKET_DESCS[] = {StrId::STR_POCKET_WIFI_DESC, StrId::STR_POCKET_DIRECT_DESC,
-                                  StrId::STR_POCKET_UPDATE_DESC};
-constexpr UIIcon POCKET_ICONS[] = {UIIcon::Wifi, UIIcon::Hotspot, UIIcon::Settings};
-constexpr NetworkMode POCKET_MODES[] = {NetworkMode::JOIN_NETWORK, NetworkMode::CREATE_HOTSPOT,
-                                        NetworkMode::CHECK_FOR_UPDATES};
-constexpr NetworkMode TRANSFER_MODES[] = {NetworkMode::POCKET_APP, NetworkMode::JOIN_NETWORK,
-                                          NetworkMode::CONNECT_CALIBRE, NetworkMode::CREATE_HOTSPOT,
-                                          NetworkMode::USB_DRIVE};
-constexpr StrId menuItems[NetworkModeSelectionActivity::MENU_ITEM_COUNT] = {
-    StrId::STR_POCKET_DAILY_APP, StrId::STR_JOIN_NETWORK, StrId::STR_CALIBRE_WIRELESS, StrId::STR_CREATE_HOTSPOT,
+struct ModeRow {
+  NetworkMode mode;
+  StrId label;
+  StrId desc;
+  UIIcon icon;
+};
+
+constexpr ModeRow POCKET_ROWS[] = {
+    {NetworkMode::JOIN_NETWORK, StrId::STR_POCKET_WIFI, StrId::STR_POCKET_WIFI_DESC, UIIcon::Wifi},
+    {NetworkMode::CREATE_HOTSPOT, StrId::STR_POCKET_DIRECT, StrId::STR_POCKET_DIRECT_DESC, UIIcon::Hotspot},
+    {NetworkMode::CHECK_FOR_UPDATES, StrId::STR_CHECK_UPDATES, StrId::STR_POCKET_UPDATE_DESC, UIIcon::Settings},
+};
+
+constexpr ModeRow MODE_ROWS[] = {
+    {NetworkMode::POCKET_APP, StrId::STR_POCKET_DAILY_APP, StrId::STR_SEND_APP, UIIcon::Recent},
+    {NetworkMode::JOIN_NETWORK, StrId::STR_JOIN_NETWORK, StrId::STR_JOIN_DESC, UIIcon::Wifi},
+    {NetworkMode::CONNECT_CALIBRE, StrId::STR_CALIBRE_WIRELESS, StrId::STR_CALIBRE_DESC, UIIcon::Library},
+    {NetworkMode::CREATE_HOTSPOT, StrId::STR_CREATE_HOTSPOT, StrId::STR_HOTSPOT_DESC, UIIcon::Hotspot},
+    {NetworkMode::OPDS_BROWSER, StrId::STR_OPDS_BROWSER, StrId::STR_OPDS_DESC, UIIcon::Book},
 #if FREEINK_CAP_USB_MSC
-    StrId::STR_USB_DRIVE,
+    {NetworkMode::USB_DRIVE, StrId::STR_USB_DRIVE, StrId::STR_USB_DRIVE_DESC, UIIcon::Usb},
 #endif
 };
-constexpr StrId menuDescs[NetworkModeSelectionActivity::MENU_ITEM_COUNT] = {
-    StrId::STR_SEND_APP,       StrId::STR_JOIN_DESC, StrId::STR_CALIBRE_DESC, StrId::STR_HOTSPOT_DESC,
-#if FREEINK_CAP_USB_MSC
-    StrId::STR_USB_DRIVE_DESC,
-#endif
-};
-constexpr UIIcon menuIcons[NetworkModeSelectionActivity::MENU_ITEM_COUNT] = {
-    UIIcon::Recent, UIIcon::Wifi, UIIcon::Library, UIIcon::Hotspot,
-#if FREEINK_CAP_USB_MSC
-    UIIcon::Usb,
-#endif
-};
+static_assert(sizeof(MODE_ROWS) / sizeof(MODE_ROWS[0]) == NetworkModeSelectionActivity::MAX_ITEM_COUNT);
+static_assert(sizeof(POCKET_ROWS) / sizeof(POCKET_ROWS[0]) <= NetworkModeSelectionActivity::MAX_ITEM_COUNT);
 }  // namespace
 
 NetworkModeSelectionActivity::NetworkModeSelectionActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
                                                            bool pocketSync)
     : UiListActivity("NetworkModeSelection", renderer, mappedInput), pocketSync(pocketSync) {
-  // Entirely static, so built once here rather than every buildScreen() call.
-  for (int i = 0; i < listCount(); i++) {
+  const auto appendRow = [this](const ModeRow& row) {
     fui::ListItem item;
-    item.label = I18N.get(pocketSync ? POCKET_ITEMS[i] : menuItems[i]);
-    item.subtitle = I18N.get(pocketSync ? POCKET_DESCS[i] : menuDescs[i]);
-    item.icon = listIconFor(pocketSync ? POCKET_ICONS[i] : menuIcons[i], 32);  // subtitle rows carry the larger icon
-    item.actionValue = static_cast<int16_t>(i);
-    rowItems_[i] = item;
+    item.label = I18N.get(row.label);
+    item.subtitle = I18N.get(row.desc);
+    item.icon = listIconFor(row.icon, 32);  // subtitle rows carry the larger icon
+    item.actionValue = static_cast<int16_t>(rowCount_);
+    rowModes_[rowCount_] = row.mode;
+    rowItems_[rowCount_++] = item;
+  };
+  if (pocketSync) {
+    for (const ModeRow& row : POCKET_ROWS) appendRow(row);
+    return;
+  }
+  // Home shows OPDS in its Plugins slot while plugins are off and a server
+  // exists, so the row is listed here only in the other cases.
+  const bool opdsOnHome = !SETTINGS.pluginsEnabled && OPDS_STORE.hasServers();
+  // Static for the screen's lifetime, so built once here rather than every
+  // buildScreen() call.
+  for (const ModeRow& row : MODE_ROWS) {
+    if (row.mode == NetworkMode::OPDS_BROWSER && opdsOnHome) continue;
+    appendRow(row);
   }
 }
 
-int NetworkModeSelectionActivity::listCount() const { return pocketSync ? 3 : MENU_ITEM_COUNT; }
+int NetworkModeSelectionActivity::listCount() const { return rowCount_; }
 
 const char* NetworkModeSelectionActivity::headerTitle() const {
   return pocketSync ? tr(STR_POCKET_CONNECT_TITLE) : tr(STR_FILE_TRANSFER);
@@ -69,7 +82,7 @@ void NetworkModeSelectionActivity::activateIndex(const int index) {
   app.clearTapFlash();
   nav.selected = index;
 
-  onModeSelected(pocketSync ? POCKET_MODES[index] : TRANSFER_MODES[index]);
+  onModeSelected(rowModes_[index]);
 }
 
 void NetworkModeSelectionActivity::buildScreen(UiScreen& screen) {
@@ -87,7 +100,7 @@ void NetworkModeSelectionActivity::buildScreen(UiScreen& screen) {
   // repaint.
   fui::ListProps props;
   props.items = rowItems_;
-  props.count = static_cast<uint16_t>(listCount());
+  props.count = static_cast<uint16_t>(rowCount_);
   props.action = ACTION_ROW;
   props.inputMask = fui::InputTouch;  // physical buttons stay in loop()
   props.subtitleText = screen.theme().smallText;

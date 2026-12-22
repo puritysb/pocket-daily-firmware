@@ -1314,7 +1314,7 @@ void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& deviceEn
                              : view.profile.homeWidgets[i] == W::Photo || view.profile.homeWidgets[i] == W::Photo2 ? 40
                              : view.profile.homeWidgets[i] == W::Book                                              ? 92
                              : view.profile.homeWidgets[i] == W::Weather                                           ? 104
-                             : view.profile.homeWidgets[i] == W::Clock ? 55
+                             : view.profile.homeWidgets[i] == W::Clock                                             ? 55
                                                                        : alloc[i];
           const int reducible = std::max(0, alloc[i] - floorH);
           const int take = std::min(reducible, excess);

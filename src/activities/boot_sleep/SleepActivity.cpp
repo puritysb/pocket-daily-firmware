@@ -1,6 +1,7 @@
 #include "SleepActivity.h"
 
 #include <BitmapHelpers.h>
+#include <BoardConfig.h>
 #include <Epub.h>
 #include <Epub/converters/PngToFramebufferConverter.h>
 #include <FontCacheManager.h>
@@ -39,6 +40,14 @@ HalDisplay::GrayscaleMode sleepGrayscaleMode(const GfxRenderer& renderer) {
   return renderer.grayscaleCapabilities(HalDisplay::GrayscaleMode::Direct).supported()
              ? HalDisplay::GrayscaleMode::Direct
              : HalDisplay::GrayscaleMode::Absolute;
+}
+
+// Dither to the gray levels the driver reports. The legacy table assumes darker
+// grays than the A4 panel shows, which washed its covers out; other panels keep it.
+bool usePanelGrayLevels(const GfxRenderer& renderer) {
+  return renderer.grayscaleCapabilities(sleepGrayscaleMode(renderer)).supported() &&
+         (display.getController() == HalDisplay::Controller::SSD1677 || BoardConfig::isEegoA4()) &&
+         SETTINGS.sleepScreenCoverFilter == CrossPointSettings::SLEEP_SCREEN_COVER_FILTER::NO_FILTER;
 }
 
 // Kept separate from /sleep.bmp and /.sleep so alpha-overlay art does not mix with full-screen wallpapers.
@@ -400,7 +409,7 @@ void pushRecentSleepIndex(const SleepRecentKind recentKind, const uint16_t idx) 
   }
 }
 
-bool findNextValidSleepImage(HalFile& dir, const SleepRecentKind recentKind, char* name) {
+HalFile findNextSleepCandidate(HalFile& dir, const SleepRecentKind recentKind, char* name) {
   for (auto dirFile = dir.openNextFile(); dirFile; dirFile = dir.openNextFile()) {
     if (dirFile.isDirectory()) continue;
 
@@ -414,16 +423,21 @@ bool findNextValidSleepImage(HalFile& dir, const SleepRecentKind recentKind, cha
       continue;
     }
 
-    const bool isValid = isBmp ? [&dirFile]() {
-      Bitmap bitmap(dirFile);
-      return bitmap.parseHeaders() == BmpReaderError::Ok;
-    }()
-                               : isValidPngHeader(dirFile);
-    if (!isValid) {
-      LOG_DBG("SLP", "Skipping invalid sleep image: %s", name);
-      continue;
-    }
-    return true;
+    return dirFile;
+  }
+  return {};
+}
+
+bool isValidSleepCandidate(HalFile& file, const char* name) {
+  if (FsHelpers::hasPngExtension(std::string_view{name})) return isValidPngHeader(file);
+  Bitmap bitmap(file);
+  return bitmap.parseHeaders() == BmpReaderError::Ok;
+}
+
+bool findNextValidSleepImage(HalFile& dir, const SleepRecentKind recentKind, char* name) {
+  while (auto dirFile = findNextSleepCandidate(dir, recentKind, name)) {
+    if (isValidSleepCandidate(dirFile, name)) return true;
+    LOG_DBG("SLP", "Skipping invalid sleep image: %s", name);
   }
   return false;
 }
@@ -539,6 +553,10 @@ void SleepActivity::onEnter() {
     if (APP_STATE.lastSleepFromReader) {
       renderer.setOrientation(GfxRenderer::Orientation::Portrait);
     }
+    // Under the popup, before the sleep screen replaces it: the measurement
+    // lightens dark areas of whatever is shown. Only on USB power: it adds
+    // about 9 s to every sleep.
+    if (gpio.isUsbConnected()) display.refreshVcom();
     releaseSdFontCachesForDecode(renderer);
     return renderTransparentCustomSleepScreen();
   }
@@ -551,6 +569,9 @@ void SleepActivity::onEnter() {
   } else {
     GUI.drawPopup(renderer, tr(STR_ENTERING_SLEEP));
   }
+  // Under the popup, before the sleep screen replaces it (see above). Quick
+  // Resume keeps its frame, so it never measures.
+  if (gpio.isUsbConnected()) display.refreshVcom();
 
   switch (SETTINGS.sleepScreen) {
     case (CrossPointSettings::SLEEP_SCREEN_MODE::BLANK):
@@ -576,10 +597,7 @@ void SleepActivity::renderCustomSleepScreen() const {
   // This takes priority over the /sleep folder.
   HalFile file;
   if (Storage.openFileForRead("SLP", "/sleep.bmp", file)) {
-    Bitmap bitmap(file, true,
-                  renderer.grayscaleCapabilities(sleepGrayscaleMode(renderer)).supported() &&
-                      display.getController() == HalDisplay::Controller::SSD1677 &&
-                      SETTINGS.sleepScreenCoverFilter == CrossPointSettings::SLEEP_SCREEN_COVER_FILTER::NO_FILTER);
+    Bitmap bitmap(file, true, usePanelGrayLevels(renderer));
     if (bitmap.parseHeaders() == BmpReaderError::Ok) {
       LOG_DBG("SLP", "Loading: /sleep.bmp");
       renderBitmapSleepScreen(bitmap);
@@ -588,7 +606,6 @@ void SleepActivity::renderCustomSleepScreen() const {
     }
     file.close();
   }
-
   std::string selectedPath;
   if (!selectRandomSleepFile("/.sleep", SleepRecentKind::Standard, selectedPath)) {
     selectRandomSleepFile("/sleep", SleepRecentKind::Standard, selectedPath);
@@ -599,10 +616,7 @@ void SleepActivity::renderCustomSleepScreen() const {
     if (Storage.openFileForRead("SLP", selectedPath, randFile)) {
       LOG_DBG("SLP", "Randomly loading: %s", selectedPath.c_str());
       delay(100);
-      Bitmap bitmap(randFile, true,
-                    renderer.grayscaleCapabilities(sleepGrayscaleMode(renderer)).supported() &&
-                        display.getController() == HalDisplay::Controller::SSD1677 &&
-                        SETTINGS.sleepScreenCoverFilter == CrossPointSettings::SLEEP_SCREEN_COVER_FILTER::NO_FILTER);
+      Bitmap bitmap(randFile, true, usePanelGrayLevels(renderer));
       if (bitmap.parseHeaders() == BmpReaderError::Ok) {
         renderBitmapSleepScreen(bitmap);
         randFile.close();
@@ -615,11 +629,14 @@ void SleepActivity::renderCustomSleepScreen() const {
   renderDefaultSleepScreen();
 }
 
-// Sleep screens paint with a single HALF refresh (stock parity): the OEM X4
-// firmware's only clean refresh in normal operation is the single-pass 0xD7
-// sequence, used once for the sleep image. It never runs the multi-flash GC
-// waveform (0xF7) that FULL_REFRESH selects (#2471's blinking complaint).
+// Sleep screens paint with kSleepClean: HALF, not
+// the multi-flash GC waveform (0xF7) that FULL_REFRESH selects (#2471's blinking
+// complaint), except on Metalio.
 void SleepActivity::renderDefaultSleepScreen() const {
+  if (SETTINGS.sleepScreen != CrossPointSettings::SLEEP_SCREEN_MODE::TRANSPARENT_CUSTOM) {
+    renderBlankSleepScreen();
+  }
+
   const auto pageWidth = renderer.getScreenWidth();
   const auto pageHeight = renderer.getScreenHeight();
 
@@ -649,7 +666,11 @@ void SleepActivity::renderBitmapSleepScreen(const Bitmap& bitmap, const bool pre
 
   LOG_DBG("SLP", "bitmap %d x %d, screen %d x %d", bitmap.getWidth(), bitmap.getHeight(), pageWidth, pageHeight);
   LOG_DBG("SLP", "drawing to %d x %d", x, y);
-  if (!preserveBackground) renderer.clearScreen();
+  if (!preserveBackground) {
+    // Keep the popup visible through cover generation, then clean to white to prevent ghosting.
+    renderBlankSleepScreen();
+    renderer.clearScreen();
+  }
 
   const bool hasGreyscale =
       bitmap.hasGreyscale() && (preserveBackground || SETTINGS.sleepScreenCoverFilter ==
@@ -817,11 +838,8 @@ void SleepActivity::renderCoverSleepScreen() const {
     return (this->*renderNoCoverSleepScreen)();
   }
 
-  // SSD absolute images use the new thresholds; other panels retain legacy tuning.
-  const bool originalThresholds =
-      renderer.grayscaleCapabilities(sleepGrayscaleMode(renderer)).supported() &&
-      display.getController() == HalDisplay::Controller::SSD1677 &&
-      SETTINGS.sleepScreenCoverFilter == CrossPointSettings::SLEEP_SCREEN_COVER_FILTER::NO_FILTER;
+  // SSD1677 and A4 use their measured levels; other panels retain legacy tuning.
+  const bool originalThresholds = usePanelGrayLevels(renderer);
   std::string coverBmpPath;
   bool cropped = SETTINGS.sleepScreenCoverMode == CrossPointSettings::SLEEP_SCREEN_COVER_MODE::CROP;
 
@@ -890,8 +908,16 @@ void SleepActivity::renderCoverSleepScreen() const {
 }
 
 void SleepActivity::renderLastScreenSleepScreen() const {
-  const auto pageHeight = renderer.getScreenHeight();
-  renderer.drawImage(MoonIcon, 0, pageHeight - MOONICON_HEIGHT, MOONICON_WIDTH, MOONICON_HEIGHT);
+  int top, right, bottom, left;
+  renderer.getOrientedViewableTRBL(&top, &right, &bottom, &left);
+  // Clear the rounded bottom corner too: how far its arc cuts in at the icon's bottom row.
+  const int radius = BoardConfig::ACTIVE.bottomCornerRadius != 0 ? BoardConfig::ACTIVE.bottomCornerRadius
+                                                                 : BoardConfig::ACTIVE.cornerRadius;
+  const int d = std::max(0, radius - bottom);
+  const int intrusion =
+      radius > 0 ? static_cast<int>(std::ceil(radius - std::sqrt(static_cast<float>(radius * radius - d * d)))) : 0;
+  renderer.drawImage(MoonIcon, std::max(left, intrusion), renderer.getScreenHeight() - bottom - MOONICON_HEIGHT,
+                     MOONICON_WIDTH, MOONICON_HEIGHT);
   if (SETTINGS.sleepWakeIndicator) PowerWakeCue::drawOnDevice(renderer, tr(STR_POCKET_WAKE_READ));
   // The moon and optional wake cue differ, so a differential FAST
   // update adds it without the flashing clean pass (which sweeps the panel

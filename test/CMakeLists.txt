@@ -113,6 +113,9 @@ add_subdirectory(button_press_navigation)
 
 add_subdirectory(inflate_stream)
 add_subdirectory(zip_file)
+add_subdirectory(xtc_parser)
+add_subdirectory(bmp_stream_writer)
+add_subdirectory(png_to_bmp)
 add_subdirectory(fs_helpers)
 add_subdirectory(http_header)
 
@@ -151,6 +154,8 @@ add_subdirectory(reader_navigation)
 # CrossPoint 2.0 plugin system (shell/services adopted from upstream; see
 # docs/upstream-integration-2.0.0.md).
 add_subdirectory(plugin_catalog_paging)
+add_subdirectory(font_manifest_reader)
+add_subdirectory(font_decompressor)
 add_subdirectory(plugin_manifest_classification)
 add_subdirectory(plugin_picker_layout)
 add_subdirectory(protected_paths)
@@ -165,3 +170,7 @@ add_subdirectory(ot_shaper)
 add_subdirectory(complex_shaper)
 add_subdirectory(indic_text)
 add_subdirectory(flash_blob_cache)
+
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+add_test(NAME button_remap_release COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_button_remap_release.py)
+add_test(NAME builtin_font_tables COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_builtin_font_tables.py)

@@ -80,7 +80,7 @@ class SyncRoutesTest(unittest.TestCase):
         self.assertIn("activityManager.goToDefaultHome();", go_home_menu[:go_home_menu.index("return;")])
         preferred = manager[manager.index("void ActivityManager::goToDefaultHome("):]
         self.assertIn("SETTINGS.startupApp == CrossPointSettings::STARTUP_POCKET_DAILY && goToPocketDaily()", preferred)
-        self.assertIn("goHome();", preferred[:preferred.index("\n}")])
+        self.assertIn("goHome(HomeMenuItem::NONE, cleanInitialRefresh);", preferred[:preferred.index("\n}")])
         self.assertIn("shell = ReaderReturn::Home;", go_home[:go_home.index("\n}")])
         library = (root / "src/activities/library/LibraryListActivity.cpp").read_text()
         self.assertIn("activityManager.goToShell();", library)
@@ -136,11 +136,19 @@ class SyncRoutesTest(unittest.TestCase):
         # Pocket's second item is the direct (private AP) path, never Calibre;
         # its third is the release update check, absent from File Transfer.
         compact = re.sub(r"\s+", " ", chooser)
-        self.assertIn("POCKET_MODES[] = {NetworkMode::JOIN_NETWORK, NetworkMode::CREATE_HOTSPOT, "
-                      "NetworkMode::CHECK_FOR_UPDATES}", compact)
-        self.assertIn("TRANSFER_MODES[] = {NetworkMode::POCKET_APP, NetworkMode::JOIN_NETWORK, NetworkMode::CONNECT_CALIBRE, "
-                      "NetworkMode::CREATE_HOTSPOT, NetworkMode::USB_DRIVE}", compact)
-        self.assertIn("pocketSync ? POCKET_MODES[index] : TRANSFER_MODES[index]", chooser)
+        pocket_rows = compact[compact.index("POCKET_ROWS[] = {"):compact.index("};", compact.index("POCKET_ROWS[] = {"))]
+        self.assertEqual(
+            re.findall(r"NetworkMode::[A-Z_]+", pocket_rows),
+            ["NetworkMode::JOIN_NETWORK", "NetworkMode::CREATE_HOTSPOT", "NetworkMode::CHECK_FOR_UPDATES"],
+        )
+        mode_rows = compact[compact.index("MODE_ROWS[] = {"):compact.index("};", compact.index("MODE_ROWS[] = {"))]
+        self.assertEqual(
+            re.findall(r"NetworkMode::[A-Z_]+", mode_rows),
+            ["NetworkMode::POCKET_APP", "NetworkMode::JOIN_NETWORK", "NetworkMode::CONNECT_CALIBRE",
+             "NetworkMode::CREATE_HOTSPOT", "NetworkMode::OPDS_BROWSER", "NetworkMode::USB_DRIVE"],
+        )
+        self.assertNotIn("NetworkMode::CHECK_FOR_UPDATES", mode_rows)
+        self.assertIn("if (pocketSync) { for (const ModeRow& row : POCKET_ROWS) appendRow(row); return; }", compact)
         activity = (root / "src/activities/network/CrossPointWebServerActivity.cpp").read_text()
         view = activity[activity.index("void CrossPointWebServerActivity::renderServerRunning()"):
                         activity.index("void CrossPointWebServerActivity::renderNearbySync()")]

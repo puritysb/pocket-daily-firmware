@@ -54,7 +54,7 @@ GUARDS = {
     "library-entry": (MENU, r"items\.push_back\(\{MenuAction::GO_LIBRARY,"),
     "toolbar": (READER + "ReaderToolbarUi.cpp", r"ExitHome\s*\?\s*tr\(STR_GO_HOME_BUTTON\)\s*:\s*tr\(STR_LIBRARY\)"),
     "touch": (EPUB, r"model.showExitButtons\s*=\s*mappedInput.hasTouch\(\)"),
-    "pocket-home": (MANAGER, r"goToDefaultHome\(\)\s*\{[^}]*STARTUP_POCKET_DAILY\s*&&\s*goToPocketDaily\("),
+    "pocket-home": (MANAGER, r"goToDefaultHome\([^)]*\)\s*\{[^}]*STARTUP_POCKET_DAILY\s*&&\s*goToPocketDaily\("),
 }
 
 
@@ -218,7 +218,12 @@ def main():
         if not any(git("merge-base", parent, pin) == pin for parent in parents):
             errors.append("pinned release missing from product history")
         if subprocess.run(["git", "show-ref", "--verify", "--quiet", "refs/remotes/upstream/master"]).returncode == 0:
-            if git("merge-base", pin, "refs/remotes/upstream/master") != pin:
+            on_master = git("merge-base", pin, "refs/remotes/upstream/master") == pin
+            stable_tag = (
+                git("merge-base", "refs/remotes/upstream/master", pin) == commit("refs/remotes/upstream/master")
+                and any(re.fullmatch(r"\d+\.\d+\.\d+", tag) for tag in git("tag", "--points-at", pin).splitlines())
+            )
+            if not (on_master or stable_tag):
                 errors.append("baseline outside upstream/master")
             for parent in parents:
                 shared = git("merge-base", parent, "refs/remotes/upstream/master")

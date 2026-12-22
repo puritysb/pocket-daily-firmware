@@ -21,6 +21,7 @@ enum class SettingAction {
   OPDSBrowser,
   Network,
   ClearCache,
+  RefreshLibrary,
   CheckForUpdates,
   SdFirmwareUpdate,
   Language,
@@ -189,9 +190,7 @@ class SettingsActivity final : public UiTabListActivity {
   bool quickResumeTimeoutAutoEnabled = false;
 
   OptionPopup optionPopup;
-#if FREEINK_DEVICE_EEGO_A4
   bool redrawPopupBackground = false;
-#endif
 
   // Row structure (label/actionValue) for *currentSettings, rebuilt only when
   // the active category or a category's setting list changes

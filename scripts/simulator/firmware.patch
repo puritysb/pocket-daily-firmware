@@ -146,6 +146,8 @@ index a533e062..f624cbe9 100644
 +    }
 +  }
    const bool isSilentReboot = (silentRebootMagic == SILENT_REBOOT_MAGIC);
-@@ -629,1 +646,1 @@
--      snapshotTarget == PocketDaily::Boot::kRebootTargetPocketDaily && HalSystem::isSoftwareRestart()
+@@ -646,2 +663,2 @@
+-      snapshotTarget == PocketDaily::Boot::kRebootTargetPocketDaily && HalSystem::isSoftwareRestart() ? silentRebootData
+-                                                                                                      : 0;
 +      snapshotTarget == PocketDaily::Boot::kRebootTargetPocketDaily && (previewRestart || HalSystem::isSoftwareRestart())
++          ? silentRebootData : 0;

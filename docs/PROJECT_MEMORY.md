@@ -25,15 +25,11 @@ and releases below. For earlier theme trials and integration results see the
 Retain the original fixture evidence in `build/themes-20261113/public` and
 `build/themes-clock-fix-20261113`. The tracked `scripts/storage_sdk.patch`
 reproduces SDK changes. Inspect a dirty submodule before attributing its diff
-to that patch. `scripts/a4_display_sdk.patch` (2026-12-23) backports
-the A4 driver of FreeInk f588436f: stock rails, power-off 500 ms after a
-refresh (`idleDisplayWhileAwake`), full waveform waits on units whose BUSY never
-asserts, and per-unit VCOM (Settings, Display, Calibrate Display). Rails alone
-(w16011199) still ghosted on a physical A4 on 2026-12-23. Remove the patch, with
-its line in `scripts/patch_storage_sdk.py`, once the SDK includes f588436f, but
-keep the `panel` status fields it adds. On A4 the EPUB renderer must defer the
-base (`displayGrayscaleBase`) and mark book pages (`setReaderRefresh`). Optical
-results for this version are not yet verified.
+to that patch. `scripts/a4_display_sdk.patch` (2026-12-23)
+only adds the A4 refresh result read by the `/api/status` `panel` fields. On
+panels that combine the base with the gray planes (A4), the EPUB renderer must
+defer the base (`displayGrayscaleBase`) and mark book pages
+(`setReaderRefresh`). Optical results on a physical A4 are not yet verified.
 
 ## Repositories and collaboration
 
@@ -56,30 +52,25 @@ results for this version are not yet verified.
 
 ## Upstream base and fork delta
 
-- WebDAV backport [CrossPoint #4263](https://github.com/crosspoint-reader/crosspoint-reader/pull/4263)
-  (`9d76fc7b9543b93c630204752c2fea4f425dd528`): apply credential-path protection
-  to WebDAV and check `PROPFIND` before opening storage. The port retains the
-  Pocket Daily folder exclusions. Reconcile this backport when a published
-  CrossPoint release includes it.
-- 2026-12-13. [CrossPoint port checks](crosspoint-compatibility.md) pin
-  2.0.0. Run `scripts/sync-upstream.sh --verify --ref TAG` after resolution.
-  Recorded differences remain open until reviewed or restored. Preserve the
-  compressed offline Japanese font and measure both OTA binaries with
-  scripts/firmware_space.py. The full port gate checks five release images
-  with scripts/check_reader_images.py. EPUB uses the existing NDJSON store
-  for single-page clipping and reopens dictionary history by headword.
-  Keep longPressMenuOrder 2 distinct from the retired bilingual value.
-- Base (merged 2026-11-06, PRs #29/#31/#32): CrossPoint 2.0.0 `42d58daa`,
-  FreeInk SDK `5e94fe74`. Owner decision: 1.0.0 ships on 2.0.0 even if late.
-  Fork keeps its reader engine, settings and web server; adopts plugins (default
-  off, `pluginsEnabled`, auto-on when the card has plugins), OPDS 2.0 with
-  origin-bound credentials, device fixes. No wolfSSL, LCP out, bold-italic falls
-  back to bold (flash; owner-confirmed 2026-11-06), section v138. Dev image
-  a5bf0bb8 installed on X3/X4; 24-page style walk passed on both (bold-italic
-  renders upright bold). Plugin distribution layers A (firmware) / B (app
-  CrossPoint-mode install) / C (installer plugin `distribution/crosspoint-plugin/`,
-  sideload only, not on Plugin Hub; add each public release to its
-  `releases.json`). `docs/upstream-integration-2.0.0.md`.
+- 2026-12-23. Base (merged into `main` with the reader tools): CrossPoint
+  2.1.0 `67cd59b8` (published stable tag on `upstream/develop`), FreeInk SDK
+  `f588436f` (`scripts/storage_sdk.patch` context refreshed for `StartupError`).
+  Keeps fork reader engine, settings, and web server; adopts 2.1.0 HAL/power-click
+  disambiguation, `displayWindow`, `PluginDrainBudget` (live STA only), OPDS/library/
+  theme/dictionary/XTC/cover fixes, and PR #4609 compact built-in font tables
+  (`share_builtin_tables.py`, saving ~331 KB C3 flash; `default` 6,267,495 B,
+  `gh_release` 6,188,739 B). Excludes `src/sync/*` (wolfSSL + Wi-Fi on sleep),
+  `src/vocabulary/*`, `BookFontSystem`, and out-of-scope boards (`onepage`,
+  `ws397`). Reconciled WebDAV backport #4263. `docs/upstream-integration-2.1.0.md`.
+  Hardware acceptance pending on X3/X4.
+- Previous base (merged 2026-11-06, PRs #29/#31/#32): CrossPoint 2.0.0
+  `42d58daa`, FreeInk SDK `5e94fe74`. Established the fork engine/settings/web
+  boundary, default-off `pluginsEnabled` migration, origin-bound OPDS 2.0,
+  no wolfSSL/LCP, bold-italic fallback to bold (owner-confirmed 2026-11-06),
+  and plugin distribution layers A/B/C (`distribution/crosspoint-plugin/`).
+  `docs/upstream-integration-2.0.0.md`. [CrossPoint port checks](crosspoint-compatibility.md)
+  now pin 2.1.0; `scripts/check_crosspoint.py` passes with 366/429 markers and
+  0 findings.
 - Previous base: CrossPoint 1.6.5 (`93e98bb7`) on `main` at `ee188fe7` (PR #4);
   `docs/upstream-integration-1.6.5.md`. The 2026-10-28 develop audit and reader
   A/B pilots are archived in `docs/history/PROJECT_MEMORY-before-2.0.0-2026-11-06.md`.

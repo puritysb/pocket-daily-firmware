@@ -51,6 +51,7 @@ class HalDisplay {
   uint32_t getBufferSize() const { return uint32_t(width_ / 8) * height_; }
   void clearScreen(uint8_t color = 0xFF) const { std::fill_n(getFrameBuffer(), getBufferSize(), color); }
   void displayBuffer(RefreshMode = FAST_REFRESH, bool = false) { ++presentations; }
+  void displayWindow(uint16_t, uint16_t, uint16_t, uint16_t, bool = false) { ++presentations; }
   bool guardsIntact() const {
     if (bytes_.empty()) return true;
     return std::all_of(bytes_.begin(), bytes_.begin() + 16, [](auto b) { return b == 0xA5; }) &&

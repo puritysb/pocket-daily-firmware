@@ -13,6 +13,9 @@ void begin();
 // Feed only the current task if registered; no logging on non-WDT profiles.
 void feedWatchdogIfRegistered();
 
+// Stock EEGO UID from the factory MAC; leaves uid unchanged if unavailable.
+bool getEegoUid(uint32_t& uid);
+
 // Dump panic info to SD card if necessary
 void checkPanic();
 void clearPanic();

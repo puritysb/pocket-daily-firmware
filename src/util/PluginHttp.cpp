@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <climits>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -15,7 +16,6 @@
 
 namespace {
 constexpr size_t MAX_TOKEN_FILE_SIZE = 2 * 1024;
-
 }  // namespace
 
 namespace pluginhttp {
@@ -157,18 +157,14 @@ bool saveTokenToFile(const std::string& file, const std::string& path, const std
   JsonVariant node = doc.to<JsonObject>();
   for (size_t i = 0; i + 1 < segs.size(); i++) node = node[segs[i]].to<JsonObject>();
   node[segs.back()] = value;
-  std::string out;
+  String out;
   serializeJson(doc, out);
-  HalFile f;
-  if (!Storage.openFileForWrite("PHTP", file, f)) return false;
-  const size_t written = f.write(out.data(), out.size());
-  f.flush();
-  if (written != out.size()) {
-    // A short write (SD full, I/O fault) must not persist a truncated token:
-    // the writer would report success, then every later load fails.
-    LOG_ERR("PHTP", "short token write (%u of %u)", static_cast<unsigned>(written), static_cast<unsigned>(out.size()));
-    if (f.isOpen()) f.close();
-    Storage.remove(file.c_str());
+  if (doc.overflowed() || out.length() > MAX_TOKEN_FILE_SIZE || out.length() != measureJson(doc)) {
+    LOG_ERR("PHTP", "Invalid or oversized token JSON");
+    return false;
+  }
+  if (!Storage.writeFile(file.c_str(), out)) {
+    LOG_ERR("PHTP", "Failed to save token file");
     return false;
   }
   return true;
@@ -192,6 +188,7 @@ void loadConfigFile(const std::string& file, Headers& out) {
 int request(Session* /*session*/, const std::string& url, const std::string& method, const std::string& body,
             const Headers& headers, String& out, const size_t maxResponse, Headers* responseHeaders,
             const std::function<bool()>& shouldAbort) {
+  if (shouldAbort && shouldAbort()) return -1;
   WifiPowerSaveGuard psGuard;
   out.remove(0);
   size_t reserved = 0;
@@ -226,7 +223,9 @@ int request(Session* /*session*/, const std::string& url, const std::string& met
 }
 
 int requestToFile(Session* /*session*/, const std::string& url, const std::string& method, const std::string& body,
-                  const Headers& headers, const char* destPath, const size_t maxResponse) {
+                  const Headers& headers, const char* destPath, const size_t maxResponse,
+                  const std::function<bool()>& shouldAbort) {
+  if (shouldAbort && shouldAbort()) return -1;
   WifiPowerSaveGuard psGuard;
   int status = -1;
   bool writeOk = true;
@@ -238,6 +237,7 @@ int requestToFile(Session* /*session*/, const std::string& url, const std::strin
     options.method = method.c_str();
     options.body = &body;
     options.headers = &headers;
+    options.shouldAbort = shouldAbort ? &shouldAbort : nullptr;
     status = HttpDownloader::request(escapeUrl(url), options, [&](const uint8_t* data, size_t len) {
       if (written + len > maxResponse || file.write(data, len) != len) {
         writeOk = false;
@@ -258,10 +258,11 @@ int requestToFile(Session* /*session*/, const std::string& url, const std::strin
 }
 
 bool mintPasswordToken(Session* session, const std::string& url, const std::string& method, const std::string& body,
-                       const Headers& headers, const std::string& tokenPath, std::string& outToken) {
+                       const Headers& headers, const std::string& tokenPath, std::string& outToken,
+                       const std::function<bool()>& shouldAbort) {
   String response;
   constexpr size_t MAX_AUTH_RESPONSE = 8 * 1024;
-  const int status = request(session, url, method, body, headers, response, MAX_AUTH_RESPONSE);
+  const int status = request(session, url, method, body, headers, response, MAX_AUTH_RESPONSE, nullptr, shouldAbort);
   if (status < 200 || status >= 300) return false;
   JsonDocument doc;
   if (deserializeJson(doc, response) != DeserializationError::Ok) return false;

@@ -169,6 +169,11 @@ class SDCardManager {
   void shutdown() { FakeSDK::checkLock(); }
   bool begin() { return true; }
   bool ready() const { return true; }
+  uint64_t sdTotalBytes() const { return 0; }
+  bool sdUsedBytes(uint64_t& usedBytes) {
+    usedBytes = 0;
+    return false;
+  }
   uint32_t volumeClusters() const { return FakeSDK::clusters; }
   uint32_t clusterBytes() const { return 4096; }
   uint32_t fatStart() const { return 1; }

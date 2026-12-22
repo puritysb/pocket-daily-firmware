@@ -6,6 +6,7 @@
 #include <GfxRenderer.h>
 #include <HalStorage.h>
 #include <Logging.h>
+#include <Memory.h>
 
 #include <cstring>
 #include <string>
@@ -78,7 +79,7 @@ void ScreenshotUtil::takeScreenshot(GfxRenderer& renderer) {
   char filename[256];
   buildFilename(info, filename, sizeof(filename));
 
-  bool saved = saveFramebufferAsBmp(filename, fb, renderer.getDisplayWidth(), renderer.getDisplayHeight());
+  bool saved = saveFramebufferAsBmp(filename, renderer);
   if (saved) {
     LOG_DBG("SCR", "Screenshot saved to %s", filename);
   } else {
@@ -109,6 +110,99 @@ namespace {
   return file.write(reinterpret_cast<uint8_t*>(&header), sizeof(header)) == sizeof(header);
 }
 }  // namespace
+
+bool ScreenshotUtil::saveFramebufferAsBmp(const char* filename, const GfxRenderer& renderer) {
+  const uint8_t* framebuffer = renderer.getFrameBuffer();
+  if (!framebuffer) {
+    return false;
+  }
+
+  const int width = renderer.getScreenWidth();
+  const int height = renderer.getScreenHeight();
+  const int panelWidth = renderer.getDisplayWidth();
+  const int panelHeight = renderer.getDisplayHeight();
+  const int stride = renderer.getDisplayWidthBytes();
+  const auto orientation = renderer.getOrientation();
+
+  const uint32_t rowSizePadded = (width + 31) / 32 * 4;
+  auto rowBuffer = makeUniqueNoThrow<uint8_t[]>(rowSizePadded);
+  if (!rowBuffer) {
+    LOG_ERR("SCR", "Failed to allocate %u-byte screenshot row", rowSizePadded);
+    return false;
+  }
+
+  std::string path(filename);
+  size_t last_slash = path.find_last_of('/');
+  if (last_slash != std::string::npos) {
+    std::string dir = last_slash == 0 ? "/" : path.substr(0, last_slash);
+    if (!Storage.exists(dir.c_str())) {
+      if (!Storage.mkdir(dir.c_str())) {
+        return false;
+      }
+    }
+  }
+
+  HalFile file;
+  if (!Storage.openFileForWrite("SCR", filename, file)) {
+    LOG_ERR("SCR", "Failed to save screenshot");
+    return false;
+  }
+
+  bool write_error = !writeScreenshotHeader(file, width, height);
+
+  if (write_error) {
+    // Explicitly close() file before calling Storage.remove()
+    file.close();
+    Storage.remove(filename);
+    return false;
+  }
+
+  for (int outY = 0; outY < height; outY++) {
+    memset(rowBuffer.get(), 0, rowSizePadded);
+    // BMP rows start at the bottom; renderer coordinates start at the top.
+    const int y = height - 1 - outY;
+    for (int outX = 0; outX < width; outX++) {
+      int srcX = 0;
+      int srcY = 0;
+      // Match GfxRenderer's logical-to-panel transform without copying the framebuffer.
+      switch (orientation) {
+        case GfxRenderer::Portrait:
+          srcX = y;
+          srcY = panelHeight - 1 - outX;
+          break;
+        case GfxRenderer::LandscapeClockwise:
+          srcX = panelWidth - 1 - outX;
+          srcY = panelHeight - 1 - y;
+          break;
+        case GfxRenderer::PortraitInverted:
+          srcX = panelWidth - 1 - y;
+          srcY = outX;
+          break;
+        case GfxRenderer::LandscapeCounterClockwise:
+          srcX = outX;
+          srcY = y;
+          break;
+      }
+      int fbIndex = srcY * stride + (srcX / 8);
+      uint8_t pixel = (framebuffer[fbIndex] >> (7 - (srcX % 8))) & 0x01;
+      rowBuffer[outX / 8] |= pixel << (7 - (outX % 8));
+    }
+    if (file.write(rowBuffer.get(), rowSizePadded) != rowSizePadded) {
+      write_error = true;
+      break;
+    }
+  }
+
+  // Explicitly close() file before calling Storage.remove()
+  file.close();
+
+  if (write_error) {
+    Storage.remove(filename);
+    return false;
+  }
+
+  return true;
+}
 
 bool ScreenshotUtil::saveFramebufferAsBmp(const char* filename, const uint8_t* framebuffer, int width, int height) {
   if (!framebuffer) {

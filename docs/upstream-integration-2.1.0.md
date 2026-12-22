@@ -1,0 +1,98 @@
+# CrossPoint 2.1.0 baseline integration
+
+Prepared on 2026-12-22 on `feature/upstream-2.1.0` (isolated worktree, uncommitted
+merge pending owner review and hardware acceptance).
+
+## Pinned inputs
+
+- Product parent: `8510beda4fa05d3f85648400c39ff0b8577265c8c`.
+- Previous upstream baseline: CrossPoint 2.0.0, `42d58daaabcf469a2e5e1ba871714fb9dcf51d29`.
+- Integrated upstream tag `2.1.0`: `67cd59b8ee37008f0d766fd36ee4be4cebf0fb50`
+  (published non-prerelease on 2026-12-15; tagged on `upstream/develop`, descending
+  from `upstream/master` `2.0.0`).
+- FreeInk SDK: `f588436f25c226d4d9e9de53ab042d1871a885ac` (was `5e94fe74`).
+  `scripts/storage_sdk.patch` context refreshed for `SDCardManager::StartupError`;
+  `scripts/input_trace_sdk.patch` applied cleanly unchanged.
+
+`PocketDaily::FirmwareIdentity::CROSSPOINT_BASE` is updated to `2.1.0`
+(`CROSSPOINT_COMMIT` `67cd59b8ee37008f0d766fd36ee4be4cebf0fb50`). The product
+version remains `1.7.0`.
+
+## Strategy: fork reader engine, upstream shell/services, compact built-in fonts
+
+Follows the 2.0.0 integration boundary (`docs/upstream-integration-2.0.0.md`):
+
+| Boundary | Resolution |
+| --- | --- |
+| Reader engine | Fork-owned (`lib/EpdFont`, `lib/GfxRenderer`, `lib/Epub`, `lib/Txt`, `lib/InflateReader`, `src/activities/reader/*`). Surgical ports: PR #4609 compact built-in font tables (`share_builtin_tables.py` + `EpdBuiltinGlyph`, saving ~331 KB Flash with 0 B extra DRAM and no cache/rendering changes), PR #4799 `GfxRenderer::displayWindow`, PR #4774 `panelGrayLevelsTag`, PR #4600 coverless 0-byte thumb marker, PR #4653/#4580 `Bitmap` ditherer reset & V4/V5 palette seek, PR #4295 MiniBidi L4 mirroring, PR #4743 `utf8ToLower`, PR #4396/#4724 dictionary Niqqud/Harakat strip and lowercase retry, PR #3666 `BmpStreamWriter` cover converters. |
+| Settings & web | Fork-owned `CrossPointSettings`, `SettingsList.h`, `SettingsActivity`, `CrossPointWebServer`, `WebDAVHandler`, fork HTML pages. Adopted 2.1.0 `doublePwrBtn` (migrating `doubleClickPwrLight`), `sideButtonFollowOrientation` (default off on upgrade), `showFileExtensions`, `libraryRecentOpenedOnly`, `fadingFixSupported`, OPDS filename format, PR #4288 `WEBSOCKETS_SERVER_CLIENT_MAX=2`, PR #4562 `patch_arduino_dns.py`, PR #3908 `PluginHttp` `shouldAbort` + atomic `Storage.writeFile` token save. Reconciled WebDAV backport #4263. |
+| Shell, HAL & themes | Adopted 2.1.0 HAL updates (`HalClock`, `HalGPIO` touch wake, `HalStorage` total/used bytes, `HalSystem::getEegoUid`, `HalDisplay::displayWindow`), PR #4407/#4765 `PowerButtonInput`/`PowerButtonClickInput`, PR #3908 `PluginDrainBudget` (over live STA link only), PR #4216 OPDS browser in File Transfer, PR #4549 Lyra progress bar, PR #4551 normalized header status, PR #4542 `sleepImageChanged`, PR #4373/#4603 `LibraryBuilder`, PR #4688 KOReader XPath fixes, PR #4813 USB VCOM refresh, PR #3806 XTC bit-depth detection. Preserved all Pocket Daily seams (`docs/SEAM.md`), `HalStorage::ready()`/`HalFile::rename()`, `ScreenshotUtil` 4-arg overload, and split `RTC_NOINIT_ATTR silentRebootData` to avoid bit-1 collision with `SILENT_REBOOT_SUPPRESS_POWER`. |
+| I18n | Merged all 36 translation YAMLs (keeping every Pocket Daily key and adopting 2.1.0 updates/keys). |
+| Excluded / deferred | `src/sync/*` (PR #4531/#4768 Sync on sleep: links wolfSSL `SecureHttpClient`, joins Wi-Fi on sleep, couples to removed `ClippingSync`; `KOReaderSettingsActivity` keeps Sync on Sleep hidden), `src/vocabulary/*` (PR #4294: fork keeps its dictionary history flow), `src/BookFontSystem.*` (PR #3934 embedded `@font-face`), PR #4563 custom UI font, PR #4654 `RowWindow` (8 KB heap), PR #4766 size+mtime EPUB cache dirs (preserves `/.crosspoint/epub_<hash>/progress.bin`), PR #4681 variable-weight font sources, PR #4428 `QueuedTurns`, S3-only `PortraitImage*`/`ImagePacked*`/`ScaledGlyph`, out-of-scope boards (`onepage`, `ws397`), and previously removed features in `scripts/crosspoint.json`. |
+
+Persisted formats unchanged: `SECTION_FILE_VERSION = 141`, `BOOK_CACHE_VERSION = 128`,
+EPUB cache path `/.crosspoint/epub_<hash>`, settings JSON backward-compatible.
+
+## Flash and RAM measurements (ESP32-C3, 6,553,600 B OTA slot)
+
+Before porting PR #4609, `default` measured 6,606,049 B (+52,449 B over the OTA
+slot due to expanded 2.1.0 translations and adopted services). After porting
+PR #4609 (`share_builtin_tables.py` sharing 55 built-in tables and compacting
+`EpdGlyph` 16 B → 8 B `EpdBuiltinGlyph`):
+
+| Environment | Program bytes | OTA slot free | Staged `.bin` | Static RAM (`.data`+`.bss`) |
+| --- | ---: | ---: | ---: | ---: |
+| `default` | 6,267,495 | 286,105 | 6,282,064 | 74,672 |
+| `gh_release` | 6,188,739 | 364,861 | 6,203,264 | 73,120 |
+
+Static size does not measure runtime heap or largest contiguous free block.
+
+## Verification (host only)
+
+- `default` and `gh_release` firmware builds: succeeded, zero warnings.
+- Strict `cppcheck` (`--fail-on-defect low/medium/high`): 0 defects.
+- Full host test suite (`ctest`): **1,527 / 1,527** passed (includes new
+  `xtc_parser`, `font_manifest_reader`, `font_decompressor`, `bmp_stream_writer`,
+  `png_to_bmp`, `button_remap_release`, `builtin_font_tables`).
+- Audit & script gates: `scripts/check_crosspoint.py` (`366/429` markers, 63
+  policy-tracked differences, 0 findings), `scripts/check_seam.py`,
+  `scripts/check_crosspoint_plugin.py`, `test_patch_*.py` (14/14),
+  `test_check_crosspoint*.py` (22/22), `test_sync_upstream.py` (15/15).
+
+## Not verified — hardware acceptance required
+
+- X3 and X4 runtime heap and largest free block across Wi-Fi bring-up, Nearby
+  Sync, OTA, OPDS, and sleep transitions.
+- Packed built-in fonts (PR #4609) rendering across all four orientations,
+  especially UI headers (`BaseTheme`), reader fallback, and non-Latin scripts.
+- Power-button short/long/double-click disambiguation (`PowerButtonClickInput`),
+  sleep wake, and `displayWindow` partial refreshes on real X3/X4/S3 panels.
+- Updated `freeink-sdk` (`f588436f`) SD mount/recovery, 16 MHz Xteink SPI
+  display clock, and EEGO A4 VCOM refresh.
+
+## Combined with the `main` reader tools (2026-12-23)
+
+A three-way merge over `8510beda` of the reader tools and display work on `main`
+with the 2.1.0 merge prepared on `feature/upstream-2.1.0`.
+
+- Reader tools, Home covers, sync covers and the profile changes come from `main`.
+- Dropped as duplicates of 2.1.0: `main`'s copy of the A4 driver, its idle
+  power-off loop, its Calibrate Display action and strings, and its popup fix.
+- Get Books lists Pocket Daily first and keeps OPDS Browser.
+- The Home cover grid paints native-size covers, starts from the cached one, and
+  keeps the 2.1.0 rule of not retrying a failed cover on every return.
+- A4 book pages send the base and gray planes in one refresh.
+- The simulator is pinned to upstream `841f1db`, which matches the 2.1.0 HAL, and
+  both simulator patches were refreshed. The 2.1.0 branch alone cannot build it.
+
+Checks on the combined tree: 1,535 host tests, the CrossPoint, seam and plugin
+gates, cppcheck, every SDK host test, and Home, cover and sync-cover replays on
+all seven simulated readers passed. App images of 6,553,600 B: `eego_a4` 94.8%,
+`eego_a4_release` 94.1%, `default` 95.0%, `gh_release` 93.8%. Logs are in
+`build/integration/` of the copy it was built in.
+
+EEGO A4, 2026-12-23: the combined image (wf89cf3bc) booted, kept VCOM 0x3C and
+reported BUSY and 550 ms refreshes. The user accepted its screens. Sleep covers
+were washed out: the A4 used the legacy gray table. Dithering to the levels its
+driver reports (we97d497b) fixed them, also accepted by the user. X3 and X4 have
+not run this version, so their hardware rows for a release remain open.

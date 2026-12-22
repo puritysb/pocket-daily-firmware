@@ -50,9 +50,19 @@ class HttpDownloader {
   static bool lastAnswerRedirected();
 
   /**
+   * Content-Disposition header of the last downloadToFile() response whose
+   * body arrived, or "" when the server sent none. Like lastStatus(), valid
+   * until the next request.
+   */
+  static const std::string& lastContentDisposition();
+
+  /**
    * Upstream-compatible streaming GET options. `bearer` overrides Basic
    * credentials. `credentialOrigin` (Pocket Daily) names the configured server:
    * credentials and headers go only to that origin; empty means the request URL.
+   * `statusOut` receives the final HTTP status (0 when the request never
+   * reached a response). `captureErrorBody` also streams a 401 response body
+   * to the callback — OPDS authentication documents are served as 401 bodies.
    */
   struct FetchOptions {
     std::string username;
@@ -63,6 +73,7 @@ class HttpDownloader {
     std::vector<Header> headers;
     std::string credentialOrigin;
     int* statusOut = nullptr;
+    std::string* wwwAuthenticateOut = nullptr;
     bool captureErrorBody = false;
   };
 

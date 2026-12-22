@@ -70,6 +70,7 @@ class HalDisplay {
     c.spiBytes += 2ull * BUFFER_SIZE + 5 * 42;  // DTM2 new frame + DTM1 resync + LUT bank
     ++bwFrames;
   }
+  void displayWindow(uint16_t, uint16_t, uint16_t, uint16_t, bool = false) { displayBuffer(FAST_REFRESH); }
   void refreshDisplay(RefreshMode = FAST_REFRESH, bool = false) {}
   void drawImage(const uint8_t*, uint16_t, uint16_t, uint16_t, uint16_t, bool = false) const {}
   void drawImageTransparent(const uint8_t*, uint16_t, uint16_t, uint16_t, uint16_t, bool = false) const {}
