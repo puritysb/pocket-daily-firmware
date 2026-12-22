@@ -225,10 +225,6 @@
   ],
   "previous": "42d58daaabcf469a2e5e1ba871714fb9dcf51d29",
   "reviews": {
-    "freeink-sdk": {
-      "upstream": "f588436f25c226d4d9e9de53ab042d1871a885ac",
-      "reason": "Updated submodule pointer to 2.1.0 f588436f; working tree carries build-time storage_sdk.patch and input_trace_sdk.patch."
-    },
     "lib/BmpToBmpConverter/BmpToBmpConverter.cpp": {
       "upstream": "c116ad8e1b2c076608d48771ce06f2e8d06b3602",
       "reason": "Remains removed per scripts/crosspoint.json policy (clippings sync, BLE remote, GIF, BmpToBmp, TxtToHtml, upstream SettingsList/browser plugin web UI)."

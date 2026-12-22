@@ -159,7 +159,9 @@ def audit(ref, local_ref, policy):
     result.update(target=ref, product=local_ref or "working tree", head=commit(local_ref or "HEAD"),
                   upstream=base, local=local, counts=dict(Counter(k.split(":")[0] for k in base)),
                   removed=removed, decisions=policy["decisions"],
-                  changed=git("diff", "--no-renames", "--name-only", "--diff-filter=M", ref,
+                  # Builds patch the SDK in place: compare its pinned commit only.
+                  changed=git("diff", "--no-renames", "--name-only", "--diff-filter=M",
+                              "--ignore-submodules=dirty", ref,
                               *([local_ref] if local_ref else []), "--", *ROOTS).splitlines())
     failures = [k for k, v in result["differences"].items() if v == "unreviewed"]
     failures += ["stale decision " + k for k in result["stale"]]
