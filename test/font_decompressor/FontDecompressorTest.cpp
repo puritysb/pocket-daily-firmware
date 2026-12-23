@@ -72,3 +72,25 @@ TEST(FontDecompressor, CompactCompressedGlyphsUseTheLookupIndex) {
     }
   }
 }
+
+// FreeInkUI measures label ink through the family without a scratch glyph. Packed
+// faces returned nothing there, so readers drew the header digits one pixel low.
+TEST(EpdFontFamily, LookupWithoutScratchReadsPackedGlyphs) {
+  const EpdBuiltinGlyph glyphs[] = {{5, 9, 80, 1, 9, 0}, {6, 11, 96, 0, 10, 12}};
+  const EpdUnicodeInterval intervals[] = {{'0', '1', 0}};
+  EpdFontData data{};
+  data.builtinGlyphs = glyphs;
+  data.intervals = intervals;
+  data.intervalCount = 1;
+  data.is2Bit = true;
+  const EpdFont font(&data);
+  const EpdFontFamily family(&font);
+
+  const auto glyph = family.getGlyph('1');
+  ASSERT_TRUE(glyph);
+  EXPECT_EQ(glyph->width, 6);
+  EXPECT_EQ(glyph->height, 11);
+  EXPECT_EQ(glyph->top, 10);
+  EXPECT_EQ(glyph->dataOffset, 12u);
+  EXPECT_FALSE(family.getGlyph('A'));
+}

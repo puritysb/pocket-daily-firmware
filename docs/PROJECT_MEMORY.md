@@ -259,6 +259,9 @@ defer the base (`displayGrayscaleBase`) and mark book pages
   Run the app's `scripts/verify_simulated_readers.py` against `scripts/simulator/build.py`.
   The simulator mirrors A4's 40px lower corner radius and 6px status offset.
   The wake separator ends at width minus one. Both were caught by lifecycle checks.
+  Since 2026-12-24 simulators also pack the built-in fonts, as reader images do.
+  Before that they missed `EpdFontFamily::getGlyph(cp, style)` failing on packed fonts,
+  which drew the header digits one pixel low on a real X4. It now matches upstream.
 - Developer-update return: the origin marker routes a reboot back to Sync or the
   matching chooser (`docs/dev-update-return.md`).
 

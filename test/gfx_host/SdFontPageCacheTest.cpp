@@ -60,7 +60,8 @@ class SdFontPageCache : public testing::Test {
     renderer.registerSdCardFont(FONT_ID, &font);
     renderer.insertFont(FONT_ID, EpdFontFamily(font.getEpdFont(0)));
   }
-  const EpdGlyph* glyph(uint32_t cp) const { return renderer.getFontMap().at(FONT_ID).getGlyph(cp); }
+  // The face itself: residency is decided by the glyph's address.
+  const EpdGlyph* glyph(uint32_t cp) { return font.getEpdFont(0)->getGlyph(cp); }
 
   const Bytes bytes = fontFile();
   const Asset assets[1]{{"/page.cpfont", bytes}};
@@ -243,7 +244,7 @@ TEST_F(SdFontExtraKerning, ExtraTextGlyphsKeepTheirOnDemandKerning) {
     renderer.drawText(FONT_ID, 0, 20, "BCD");
     cache.recordExtraText("A", FONT_ID);
     page.endScanAndPrewarm();
-    const EpdGlyph* a = renderer.getFontMap().at(FONT_ID).getGlyph('A');
+    const EpdGlyph* a = font.getEpdFont(0)->getGlyph('A');
     ASSERT_NE(a, nullptr);
     EXPECT_FALSE(font.isOverflowGlyph(a));  // resident now...
     EXPECT_EQ(kernAB(), 0);                 // ...with the same (absent) kerning

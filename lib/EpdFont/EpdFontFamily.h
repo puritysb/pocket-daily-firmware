@@ -1,4 +1,6 @@
 #pragma once
+#include <optional>
+
 #include "EpdFont.h"
 
 class EpdFontFamily {
@@ -29,8 +31,10 @@ class EpdFontFamily {
   const EpdGlyph* getGlyph(uint32_t cp, EpdGlyph& scratch, Style style = REGULAR, uint32_t* index = nullptr) const;
   /// Like getGlyph() but returns nullptr instead of the U+FFFD glyph.
   const EpdGlyph* findGlyph(uint32_t cp, EpdGlyph& scratch, Style style = REGULAR, uint32_t* index = nullptr) const;
-  /// Convenience overloads for unpacked fonts (SD/TTF/test fixtures).
-  const EpdGlyph* getGlyph(uint32_t cp, Style style = REGULAR) const;
+  /// By value, because packed built-in fonts have no EpdGlyph to point at.
+  /// FreeInkUI centers status labels and digits with this overload.
+  std::optional<EpdGlyph> getGlyph(uint32_t cp, Style style = REGULAR) const;
+  /// Convenience overload for unpacked fonts (SD/TTF/test fixtures).
   const EpdGlyph* findGlyph(uint32_t cp, Style style = REGULAR) const;
   /// Returns true if the resolved style's font can render `cp` directly
   /// (interval coverage only — see EpdFont::hasCodepoint).
