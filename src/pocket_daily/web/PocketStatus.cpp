@@ -3,10 +3,13 @@
 #include <ArduinoJson.h>
 #include <HalClock.h>
 #include <HalDisplay.h>
+#include <HalFrontlight.h>
 #include <HalGPIO.h>
+#include <HalPowerManager.h>
 #include <HalStorage.h>
 #include <HalSystem.h>
 #include <Memory.h>
+#include <VectorFontSupport.h>
 #include <WiFi.h>
 
 #include "pocket_daily/BuildFailureLog.h"
@@ -129,6 +132,9 @@ String buildStatusJson(const StatusInputs& in) {
   if (in.profile == Profile::COMPANION) {
     doc["readerFonts"] = 1;
     doc["scriptFonts"] = 1;
+#if CROSSPOINT_VECTOR_FONTS
+    doc["vectorFonts"] = 1;  // reads .ttf/.otf families from the card
+#endif
   }
 #if FREEINK_DEVICE_EEGO_A4
   // How the last panel refresh ended. `busy` false means this unit's BUSY line
@@ -144,6 +150,18 @@ String buildStatusJson(const StatusInputs& in) {
     panel["powered"] = powered;
   }
 #endif
+  // docs/reader-capabilities-v1.md: facts about this unit, not settings.
+  if (isSyncProfile(in.profile)) {
+    uint16_t battery = 0;
+    // A gauge that does not answer omits the key instead of reporting 0%.
+    if (powerManager.readBatteryPercentage(battery)) doc["batteryPercent"] = battery > 100 ? 100 : battery;
+    doc["externalPower"] = gpio.isUsbConnected() ? 1 : 0;
+#ifdef BOARD_HAS_PSRAM
+    // The A4 Frontlight and A4 Lite share one image and device name; only the
+    // probe at boot tells them apart. 0 none, 1 brightness, 2 brightness and warmth.
+    doc["frontlight"] = !Frontlight.present() ? 0 : Frontlight.hasColorTemperature() ? 2 : 1;
+#endif
+  }
   doc["uptime"] = millis() / 1000;
   doc["device"] = gpio.deviceModel();
   // Diagnoses a silent reboot during private-AP startup: the last runtime
@@ -203,6 +221,9 @@ String buildStatusJson(const StatusInputs& in) {
     // The stream keeps an interrupted staging file and accepts `Resume: 1`.
     doc["uploadStreamResume"] = true;
     doc["uploadStreamWindow"] = PocketDaily::UploadStream::FLOW_WINDOW_BYTES;
+    if constexpr (PocketDaily::UploadStream::MAX_WINDOW_BYTES > PocketDaily::UploadStream::FLOW_WINDOW_BYTES) {
+      doc["uploadStreamMaxWindow"] = PocketDaily::UploadStream::MAX_WINDOW_BYTES;
+    }
   }
   // A sync heartbeat is not permission to start SD diagnostics or frame
   // downloads. Explicit diagnostic endpoints remain available outside this

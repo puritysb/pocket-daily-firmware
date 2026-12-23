@@ -155,6 +155,7 @@ class UploadStreamServer final {
   uint8_t* batch_ = nullptr;
   size_t batchFill_ = 0;
   bool flowControl_ = false;
+  uint32_t window_ = PocketDaily::UploadStream::FLOW_WINDOW_BYTES;
   size_t acknowledged_ = 0;
 
   ResumeState resume_;

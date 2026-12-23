@@ -152,6 +152,9 @@ Nearby Sync uses a versioned, interruption-safe bulk API:
   receive `ACK <absolute offset>` before the next block is sent. The final
   block returns OK. This uses the existing SD staging buffer and is optional
   for legacy peers; see `live-studio-v1.md` for ownership and recovery details.
+  ESP32-S3 readers also advertise `uploadStreamMaxWindow:32768`. The app may then
+  send `Window: N`, any multiple of 4096 up to that value, and gets one ACK per
+  window. ESP32-C3 readers accept 4096 only.
 - `POST /api/pocket/v1/commit` supplies the staging path, final path, byte
   length, and CRC32. The reader checks all four against the completed upload,
   then publishes it. A disconnect cannot overwrite the previous final file.
@@ -323,11 +326,11 @@ large firmware staging, content batch, lock/background interruption and retry,
 explicit/end-of-batch shutdown, user Wi-Fi change, reader reboot and installation
 version verification. Measure free heap/largest block and watchdog behavior.
 
-## Companion preferences (updated 2026-10-05)
+## Companion preferences (updated 2026-12-23)
 
 `GET`/`POST /api/pocket/v1/preferences` is registered only in the POCKET_SYNC
 (private AP) and COMPANION (Pocket Sync → Join a Network) server profiles. GET
-returns one bounded object (320-byte fallible temporary encoding buffer); `SETTINGS` values are sent as
+returns one bounded object (448-byte fallible temporary encoding buffer); `SETTINGS` values are sent as
 integers:
 
 ```json
@@ -349,6 +352,7 @@ integers:
 | `screenMargin` | integer 5..40 | reading margin in pixels |
 | `sleepScreen` | integer 0..7 | the reader's own Sleep Screen mode (stock `SLEEP_SCREEN_MODE`): 0 dark, 1 light, 2 custom picture, 3 book cover, 4 cover while reading else custom, 5 blank, 6 quick resume, 7 transparent custom. Used only when the Pocket profile hands sleep to the reader (`sleep.mode = "reader"`) or a book is open |
 | `libraryView` | integer 0..1 | 0 shows one book with neighboring edges (default), 1 shows the text list. Saved on this reader. Omit the key on clients when GET does not report it. Search results always use a list. |
+| `frontlightOn`, `frontlightBrightness`, `frontlightWarmth`, `frontlightRestoreOnWake`, `tiltPageTurn` | see [`reader-capabilities-v1.md`](reader-capabilities-v1.md) | light and tilt; reported only by a reader with the hardware |
 | `sideButtonLayout` | integer 0..2 | 0 side Up = previous page, Down = next; 1 swapped; 2 side buttons do not turn pages |
 | `frontButtonFollowOrientation` | boolean, or integer (non-zero = on) | when on, the front navigation axis flips while the screen renders inverted portrait or landscape counter-clockwise, so it matches the rotated hint labels |
 

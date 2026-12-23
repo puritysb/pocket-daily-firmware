@@ -236,3 +236,38 @@ TEST(PreferencesUpdate, SleepScreenIsOptionalBoundedAndIgnoredWithoutALimit) {
   EXPECT_FALSE(u.hasSleepScreen);
   EXPECT_TRUE(u.hasFontSize);
 }
+
+TEST(PreferencesUpdate, LightAndTiltKeysNeedTheHardware) {
+  const std::string json =
+      R"({"frontlightOn":1,"frontlightBrightness":35,"frontlightWarmth":80,"frontlightRestoreOnWake":0,"tiltPageTurn":2})";
+  const char* error = nullptr;
+  PreferencesUpdate u;
+  // X4 (no light, no gyro): the keys stay unknown, whatever they hold.
+  ASSERT_TRUE(parse(json, u));
+  EXPECT_FALSE(u.hasFrontlightOn || u.hasFrontlightBrightness || u.hasFrontlightWarmth ||
+               u.hasFrontlightRestoreOnWake || u.hasTiltPageTurn);
+  ASSERT_TRUE(parse(R"({"frontlightBrightness":999,"tiltPageTurn":9})", u));
+
+  PreferenceLimits light = kLimits;
+  light.frontlight = light.frontlightWarmth = true;
+  ASSERT_TRUE(parsePreferences(json.data(), json.size(), light, u, error));
+  EXPECT_TRUE(u.hasFrontlightOn && u.hasFrontlightBrightness && u.hasFrontlightWarmth && u.hasFrontlightRestoreOnWake);
+  EXPECT_FALSE(u.hasTiltPageTurn);
+  EXPECT_EQ(u.frontlightOn, 1);
+  EXPECT_EQ(u.frontlightBrightness, 35);
+  EXPECT_EQ(u.frontlightWarmth, 80);
+  EXPECT_EQ(u.frontlightRestoreOnWake, 0);
+
+  PreferenceLimits tilt = kLimits;
+  tilt.tilt = true;
+  ASSERT_TRUE(parsePreferences(json.data(), json.size(), tilt, u, error));
+  EXPECT_FALSE(u.hasFrontlightOn);
+  EXPECT_EQ(u.tiltPageTurn, 2);
+
+  PreferenceLimits all = light;
+  all.tilt = true;
+  for (const std::string bad : {R"({"frontlightBrightness":101})", R"({"frontlightWarmth":-1})",
+                                R"({"frontlightOn":"on"})", R"({"tiltPageTurn":3})"}) {
+    EXPECT_FALSE(parsePreferences(bad.data(), bad.size(), all, u, error)) << bad;
+  }
+}

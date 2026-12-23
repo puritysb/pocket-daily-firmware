@@ -17,6 +17,8 @@
 //   Size: <decimal byte count>
 //   Resume: 1                     (optional)
 //   Window: 4096                  (optional; requires Resume: 1 and advertised support)
+//                                 A reader that also advertises `uploadStreamMaxWindow`
+//                                 accepts any multiple of 4096 up to that value.
 //
 // Unknown "Key: value" lines are ignored for forward compatibility. `Path`
 // must name a hidden staging file (`.pocket-*.part`) so a dropped link can
@@ -29,8 +31,8 @@
 //                                 prefix the reader still holds for this
 //                                 path/size pair (0 restarts from scratch).
 //   OK <received> <CRC32 hex>     after the final payload byte was flushed.
-//   ACK <received>                Window mode only: one SD-accepted 4096-byte
-//                                 block, relative to the RESUME offset. Wait
+//   ACK <received>                Window mode only: one SD-accepted window
+//                                 of data, relative to the RESUME offset. Wait
 //                                 for ACK before sending the next block; the
 //                                 final block returns OK instead of ACK.
 //   ERROR <message>               at any time; the socket closes afterwards.
@@ -41,12 +43,21 @@ constexpr size_t MAX_HEADER_BYTES = 320;
 constexpr size_t MAX_PATH_BYTES = 256;
 constexpr uint32_t CRC32_INITIAL = 0xFFFFFFFFU;
 constexpr uint32_t FLOW_WINDOW_BYTES = 4096;
+// The no-PSRAM C3 readers keep one 4 KiB window: unread bytes sit in their scarce
+// Wi-Fi RX heap. The S3 readers have the internal RAM for lwIP's full TCP window,
+// so there the grant only bounds round trips; SD writes stay 4 KiB either way.
+#ifdef BOARD_HAS_PSRAM
+constexpr uint32_t MAX_WINDOW_BYTES = 8 * FLOW_WINDOW_BYTES;
+#else
+constexpr uint32_t MAX_WINDOW_BYTES = FLOW_WINDOW_BYTES;
+#endif
 
 struct Request {
   char path[MAX_PATH_BYTES] = {};
   uint32_t size = 0;
   bool resume = false;
   bool flowControl = false;
+  uint32_t window = FLOW_WINDOW_BYTES;
 };
 
 enum class HeaderStatus : uint8_t { Complete, Incomplete, TooLarge };
@@ -59,7 +70,7 @@ HeaderStatus headerStatus(const char* buffer, size_t length, size_t capacity);
 // Parses one complete header. Returns false for a malformed record, a
 // duplicate or missing required key, a size that does not fit 32 bits, or a
 // path that is not an acceptable hidden staging file.
-bool parseHeader(const char* header, size_t length, Request& out);
+bool parseHeader(const char* header, size_t length, Request& out, uint32_t maxWindow = MAX_WINDOW_BYTES);
 
 // `/dir/.pocket-<id>.part`: absolute, no "..", no CR/LF, no empty component,
 // no trailing slash, hidden Pocket staging name.

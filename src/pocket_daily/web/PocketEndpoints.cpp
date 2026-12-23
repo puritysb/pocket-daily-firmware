@@ -13,9 +13,11 @@ extern uint8_t _rtc_probe_start[], _rtc_probe_end[], _rtc_force_slow_end[];
 #include <Arduino.h>
 #include <ArduinoJson.h>
 #include <HalClock.h>
+#include <HalFrontlight.h>
 #include <HalPowerManager.h>
 #include <HalStorage.h>
 #include <HalSystem.h>
+#include <HalTiltSensor.h>
 #include <LibraryBuilder.h>
 #include <Logging.h>
 #include <Memory.h>
@@ -27,6 +29,7 @@ extern uint8_t _rtc_probe_start[], _rtc_probe_end[], _rtc_force_slow_end[];
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <iterator>
 
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
@@ -1777,31 +1780,73 @@ void handleGetPreferences(WebServer& server) {
     appConnection = SETTINGS.pocketAppConnection ? ",\"pocketAppConnection\":1" : ",\"pocketAppConnection\":0";
   }
 #endif
-  // 320 bytes exceeds the stack budget; temporary ownership avoids retained RAM.
-  auto json = makeUniqueNoThrow<char[]>(320);
+  // Keys for hardware this unit does not have are left out: their presence is
+  // the companion's capability signal.
+  char light[112] = "";
+  if (Frontlight.present()) {
+    // The live state, not the saved one: they differ after a wake that left the light off.
+    int used = snprintf(light, sizeof(light),
+                        ",\"frontlightOn\":%u,\"frontlightBrightness\":%u,\"frontlightRestoreOnWake\":%u",
+                        Frontlight.isOn() ? 1U : 0U, static_cast<unsigned>(SETTINGS.frontlightBrightness),
+                        SETTINGS.frontlightRestoreOnWake ? 1U : 0U);
+    if (Frontlight.hasColorTemperature()) {
+      snprintf(light + used, sizeof(light) - used, ",\"frontlightWarmth\":%u",
+               static_cast<unsigned>(SETTINGS.frontlightWarmth));
+    }
+  }
+  char tilt[24] = "";
+  if (halTiltSensor.isAvailable()) {
+    snprintf(tilt, sizeof(tilt), ",\"tiltPageTurn\":%u", static_cast<unsigned>(SETTINGS.tiltPageTurn));
+  }
+  // Exceeds the stack budget; temporary ownership avoids retained RAM.
+  constexpr size_t PREFERENCES_BYTES = 448;
+  auto json = makeUniqueNoThrow<char[]>(PREFERENCES_BYTES);
   if (!json) {
     server.send(503, "text/plain", "Not enough memory for preferences; retry");
     return;
   }
   const int written = snprintf(
-      json.get(), 320,
+      json.get(), PREFERENCES_BYTES,
       "{\"startupApp\":%u,\"pocketDailySleepCover\":%u,\"sleepTimeoutMinutes\":%u,\"fontSize\":%u,"
       "\"sideButtonLayout\":%u,\"frontButtonFollowOrientation\":%u,\"sleepWakeIndicator\":%u,\"orientation\":%u,"
-      "\"lineSpacing\":%u,\"screenMargin\":%u,\"sleepScreen\":%u,\"libraryView\":%u%s}",
+      "\"lineSpacing\":%u,\"screenMargin\":%u,\"sleepScreen\":%u,\"libraryView\":%u%s%s%s}",
       static_cast<unsigned>(SETTINGS.startupApp), static_cast<unsigned>(SETTINGS.pocketDailySleepCover),
       static_cast<unsigned>(SETTINGS.sleepTimeoutMinutes),
       static_cast<unsigned>(LegacyFontSize::fromPoints(SETTINGS.fontPointSize)),
       static_cast<unsigned>(SETTINGS.sideButtonLayout), static_cast<unsigned>(SETTINGS.frontButtonFollowOrientation),
       static_cast<unsigned>(SETTINGS.sleepWakeIndicator), static_cast<unsigned>(SETTINGS.orientation),
       static_cast<unsigned>(SETTINGS.lineSpacing), static_cast<unsigned>(SETTINGS.screenMargin),
-      static_cast<unsigned>(SETTINGS.sleepScreen), static_cast<unsigned>(SETTINGS.libraryView), appConnection);
-  if (written <= 0 || static_cast<size_t>(written) >= 320) {
+      static_cast<unsigned>(SETTINGS.sleepScreen), static_cast<unsigned>(SETTINGS.libraryView), appConnection, light,
+      tilt);
+  if (written <= 0 || static_cast<size_t>(written) >= PREFERENCES_BYTES) {
     server.send(500, "text/plain", "Could not encode Pocket preferences");
     return;
   }
   server.sendHeader("Connection", "close");
   server.send(200, "application/json", json.get());
 }
+
+// Every setting the companion can change, for the change check and rollback.
+constexpr uint8_t CrossPointSettings::* COMPANION_SETTINGS[] = {
+    &CrossPointSettings::startupApp,
+    &CrossPointSettings::pocketDailySleepCover,
+    &CrossPointSettings::sleepTimeoutMinutes,
+    &CrossPointSettings::fontPointSize,
+    &CrossPointSettings::sideButtonLayout,
+    &CrossPointSettings::frontButtonFollowOrientation,
+    &CrossPointSettings::sleepWakeIndicator,
+    &CrossPointSettings::orientation,
+    &CrossPointSettings::lineSpacing,
+    &CrossPointSettings::screenMargin,
+    &CrossPointSettings::pocketAppConnection,
+    &CrossPointSettings::sleepScreen,
+    &CrossPointSettings::libraryView,
+    &CrossPointSettings::frontlightOn,
+    &CrossPointSettings::frontlightBrightness,
+    &CrossPointSettings::frontlightWarmth,
+    &CrossPointSettings::frontlightRestoreOnWake,
+    &CrossPointSettings::tiltPageTurn,
+};
 
 void handlePostPreferences(WebServer& server, const RouteDeps& d) {
   if (!server.hasArg("plain")) {
@@ -1811,12 +1856,14 @@ void handlePostPreferences(WebServer& server, const RouteDeps& d) {
   // Validate the whole body first; settings change only when every field is
   // valid, and a failed save restores the previous values (PreferencesUpdate.h).
   const String& body = server.arg("plain");
-  const PreferenceLimits limits{
-      CrossPointSettings::STARTUP_APP_COUNT,         CrossPointSettings::MIN_SLEEP_TIMEOUT_MINUTES,
-      CrossPointSettings::MAX_SLEEP_TIMEOUT_MINUTES, LegacyFontSize::COUNT,
-      CrossPointSettings::SIDE_BUTTON_LAYOUT_COUNT,  CrossPointSettings::ORIENTATION_COUNT,
-      CrossPointSettings::LINE_COMPRESSION_COUNT,    CrossPointSettings::SCREEN_MARGIN_MIN,
-      CrossPointSettings::SCREEN_MARGIN_MAX,         CrossPointSettings::SLEEP_SCREEN_MODE_COUNT};
+  PreferenceLimits limits{CrossPointSettings::STARTUP_APP_COUNT,         CrossPointSettings::MIN_SLEEP_TIMEOUT_MINUTES,
+                          CrossPointSettings::MAX_SLEEP_TIMEOUT_MINUTES, LegacyFontSize::COUNT,
+                          CrossPointSettings::SIDE_BUTTON_LAYOUT_COUNT,  CrossPointSettings::ORIENTATION_COUNT,
+                          CrossPointSettings::LINE_COMPRESSION_COUNT,    CrossPointSettings::SCREEN_MARGIN_MIN,
+                          CrossPointSettings::SCREEN_MARGIN_MAX,         CrossPointSettings::SLEEP_SCREEN_MODE_COUNT};
+  limits.frontlight = Frontlight.present();
+  limits.frontlightWarmth = Frontlight.hasColorTemperature();
+  limits.tilt = halTiltSensor.isAvailable();
   PreferencesUpdate update;
   const char* error = nullptr;
   if (!parsePreferences(body.c_str(), body.length(), limits, update, error)) {
@@ -1831,12 +1878,8 @@ void handlePostPreferences(WebServer& server, const RouteDeps& d) {
     server.send(400, "text/plain", "App connection is unavailable on this firmware or board");
     return;
   }
-  const uint8_t previous[13] = {
-      SETTINGS.startupApp,         SETTINGS.pocketDailySleepCover, SETTINGS.sleepTimeoutMinutes,
-      SETTINGS.fontPointSize,      SETTINGS.sideButtonLayout,      SETTINGS.frontButtonFollowOrientation,
-      SETTINGS.sleepWakeIndicator, SETTINGS.orientation,           SETTINGS.lineSpacing,
-      SETTINGS.screenMargin,       SETTINGS.pocketAppConnection,   SETTINGS.sleepScreen,
-      SETTINGS.libraryView};
+  uint8_t previous[std::size(COMPANION_SETTINGS)];
+  for (size_t i = 0; i < std::size(previous); ++i) previous[i] = SETTINGS.*COMPANION_SETTINGS[i];
   if (update.hasLibraryView) SETTINGS.libraryView = update.libraryView;
   if (update.hasAppConnection) SETTINGS.pocketAppConnection = update.appConnection;
   if (update.hasStartupApp) SETTINGS.startupApp = update.startupApp;
@@ -1856,31 +1899,23 @@ void handlePostPreferences(WebServer& server, const RouteDeps& d) {
     SETTINGS.frontButtonFollowOrientation = update.frontButtonFollowOrientation;
   }
 
-  const bool changed = previous[0] != SETTINGS.startupApp || previous[1] != SETTINGS.pocketDailySleepCover ||
-                       previous[2] != SETTINGS.sleepTimeoutMinutes || previous[3] != SETTINGS.fontPointSize ||
-                       previous[4] != SETTINGS.sideButtonLayout ||
-                       previous[5] != SETTINGS.frontButtonFollowOrientation ||
-                       previous[6] != SETTINGS.sleepWakeIndicator || previous[7] != SETTINGS.orientation ||
-                       previous[8] != SETTINGS.lineSpacing || previous[9] != SETTINGS.screenMargin ||
-                       previous[10] != SETTINGS.pocketAppConnection || previous[11] != SETTINGS.sleepScreen ||
-                       previous[12] != SETTINGS.libraryView;
+  if (update.hasFrontlightOn) SETTINGS.frontlightOn = update.frontlightOn;
+  if (update.hasFrontlightBrightness) SETTINGS.frontlightBrightness = update.frontlightBrightness;
+  if (update.hasFrontlightWarmth) SETTINGS.frontlightWarmth = update.frontlightWarmth;
+  if (update.hasFrontlightRestoreOnWake) SETTINGS.frontlightRestoreOnWake = update.frontlightRestoreOnWake;
+  if (update.hasTiltPageTurn) SETTINGS.tiltPageTurn = update.tiltPageTurn;
+
+  bool changed = false;
+  for (size_t i = 0; i < std::size(previous); ++i) changed |= previous[i] != SETTINGS.*COMPANION_SETTINGS[i];
   if (changed && !SETTINGS.saveToFile()) {
-    SETTINGS.startupApp = previous[0];
-    SETTINGS.pocketDailySleepCover = previous[1];
-    SETTINGS.sleepTimeoutMinutes = previous[2];
-    SETTINGS.fontPointSize = previous[3];
-    SETTINGS.sideButtonLayout = previous[4];
-    SETTINGS.frontButtonFollowOrientation = previous[5];
-    SETTINGS.sleepWakeIndicator = previous[6];
-    SETTINGS.orientation = previous[7];
-    SETTINGS.lineSpacing = previous[8];
-    SETTINGS.screenMargin = previous[9];
-    SETTINGS.pocketAppConnection = previous[10];
-    SETTINGS.sleepScreen = previous[11];
-    SETTINGS.libraryView = previous[12];
+    for (size_t i = 0; i < std::size(previous); ++i) SETTINGS.*COMPANION_SETTINGS[i] = previous[i];
     server.send(500, "text/plain", "Could not save Pocket preferences");
     return;
   }
+  // The light follows only a saved change; setOn() ignores an unchanged state.
+  if (update.hasFrontlightBrightness) Frontlight.setBrightness(update.frontlightBrightness);
+  if (update.hasFrontlightWarmth) Frontlight.setWarmth(update.frontlightWarmth);
+  if (update.hasFrontlightOn) Frontlight.setOn(update.frontlightOn != 0);
   server.sendHeader("Connection", "close");
   server.send(200, "application/json", "{\"saved\":true}");
   if (changed) d.liveStudio->notifyPrefsChanged();
