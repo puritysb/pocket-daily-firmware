@@ -1,4 +1,4 @@
-# Connected layout inputs v1–v5
+# Connected layout inputs v1–v6
 
 Working-tree implementation; hardware acceptance belongs to the parent app run.
 
@@ -10,7 +10,7 @@ render-busy and heap admission apply. No paint, activation, settings write,
 font load or framebuffer copy occurs. `Cache-Control: no-store`.
 
 Success is `application/octet-stream`, at most 8192 bytes. PDLI header is
-magic `50 44 4c 49`, little-endian u16 version (1–5), and u16 reserved zero.
+magic `50 44 4c 49`, little-endian u16 version (1–6), and u16 reserved zero.
 The field sequence is `preview/LayoutInputs.cpp::fields`: explicit-width
 little-endian integers, canonical u8 booleans, strings prefixed by a u16 UTF-8
 byte count excluding NUL. Tail is the little-endian CRC32 of every preceding
@@ -22,7 +22,7 @@ source of truth. No C++ struct bytes or pointers are serialized.
 ## Schema 2: ordinary Home and powered-off Brief
 
 The default response encodes PDLI version 2 (`50 44 4c 49 02 00 00 00`), still
-bounded to8192 bytes. The decoder retains versions 1–5; newer schemas require an explicit request. After the original
+bounded to8192 bytes. The decoder retains versions 1–6; newer schemas require an explicit request. After the original
 20 strings, v2 adds localized asleep and wake-tab labels, then three u32 values:
 `coverKey`, `coverSize`, `coverCrc`. The key identifies the currently selected
 open-book cached cover; size is0 for the placeholder or1..131072 bytes. CRC32
@@ -171,6 +171,20 @@ streams cached bitmaps through the shared painter, without another framebuffer.
 Developer retained-input captures use schema 5 so their asset and agenda inputs
 can accompany an actual screen comparison. This does not claim that a later
 ordinary refresh captures the same battery/time/selection as an earlier paint.
+
+## Opt-in schema 6: Home clock settings
+
+Clients request `schema=5&maxSchema=6`. Readers before schema 6 ignore
+`maxSchema` and return schema 5, so clients accept either version. Clients
+that request only `schema=5` keep receiving schema 5. `layoutInputs`,
+`homeInterfaces` and the C ABI do not change.
+
+Schema 6 appends two u8 fields after the schema 5 agenda: `homeClockStyle`
+(0 numerals, 1 dial, 2 flip) and `homeHeaderTime` (0 automatic, 1 on, 2 off).
+Other values are rejected. They are the reader's stored settings; the painter
+applies the automatic rule to the proposed profile, because a layout with a
+large clock hides the header time. Without these fields the host draws flip
+tiles and no header time, as readers before the settings did.
 
 ## Frozen additive C ABI (ABI version remains 1)
 

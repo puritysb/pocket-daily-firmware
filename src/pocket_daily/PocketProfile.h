@@ -112,6 +112,8 @@ struct Profile {
   bool shows(HomeItem item) const;
   bool usesCustomWidgets() const { return homeWidgetCount > 0; }
   bool showsWidget(HomeWidget widget) const;
+  // Home already draws the time large, so the automatic header time stays off.
+  bool showsLargeClock() const;
   HomeWidget widgetAtRow(int row) const;
   bool editWidget(int row, int direction);
   bool usesRecentBooks() const;

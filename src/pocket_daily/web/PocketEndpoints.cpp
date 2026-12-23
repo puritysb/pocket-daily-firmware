@@ -519,7 +519,8 @@ void handleLayoutInputs(WebServer& server, const RouteDeps& d) {
   // Keep the default response readable by older companions.
   if (server.arg("schema") == "3") inputs->schema = 3;
   if (server.arg("schema") == "4") inputs->schema = 4;
-  if (server.arg("schema") == "5") inputs->schema = 5;
+  // Readers before schema 6 ignore maxSchema and answer with schema 5.
+  if (server.arg("schema") == "5") inputs->schema = server.arg("maxSchema") == "6" ? 6 : 5;
   const size_t count = Preview::encodeLayoutInputs(*inputs, nullptr, Preview::MAX_BYTES);
   if (!count) {
     server.send(503, "text/plain", "Reader layout inputs cannot be encoded");

@@ -124,6 +124,11 @@ bool Profile::editWidget(int row, int direction) {
   return true;
 }
 
+bool Profile::showsLargeClock() const {
+  if (usesCustomWidgets()) return showsWidget(HomeWidget::Clock);
+  return shows(HomeItem::ReadingDashboard) || shows(HomeItem::ClockCompact) || deskClock();
+}
+
 bool Profile::usesRecentBooks() const {
   if (usesCustomWidgets() && showsWidget(HomeWidget::Book)) return true;
   for (uint8_t i = 0; i < homeCount; ++i)

@@ -5,6 +5,7 @@
 #include <PocketUIHost.h>
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
@@ -415,6 +416,48 @@ TEST(LayoutInputs, SharedHeaderMatchesOriginalThemePathAcrossVariants) {
     EXPECT_EQ(memcmp(a.getFrameBuffer(), b.getFrameBuffer(), 48000), 0) << variant;
   }
 }
+TEST(LayoutInputs, BrandedHeaderTimeSharesTheBatteryLineWithAClearGap) {
+  for (const int batteryHeight : {12, 15}) {
+    HalDisplay panel(800, 480);
+    GfxRenderer renderer(panel);
+    renderer.begin();
+    renderer.setOrientation(GfxRenderer::LandscapeCounterClockwise);  // Logical pixels match the panel.
+    PocketUIHost::registerUiFonts(renderer);
+    auto h = sample().header;
+    h.batteryHeight = batteryHeight;
+    // The same digits in both labels make their ink directly comparable.
+    strcpy(h.batteryLabel, "000");
+    HeaderPainter::paintHeader(renderer, h, 0, 5, 800, 38, "Pocket Daily", "000", true);
+    const auto* pixels = panel.getFrameBuffer();
+    struct Run {
+      int left, right, top, bottom;
+    };
+    std::vector<Run> runs;
+    for (int x = 400; x < 800; ++x) {
+      int top = -1, bottom = -1;
+      for (int y = 5; y < 38; ++y) {
+        if (pixels[y * 100 + x / 8] & (0x80 >> (x % 8))) continue;
+        if (top < 0) top = y;
+        bottom = y;
+      }
+      if (top < 0) continue;
+      if (runs.empty() || runs.back().right + 1 != x) runs.push_back({x, x, top, bottom});
+      auto& run = runs.back();
+      run.right = x;
+      run.top = std::min(run.top, top);
+      run.bottom = std::max(run.bottom, bottom);
+    }
+    // Three time digits, three battery digits, then the battery glyph.
+    ASSERT_EQ(runs.size(), 7u);
+    for (int i = 0; i < 3; ++i) {
+      EXPECT_EQ(runs[i].top, runs[i + 3].top);
+      EXPECT_EQ(runs[i].bottom, runs[i + 3].bottom);
+    }
+    const int gap = runs[3].left - runs[2].right - 1;
+    EXPECT_GE(gap, 12);
+    EXPECT_GT(gap, 2 * (runs[6].left - runs[5].right - 1));
+  }
+}
 TEST(LayoutInputs, ExactAndSampleModesCanAlternateWithoutDestructorAllocations) {
   Context c;
   const auto font = tinyFont();
@@ -611,6 +654,56 @@ TEST(LayoutInputs, SchemaFourPreservesEachRecentBookAndRejectsInvalidEntries) {
     ASSERT_TRUE(Preview::decodeLayoutInputs(bytes.data(), bytes.size(), out));
     EXPECT_EQ(out.recentCount, 0);
   }
+}
+
+TEST(LayoutInputs, SchemaSixDrawsTheReadersOwnClockStyleAndHeaderTime) {
+  auto in = sample();
+  in.schema = 5;
+  in.clock.date = 20261223;
+  in.clock.minute = 66;
+  const auto draw = [](const Preview::LayoutInputs& value, const uint8_t item) {
+    Context c;
+    auto p = profile();
+    p.home_count = 1;
+    p.home_items[0] = item;
+    return render(c, value, false, &p);
+  };
+  constexpr uint8_t reading = 1, dashboard = 14;
+  const auto oldReading = draw(in, reading), oldDashboard = draw(in, dashboard);
+  // A schema 5 reader never sends the settings, so they cannot change its preview.
+  in.homeClockStyle = 1;
+  in.homeHeaderTime = 1;
+  EXPECT_EQ(draw(in, reading), oldReading);
+  EXPECT_EQ(draw(in, dashboard), oldDashboard);
+
+  in.schema = 6;
+  in.homeHeaderTime = 0;
+  in.homeClockStyle = 2;
+  EXPECT_EQ(draw(in, dashboard), oldDashboard);
+  EXPECT_NE(draw(in, reading), oldReading) << "Automatic time shows without a large clock";
+  in.homeHeaderTime = 2;
+  EXPECT_EQ(draw(in, reading), oldReading);
+  in.homeHeaderTime = 1;
+  EXPECT_NE(draw(in, dashboard), oldDashboard);
+  in.homeHeaderTime = 0;
+  in.homeClockStyle = 0;
+  const auto numerals = draw(in, dashboard);
+  in.homeClockStyle = 1;
+  const auto dial = draw(in, dashboard);
+  EXPECT_NE(numerals, oldDashboard);
+  EXPECT_NE(dial, oldDashboard);
+  EXPECT_NE(dial, numerals);
+
+  const auto bytes = encode(in);
+  Preview::LayoutInputs decoded;
+  ASSERT_TRUE(Preview::decodeLayoutInputs(bytes.data(), bytes.size(), decoded));
+  EXPECT_EQ(decoded.homeClockStyle, 1);
+  EXPECT_EQ(encode(decoded), bytes);
+  in.homeClockStyle = 3;
+  EXPECT_FALSE(Preview::validLayoutInputs(in));
+  in.homeClockStyle = 0;
+  in.homeHeaderTime = 3;
+  EXPECT_FALSE(Preview::validLayoutInputs(in));
 }
 
 TEST(LayoutInputs, SchemaFiveBindsFourDifferentCoversAndDatedAgenda) {

@@ -406,12 +406,8 @@ bool drawFrame(GfxRenderer& renderer, const Frame& frame, const int cjkFont, Hea
       view.strings = Home::deviceStrings();
       view.clock = frame.clock;
       view.face = static_cast<Home::HomeView::Face>(SETTINGS.homeClockStyle);
-      const bool large = frame.profile.usesCustomWidgets()
-                             ? frame.profile.showsWidget(DailyProfile::HomeWidget::Clock)
-                             : frame.profile.shows(DailyProfile::HomeItem::ReadingDashboard) ||
-                                   frame.profile.shows(DailyProfile::HomeItem::ClockCompact) ||
-                                   frame.profile.deskClock();
-      view.headerTime = SETTINGS.homeHeaderTime == 1 || (SETTINGS.homeHeaderTime == 0 && !large);
+      view.headerTime =
+          SETTINGS.homeHeaderTime == 1 || (SETTINGS.homeHeaderTime == 0 && !frame.profile.showsLargeClock());
       Home::renderHome(renderer, view, env);
       break;
     }
