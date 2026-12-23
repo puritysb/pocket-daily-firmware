@@ -89,7 +89,8 @@ defer the base (`displayGrayscaleBase`) and mark book pages
   (2026-10-01): never argue heap safety without an allocation measurement,
   state "not verified on hardware" when true, and keep the AI-usage line
   accurate. #3813 merged; we closed #3814 on 2026-10-30 because `develop` rewrote
-  the gap rules. The next candidates (U-EPUB-7, U-ZIP-1) are in the register.
+  the gap rules. U-EPUB-7 is next but its patch
+  needs rework; U-ZIP-1 is covered by upstream #2614. See the register.
 - A book returns to the shell that opened it. CrossPoint Home, Library and
   File Browser host no BLE window. The CrossPoint launcher retains its
   Pocket Daily entry. [Model defaults](pocket-profile-v1.md#reading-interfaces-and-explicit-views-2026-11-13)

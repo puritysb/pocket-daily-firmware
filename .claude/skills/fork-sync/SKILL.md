@@ -95,8 +95,10 @@ keep reader/rendering changes and product changes in **separate commits from the
      second as the last build can leave a stale binary and a false result.
 6. **Run upstream's local checks** in the worktree: `./bin/clang-format-fix`, the full host suite,
    `pio check --fail-on-defect low --fail-on-defect medium --fail-on-defect high`, `pio run`.
-7. Push to `origin` as `upstream-pr/<topic>` and open a **draft** PR against `develop` with the
-   template filled in:
+7. Upstream's `AGENTS.md` ("Human ownership", read 2026-12-24) says the human writes the PR text,
+   tests on hardware before opening, and opens or closes the PR. Agents supply short facts and test
+   results only, and commits carry no assistant co-author trailer. Search open PRs by the changed
+   lines, not only by title. The owner then pushes and opens it:
    ```bash
    gh pr create --repo crosspoint-reader/crosspoint-reader \
      --base develop --head <your-user>:upstream-pr/<topic> --draft
