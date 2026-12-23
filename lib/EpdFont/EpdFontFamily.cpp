@@ -24,6 +24,16 @@ void EpdFontFamily::getTextDimensions(const char* string, int* w, int* h, const 
 
 const EpdFontData* EpdFontFamily::getData(const Style style) const { return getFont(style)->data; }
 
+const EpdGlyph* EpdFontFamily::getGlyph(const uint32_t cp, EpdGlyph& scratch, const Style style,
+                                        uint32_t* index) const {
+  return getFont(style)->getGlyph(cp, scratch, index);
+}
+
+const EpdGlyph* EpdFontFamily::findGlyph(const uint32_t cp, EpdGlyph& scratch, const Style style,
+                                         uint32_t* index) const {
+  return getFont(style)->findGlyph(cp, scratch, index);
+}
+
 const EpdGlyph* EpdFontFamily::getGlyph(const uint32_t cp, const Style style) const {
   return getFont(style)->getGlyph(cp);
 }

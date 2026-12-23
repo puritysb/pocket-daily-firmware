@@ -216,6 +216,15 @@ bool skipUnknownValue(std::string_view s, size_t& pos) {
 
 }  // namespace
 
+// The reader stores "foo—bar" as "foo—" and "bar". A dash that was spaced in the book is a
+// token of its own, so only a dash glued to a word joins the next one.
+static bool endsWithGluedDash(const std::string_view word) {
+  if (word.size() <= 3) return false;
+  const std::string_view last = word.substr(word.size() - 3);
+  return last == "\xE2\x80\x92" || last == "\xE2\x80\x93" || last == "\xE2\x80\x94" || last == "\xE2\x80\x95" ||
+         last == "\xE2\xB8\xBA" || last == "\xE2\xB8\xBB";
+}
+
 std::string makeId(std::string_view bookDigest, std::string_view bookPath, uint16_t spineIndex, uint16_t page,
                    std::string_view text) {
   uint64_t hash = 14695981039346656037ULL;
@@ -239,9 +248,10 @@ std::string joinWords(const std::vector<std::string_view>& words, size_t maxByte
                       [](size_t bytes, std::string_view word) { return bytes + word.size() + 1; });
   out.reserve(reserveBytes < maxBytes ? reserveBytes : maxBytes);
 
+  bool glued = false;
   for (const auto w : words) {
     if (w.empty()) continue;
-    const bool needSpace = !out.empty() && !isClosingPunct(w) && !endsWithOpeningPunct(out);
+    const bool needSpace = !out.empty() && !glued && !isClosingPunct(w) && !endsWithOpeningPunct(out);
     if (out.size() + (needSpace ? 1 : 0) + w.size() > maxBytes) {
       if (needSpace && out.size() + 1 < maxBytes) {
         out.push_back(' ');
@@ -252,6 +262,7 @@ std::string joinWords(const std::vector<std::string_view>& words, size_t maxByte
     }
     if (needSpace) out.push_back(' ');
     out.append(w.data(), w.size());
+    glued = endsWithGluedDash(w);
   }
   return out;
 }

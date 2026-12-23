@@ -177,6 +177,8 @@ class Dictionary {
   // is given, sets it to the specific reason (Decompress / LowMemory / ReadError).
   bool readDefinition(const DictLocation& location, std::string& out, LookupResult* outResult = nullptr);
   static void stemVariants(const std::string& word, std::vector<std::string>& out);
+  // The word with Latin, Greek and Cyrillic capitals in lowercase.
+  static std::string lowerCased(const std::string& word);
 
   // Read a null-terminated word from an open file into buf (max bufSize-1
   // chars). Returns the number of characters read (excluding null), or -1 on

@@ -580,7 +580,7 @@ TEST_F(ReaderLayout, UpgradedSectionRejectsOldVersionAndChangedSpacing) {
   {
     std::fstream cache(path, std::ios::binary | std::ios::in | std::ios::out);
     ASSERT_TRUE(cache.good());
-    EXPECT_EQ(cache.get(), 141);
+    EXPECT_EQ(cache.get(), 143);
     cache.seekp(0);
     cache.put(static_cast<char>(139));
   }
@@ -640,10 +640,10 @@ TEST_F(ReaderLayout, Version135RebuildPreservesProgressMetadataAndOffers) {
     ASSERT_GT(old.size(), 12U);
     if (partial) {
       ASSERT_EQ(static_cast<uint8_t>(old[0]), 0xFF);
-      ASSERT_EQ(static_cast<uint8_t>(old[old.size() - 4]), 141);
+      ASSERT_EQ(static_cast<uint8_t>(old[old.size() - 4]), 143);
       old[old.size() - 4] = static_cast<char>(135);
     } else {
-      ASSERT_EQ(static_cast<uint8_t>(old[0]), 141);
+      ASSERT_EQ(static_cast<uint8_t>(old[0]), 143);
       old[0] = static_cast<char>(135);
     }
     {
@@ -665,5 +665,142 @@ TEST_F(ReaderLayout, Version135RebuildPreservesProgressMetadataAndOffers) {
               std::string(reinterpret_cast<const char*>(progress), sizeof(progress)));
     EXPECT_EQ(contents(cache + "/pocket-reading.bin"), "existing reading record");
     EXPECT_EQ(contents(cache + "/pocket-reading-offer.bin"), "existing pending offer");
+  }
+}
+
+namespace {
+using Entry = std::pair<std::string, std::string>;
+
+// Minimal ZIP with stored entries, in the given order.
+void writeStoredZip(const std::string& path, const std::vector<Entry>& entries) {
+  std::string out, central;
+  const auto put = [](std::string& to, const uint32_t value, const int bytes) {
+    for (int i = 0; i < bytes; ++i) to.push_back(static_cast<char>(value >> (8 * i)));
+  };
+  for (const auto& [name, body] : entries) {
+    const auto offset = static_cast<uint32_t>(out.size());
+    const auto size = static_cast<uint32_t>(body.size());
+    // Version, flags, method (stored), time, date, CRC (unchecked), sizes, name length, extra length.
+    std::string common;
+    put(common, 20, 2);
+    put(common, 0, 2);
+    put(common, 0, 2);
+    put(common, 0, 4);
+    put(common, 0, 4);
+    put(common, size, 4);
+    put(common, size, 4);
+    put(common, static_cast<uint32_t>(name.size()), 2);
+    put(common, 0, 2);
+    put(out, 0x04034b50, 4);
+    out += common + name + body;
+    put(central, 0x02014b50, 4);
+    put(central, 20, 2);
+    central += common;
+    put(central, 0, 2);  // comment length
+    put(central, 0, 2);  // disk
+    put(central, 0, 2);  // internal attributes
+    put(central, 0, 4);  // external attributes
+    put(central, offset, 4);
+    central += name;
+  }
+  const auto start = static_cast<uint32_t>(out.size());
+  out += central;
+  put(out, 0x06054b50, 4);
+  put(out, 0, 4);
+  put(out, static_cast<uint32_t>(entries.size()), 2);
+  put(out, static_cast<uint32_t>(entries.size()), 2);
+  put(out, static_cast<uint32_t>(central.size()), 4);
+  put(out, start, 4);
+  put(out, 0, 2);
+  std::ofstream(path, std::ios::binary) << out;
+}
+}  // namespace
+
+// Two folders reuse a filename: the exact path wins even when it comes later in the spine.
+// The OPF path is unnormalized, and the OPF, nav and NCX sit on both sides of each other.
+TEST_F(ReaderLayout, ExactHrefBeatsAnEarlierFilenameMatchInASharedArchive) {
+  const std::string chapter = "<html><body><p>Text</p></body></html>";
+  writeStoredZip(
+      TestFs::root + "/same.epub",
+      {{"OEBPS/nav.xhtml",
+        "<html xmlns:epub=\"http://www.idpf.org/2007/ops\"><body><nav epub:type=\"toc\"><ol>"
+        "<li><a href=\"one/ch.xhtml\">First</a></li><li><a href=\"two/ch.xhtml\">Second</a></li>"
+        "</ol></nav></body></html>"},
+       {"OEBPS/one/ch.xhtml", chapter},
+       {"OEBPS/mid.xhtml", chapter},
+       {"OEBPS/two/ch.xhtml", chapter},
+       {"META-INF/container.xml",
+        "<container><rootfiles><rootfile full-path=\"OEBPS/x/../content.opf\" "
+        "media-type=\"application/oebps-package+xml\"/></rootfiles></container>"},
+       {"OEBPS/content.opf",
+        "<package><metadata><title>Same names</title></metadata><manifest>"
+        "<item id=\"nav\" href=\"nav.xhtml\" media-type=\"application/xhtml+xml\" properties=\"nav\"/>"
+        "<item id=\"a\" href=\"one/ch.xhtml\" media-type=\"application/xhtml+xml\"/>"
+        "<item id=\"m\" href=\"mid.xhtml\" media-type=\"application/xhtml+xml\"/>"
+        "<item id=\"b\" href=\"two/ch.xhtml\" media-type=\"application/xhtml+xml\"/>"
+        "</manifest><spine><itemref idref=\"a\"/><itemref idref=\"m\"/><itemref idref=\"b\"/></spine></package>"}});
+  Epub book("/same.epub", "/.crosspoint");
+  ASSERT_TRUE(book.load(true, true));
+  ASSERT_EQ(book.getSpineItemsCount(), 3);
+  EXPECT_EQ(book.getTocItemsCount(), 2);
+  EXPECT_EQ(book.resolveHrefToSpineIndex("OEBPS/one/ch.xhtml"), 0);
+  EXPECT_EQ(book.resolveHrefToSpineIndex("OEBPS/two/ch.xhtml#note"), 2);
+  EXPECT_EQ(book.resolveHrefToSpineIndex("ch.xhtml"), 0);
+  EXPECT_EQ(book.resolveHrefToSpineIndex("h.xhtml"), -1);
+}
+
+// A bottom-up BMP hanging below the screen still draws the rows that are on it.
+TEST_F(ReaderLayout, BottomUpBitmapPastTheScreenEdgeKeepsItsVisibleRows) {
+  constexpr int WIDTH = 8, HEIGHT = 16, VISIBLE = 5;
+  constexpr uint32_t PIXELS = 54 + 256 * 4;
+  std::vector<uint8_t> bmp(PIXELS + WIDTH * HEIGHT, 0);
+  const auto put = [&](const size_t at, const uint32_t value, const int bytes) {
+    for (int i = 0; i < bytes; ++i) bmp[at + i] = static_cast<uint8_t>(value >> (8 * i));
+  };
+  put(0, 0x4D42, 2);
+  put(2, static_cast<uint32_t>(bmp.size()), 4);
+  put(10, PIXELS, 4);
+  put(14, 40, 4);
+  put(18, WIDTH, 4);
+  put(26, 1, 2);
+  put(28, 8, 2);
+  for (uint32_t i = 0; i < 256; ++i) put(54 + i * 4, i * 0x010101, 4);
+  for (const bool topDown : {false, true}) {
+    put(22, static_cast<uint32_t>(topDown ? -HEIGHT : HEIGHT), 4);
+    std::ofstream(TestFs::root + "/hang.bmp", std::ios::binary)
+        .write(reinterpret_cast<const char*>(bmp.data()), static_cast<std::streamsize>(bmp.size()));
+    HalFile file;
+    ASSERT_TRUE(Storage.openFileForRead("TEST", "/hang.bmp", file));
+    Bitmap bitmap(file);
+    ASSERT_EQ(bitmap.parseHeaders(), BmpReaderError::Ok);
+    renderer.clearScreen();
+    EXPECT_TRUE(renderer.drawBitmap(bitmap, 0, renderer.getScreenHeight() - VISIBLE, 0, 0));
+    size_t black = 0;
+    for (size_t i = 0; i < renderer.getBufferSize(); ++i)
+      black += __builtin_popcount(0xFFu & ~renderer.getFrameBuffer()[i]);
+    EXPECT_EQ(black, static_cast<size_t>(WIDTH * VISIBLE)) << (topDown ? "top-down" : "bottom-up");
+  }
+}
+
+// An image covers the same panel pixels as a rectangle at the same logical position.
+TEST_F(ReaderLayout, DrawImageLandsOnItsLogicalRectangleInEveryOrientation) {
+  constexpr int SIZE = 16;
+  const uint8_t image[SIZE * SIZE / 8] = {};
+  for (const auto orientation : {GfxRenderer::Portrait, GfxRenderer::LandscapeClockwise, GfxRenderer::PortraitInverted,
+                                 GfxRenderer::LandscapeCounterClockwise}) {
+    renderer.setOrientation(orientation);
+    renderer.clearScreen();
+    renderer.fillRect(40, 72, SIZE, SIZE, true);
+    int left = HalDisplay::DISPLAY_WIDTH, top = HalDisplay::DISPLAY_HEIGHT;
+    for (int y = 0; y < HalDisplay::DISPLAY_HEIGHT; ++y) {
+      for (int x = 0; x < HalDisplay::DISPLAY_WIDTH; ++x) {
+        if (panel.getFrameBuffer()[y * HalDisplay::DISPLAY_WIDTH_BYTES + x / 8] & (0x80 >> (x % 8))) continue;
+        left = std::min(left, x);
+        top = std::min(top, y);
+      }
+    }
+    renderer.drawImage(image, 40, 72, SIZE, SIZE);
+    EXPECT_EQ(panel.imageX, left) << "orientation " << orientation;
+    EXPECT_EQ(panel.imageY, top) << "orientation " << orientation;
   }
 }

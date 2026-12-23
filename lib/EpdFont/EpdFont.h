@@ -11,8 +11,12 @@ class EpdFont {
   void getTextDimensions(const char* string, int* w, int* h) const;
 
   /// Glyph for cp, or the font's U+FFFD glyph when cp is not covered.
-  const EpdGlyph* getGlyph(uint32_t cp) const;
+  /// Compact built-ins expand into scratch; SD/TTF retain their cache pointer identity.
+  const EpdGlyph* getGlyph(uint32_t cp, EpdGlyph& scratch, uint32_t* index = nullptr) const;
   /// Glyph for cp, or nullptr when the font does not cover cp (no replacement).
+  const EpdGlyph* findGlyph(uint32_t cp, EpdGlyph& scratch, uint32_t* index = nullptr) const;
+  /// Convenience overloads for unpacked fonts (SD/TTF/test fixtures).
+  const EpdGlyph* getGlyph(uint32_t cp) const;
   const EpdGlyph* findGlyph(uint32_t cp) const;
 
   /// Returns true if this font covers `cp`: either via its in-RAM interval

@@ -34,7 +34,9 @@ class PocketDailyActivity final : public Activity {
 
   void onEnter() override;
   bool allowsExchangeWindow() const override { return true; }
-  bool allowsAppConnection() const override { return viewMode == ViewMode::Overview && !choosingView; }
+  bool allowsAppConnection() const override {
+    return viewMode == ViewMode::Overview && !choosingView && !customizingHome;
+  }
   bool hasLiveHomeClock() const override { return clockRefresh.load() != ClockRefresh::Off; }
   void onExit() override;
   void loop() override;
@@ -47,7 +49,19 @@ class PocketDailyActivity final : public Activity {
   // The book Continue Reading resumes (PocketDaily::Home::continueReadingPath),
   // resolved on entry; empty when no book on the card has been read.
   std::string continuePath;
+  // Render records the actual box. Only the loop task opens an EPUB, one per turn.
+  struct CoverFit {
+    int width = 0;
+    int height = 0;
+    bool pending = false;
+    std::string path;
+    const char* select(const std::string& book, int w, int h, const char* fallback);
+    bool prepare(const std::string& book);
+  };
+  mutable CoverFit openFit;
+  void prepareVisibleCover();
   struct RecentShelf {
+    CoverFit fits[PocketDaily::Home::RECENT_CAP];
     PocketDaily::Home::BookSummary books[PocketDaily::Home::RECENT_CAP]{};
     char paths[PocketDaily::Home::RECENT_CAP][PocketDaily::Home::RECENT_PATH_BYTES]{};
     char covers[PocketDaily::Home::RECENT_CAP][PocketDaily::Home::RECENT_PATH_BYTES]{};
@@ -169,11 +183,14 @@ class PocketDailyActivity final : public Activity {
   bool touchFooterLandscape = false;
   bool customizingHome = false;
   PocketDaily::DailyProfile::Profile customDraft{};
+  uint32_t customGeneration = 0;
+  int customCursor = 0;
+  int customPageSize = 1;
+  const char* customError = nullptr;
+  std::string latestQuote;
   struct CustomizerRow {
     int top = 0;
     int bottom = 0;
-    uint8_t widget = 0;
-    bool active = false;
     int index = -1;
   } customRows[PocketDaily::DailyProfile::HOME_WIDGET_MAX_ID]{};
   int customRowCount = 0;
@@ -185,7 +202,7 @@ class PocketDailyActivity final : public Activity {
   std::atomic<int16_t> dailyMessageOffset{INT16_MIN};
   time_t dailyMessageMinute = 0;
   uint32_t dailyMessageDate = 0;
-  bool firstOverviewPaint = true;  // render task only
+  bool firstOverviewPaint = true;  // clean paint for a new scene; guarded by the render lock
   uint16_t lastDeskMinute = 1440;  // render task only
 #ifdef ENABLE_DEV_REMOTE_FLASH
   time_t lastDeskSecondEpoch = 0;  // render task only

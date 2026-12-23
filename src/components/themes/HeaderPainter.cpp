@@ -10,6 +10,7 @@
 namespace HeaderPainter {
 namespace {
 constexpr int BRAND_LOGO_WIDTH = 21;
+constexpr int BRAND_STATUS_GAP = 14;  // Between the time and the battery label.
 
 // Monochrome Pocket Daily reader mark.
 void drawBrandLogo(const GfxRenderer& renderer, const int x, const int y) {
@@ -61,6 +62,7 @@ void paintHeader(const GfxRenderer& renderer, const Inputs& in, const int x, con
   status.stripHeight = in.stripHeight;
   status.clockCentered = in.clockCentered;
   status.clockText = in.clock[0] ? in.clock : nullptr;
+  fui::Size statusLabel{};
   if (branded) {
     props.titleText.align = fui::TextAlign::Left;
     props.titleOffsetY = 0;
@@ -69,6 +71,12 @@ void paintHeader(const GfxRenderer& renderer, const Inputs& in, const int x, con
     status.stripHeight = static_cast<int16_t>(height);
     // The dashboard already has a large clock immediately below this row.
     status.clockText = nullptr;
+    if (subtitle) {
+      // The SDK's right label sits on the title's line, below the battery.
+      props.rightLabel = nullptr;
+      statusLabel = ui.target.measureText(status.battery.text.font, subtitle, status.battery.text);
+      props.rightReserve = static_cast<int16_t>(statusLabel.width + BRAND_STATUS_GAP);
+    }
   } else if (in.showBack && title) {
     props.leadingIcon = fui::bitmapFromIcon(icon_header_back_32);
     props.leadingAction = 1;
@@ -77,6 +85,22 @@ void paintHeader(const GfxRenderer& renderer, const Inputs& in, const int x, con
       ui.frame,
       {static_cast<int16_t>(x), static_cast<int16_t>(y), static_cast<int16_t>(width), static_cast<int16_t>(height)},
       props);
-  if (branded) drawBrandLogo(renderer, x + in.sidePadding, y + (height - BRAND_LOGO_HEIGHT) / 2);
+  if (!branded) return;
+  drawBrandLogo(renderer, x + in.sidePadding, y + (height - BRAND_LOGO_HEIGHT) / 2);
+  if (!subtitle) return;
+  // Same font and baseline as the battery label, whose ink the SDK centers on
+  // the glyph.
+  int battery = status.battery.glyphWidth + 2;
+  if (status.battery.label)
+    battery += status.battery.gap +
+               ui.target.measureText(status.battery.text.font, status.battery.label, status.battery.text).width;
+  const int right = x + width - status.edgeInset - battery - BRAND_STATUS_GAP;
+  const auto ink = ui.target.inkBounds(status.battery.text.font, status.battery.label ? status.battery.label : subtitle,
+                                       status.battery.text);
+  const int glyph = status.battery.glyphHeight;
+  const int top = y + (height - glyph) / 2 + (glyph - ink.height) / 2 - ink.y;
+  ui.target.text({static_cast<int16_t>(right - statusLabel.width), static_cast<int16_t>(top), statusLabel.width,
+                  ui.target.lineHeight(status.battery.text.font)},
+                 subtitle, status.battery.text);
 }
 }  // namespace HeaderPainter

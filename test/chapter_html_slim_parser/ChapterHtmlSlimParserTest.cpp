@@ -172,6 +172,116 @@ TEST_F(ChapterHtmlSlimParserTest, HeaderWithHiddenAttributeShouldBeSkipped) {
   ASSERT_EQ(parser.partWordBufferIndex, 0);
 }
 
+TEST_F(ChapterHtmlSlimParserTest, DroppedByteOrderMarksKeepSplitTokenOffsets) {
+  const XML_Char* none[] = {nullptr};
+  parser.beginParse();
+  ChapterHtmlSlimParser::startElement(&parser, "p", none);
+  parser.sourceChunk = true;
+  // Standard Ebooks writes U+FEFF beside dashes. Here one precedes the first em dash and one
+  // follows the second; the last word has none and must not inherit them.
+  const char* text =
+      "ab\xEF\xBB\xBF\u2014cd\u2014\xEF\xBB\xBF"
+      "ef gh\u2014ij";
+  const uint32_t start = parser.textOffset;
+  ChapterHtmlSlimParser::characterData(&parser, text, static_cast<int>(strlen(text)));
+  parser.flushPartWordBuffer();
+  const auto& block = *parser.currentTextBlock;
+  ASSERT_EQ(block.size(), 5u);
+  EXPECT_EQ(block.wordSourceOffsets, (std::vector<uint32_t>{start, start + 4, start + 8, start + 11, start + 14}));
+  parser.abortParse();
+}
+
+TEST_F(ChapterHtmlSlimParserTest, ComposedAccentsKeepSplitTokenOffsets) {
+  const XML_Char* none[] = {nullptr};
+  parser.beginParse();
+  ChapterHtmlSlimParser::startElement(&parser, "p", none);
+  parser.sourceChunk = true;
+  // e + acute, e + circumflex + acute (one letter each once composed), a dash and a U+FEFF.
+  const char* text = "e\u0301e\u0302\u0301\u2014\uFEFFx\u2014y";
+  const uint32_t start = parser.textOffset;
+  ChapterHtmlSlimParser::characterData(&parser, text, static_cast<int>(strlen(text)));
+  parser.flushPartWordBuffer();
+  const auto& block = *parser.currentTextBlock;
+  ASSERT_EQ(block.size(), 3u);
+  EXPECT_EQ(block.wordSourceOffsets, (std::vector<uint32_t>{start, start + 7, start + 9}));
+  parser.abortParse();
+}
+
+TEST_F(ChapterHtmlSlimParserTest, DroppedByteOrderMarkBeforeBufferSplitKeepsOffsets) {
+  const XML_Char* none[] = {nullptr};
+  parser.beginParse();
+  ChapterHtmlSlimParser::startElement(&parser, "p", none);
+  parser.sourceChunk = true;
+  // 66 three-byte characters leave two free bytes, so the dash is split and carried to the next word.
+  std::string text;
+  for (int i = 0; i < 66; ++i) text += "\u5c71";
+  text += "\uFEFF\u2014now";
+  const uint32_t start = parser.textOffset;
+  ChapterHtmlSlimParser::characterData(&parser, text.c_str(), static_cast<int>(text.size()));
+  parser.flushPartWordBuffer();
+  const auto& block = *parser.currentTextBlock;
+  ASSERT_EQ(block.size(), 68u);
+  EXPECT_EQ(block.wordAt(66), "\u2014");
+  EXPECT_EQ(block.wordSourceOffsets[66], start + 67);
+  EXPECT_EQ(block.visibleOffsetAt(66) - block.visibleOffsetAt(0), 67u);
+  EXPECT_EQ(block.visibleOffsetAt(67) - block.visibleOffsetAt(0), 68u);
+  parser.abortParse();
+}
+
+TEST_F(ChapterHtmlSlimParserTest, TextTransformAppliesToWords) {
+  const auto wordsFor = [&](const char* css, const char* before, const char* inner, const char* after) {
+    const XML_Char* none[] = {nullptr};
+    const XML_Char* styled[] = {"style", css, nullptr};
+    ChapterHtmlSlimParser::startElement(&parser, "p", none);
+    ChapterHtmlSlimParser::characterData(&parser, before, static_cast<int>(strlen(before)));
+    ChapterHtmlSlimParser::startElement(&parser, "span", styled);
+    ChapterHtmlSlimParser::characterData(&parser, inner, static_cast<int>(strlen(inner)));
+    ChapterHtmlSlimParser::endElement(&parser, "span");
+    ChapterHtmlSlimParser::characterData(&parser, after, static_cast<int>(strlen(after)));
+    parser.flushPartWordBuffer();
+    std::string joined;
+    const auto& text = *parser.currentTextBlock;
+    for (size_t i = 0; i < text.size(); ++i) {
+      joined += text.wordContinues[i] || i == 0 ? "" : " ";
+      joined += text.wordStore.view(text.words[i]);
+    }
+    ChapterHtmlSlimParser::endElement(&parser, "p");
+    return joined;
+  };
+  parser.beginParse();
+  EXPECT_EQ(wordsFor("text-transform: uppercase", "a ", "caf\u00e9 \u03c3\u03c2 stra\u00dfe \ud55c", " z"),
+            "a CAF\u00c9 \u03a3\u03a3 STRA\u00dfE \ud55c z");
+  EXPECT_EQ(wordsFor("text-transform: lowercase", "A ", "\u00c9T\u00c9 \u0416", " Z"), "A \u00e9t\u00e9 \u0436 Z");
+  // A word that started before the span is not capitalized again; leading punctuation is skipped.
+  EXPECT_EQ(wordsFor("text-transform: capitalize", "un", "able \u201cquoted it's", " end"),
+            "unable \u201cQuoted It's end");
+  parser.abortParse();
+}
+
+TEST_F(ChapterHtmlSlimParserTest, HeadingBlocksAreNotHyphenated) {
+  const XML_Char* noAttributes[] = {nullptr};
+  parser.hyphenationEnabled = true;
+
+  parser.beginParse();
+  ChapterHtmlSlimParser::startElement(&parser, "h2", noAttributes);
+  ChapterHtmlSlimParser::characterData(&parser, "Title ", 6);
+  ASSERT_NE(parser.currentTextBlock, nullptr);
+  EXPECT_FALSE(parser.currentTextBlock->isHyphenationEnabled());
+  // A line break inside the heading starts another block of the same heading.
+  ChapterHtmlSlimParser::startElement(&parser, "br", noAttributes);
+  ChapterHtmlSlimParser::endElement(&parser, "br");
+  ChapterHtmlSlimParser::characterData(&parser, "More ", 5);
+  EXPECT_FALSE(parser.currentTextBlock->isHyphenationEnabled());
+  ChapterHtmlSlimParser::endElement(&parser, "h2");
+
+  ChapterHtmlSlimParser::startElement(&parser, "p", noAttributes);
+  ChapterHtmlSlimParser::characterData(&parser, "Body ", 5);
+  ASSERT_NE(parser.currentTextBlock, nullptr);
+  EXPECT_TRUE(parser.currentTextBlock->isHyphenationEnabled());
+  ChapterHtmlSlimParser::endElement(&parser, "p");
+  parser.abortParse();
+}
+
 TEST_F(ChapterHtmlSlimParserTest, SpanWithHiddenAttributeShouldBeSkipped) {
   const XML_Char* attributes[] = {"hidden", "hidden", nullptr};
 

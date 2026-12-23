@@ -28,7 +28,7 @@ void installJapaneseFont();
 // Boot-time init split in two to preserve ordering: the net-health ring
 // starts before settings load; persisted Pocket state loads after them.
 void beginNetHealth();
-void loadPersistedState();
+void loadPersistedState(bool isX3);
 
 // Quick-resume wake: over the restored sleep frame, replace the bottom status
 // line with one full-width band (power glyph, progress dots, "Waking up") so

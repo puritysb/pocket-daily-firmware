@@ -2,6 +2,7 @@
 
 #include <BoardConfig.h>
 #include <HalClock.h>
+#include <HalFrontlight.h>
 #include <HalTiltSensor.h>
 #include <I18n.h>
 #include <SdCardFontRegistry.h>
@@ -23,56 +24,35 @@
 // Build the font family setting dynamically. When registry is non-null, SD card fonts
 // are appended after the built-in fonts. Otherwise only built-in fonts are listed.
 inline SettingInfo buildFontFamilySetting(const SdCardFontRegistry* registry) {
-  // Built-in font labels (StrId)
-  std::vector<StrId> enumValues = {StrId::STR_NOTO_SERIF, StrId::STR_NOTO_SANS};
-  // Runtime string labels for SD card fonts
-  std::vector<std::string> enumStringValues;
-
-  // Reserve: first CrossPointSettings::BUILTIN_FONT_COUNT entries use StrId, rest use strings
-  if (registry) {
-    const auto& families = registry->getFamilies();
-    enumStringValues.reserve(families.size());
-    std::transform(families.begin(), families.end(), std::back_inserter(enumStringValues),
-                   [](const SdCardFontFamilyInfo& f) { return f.name; });
-  }
-
-  // Capture the SD font count for the lambdas
-  const int sdFontCount = static_cast<int>(enumStringValues.size());
-
-  // Total option count = built-in + SD card families
-  // For the combined enumStringValues: we need all entries as strings (built-in names + SD names)
-  // The render code checks enumStringValues first, then enumValues. So we build enumStringValues
-  // with all options when SD fonts are present.
+  // The render code checks enumStringValues first, then enumValues, so with SD
+  // fonts present every option (built-in first) is listed as a string.
   std::vector<std::string> allStringValues;
-  if (sdFontCount > 0) {
+  if (registry && registry->getFamilyCount() > 0) {
+    const auto& families = registry->getFamilies();
+    allStringValues.reserve(CrossPointSettings::BUILTIN_FONT_COUNT + families.size());
     allStringValues.push_back(I18N.get(StrId::STR_NOTO_SERIF));
     allStringValues.push_back(I18N.get(StrId::STR_NOTO_SANS));
-    allStringValues.insert(allStringValues.end(), enumStringValues.begin(), enumStringValues.end());
+    std::transform(families.begin(), families.end(), std::back_inserter(allStringValues),
+                   [](const SdCardFontFamilyInfo& f) { return f.name; });
   }
 
   SettingInfo s;
   s.nameId = StrId::STR_FONT_FAMILY;
   s.type = SettingType::ENUM;
-  s.enumValues = std::move(enumValues);
+  s.enumValues = {StrId::STR_NOTO_SERIF, StrId::STR_NOTO_SANS};
   s.enumStringValues = std::move(allStringValues);
   s.key = "fontFamily";
   s.category = StrId::STR_CAT_READER;
   s.inTextSettings = true;  // matches the static font-family entry it replaces
 
-  // Capture registry families by copy for the lambdas
-  std::vector<std::string> sdFamilyNames;
-  if (registry) {
-    const auto& families = registry->getFamilies();
-    sdFamilyNames.reserve(families.size());
-    std::transform(families.begin(), families.end(), std::back_inserter(sdFamilyNames),
-                   [](const SdCardFontFamilyInfo& f) { return f.name; });
-  }
-
-  s.valueGetter = [sdFamilyNames]() -> uint8_t {
+  // The lambdas read the registry instead of copying the names: it is only
+  // rescanned while no list built from it is in use, so the indexes match.
+  s.valueGetter = [registry]() -> uint8_t {
     // If an SD card font is selected, find its index
-    if (SETTINGS.sdFontFamilyName[0] != '\0') {
-      for (int i = 0; i < static_cast<int>(sdFamilyNames.size()); i++) {
-        if (sdFamilyNames[i] == SETTINGS.sdFontFamilyName) {
+    if (registry && SETTINGS.sdFontFamilyName[0] != '\0') {
+      const auto& families = registry->getFamilies();
+      for (size_t i = 0; i < families.size(); i++) {
+        if (families[i].name == SETTINGS.sdFontFamilyName) {
           return static_cast<uint8_t>(CrossPointSettings::BUILTIN_FONT_COUNT + i);
         }
       }
@@ -81,14 +61,15 @@ inline SettingInfo buildFontFamilySetting(const SdCardFontRegistry* registry) {
     return SETTINGS.fontFamily < CrossPointSettings::BUILTIN_FONT_COUNT ? SETTINGS.fontFamily : 0;
   };
 
-  s.valueSetter = [sdFamilyNames](uint8_t v) {
+  s.valueSetter = [registry](uint8_t v) {
     if (v < CrossPointSettings::BUILTIN_FONT_COUNT) {
       SETTINGS.fontFamily = v;
       SETTINGS.sdFontFamilyName[0] = '\0';
-    } else {
-      int sdIdx = v - CrossPointSettings::BUILTIN_FONT_COUNT;
-      if (sdIdx < static_cast<int>(sdFamilyNames.size())) {
-        strncpy(SETTINGS.sdFontFamilyName, sdFamilyNames[sdIdx].c_str(), sizeof(SETTINGS.sdFontFamilyName) - 1);
+    } else if (registry) {
+      const size_t sdIdx = v - CrossPointSettings::BUILTIN_FONT_COUNT;
+      const auto& families = registry->getFamilies();
+      if (sdIdx < families.size()) {
+        strncpy(SETTINGS.sdFontFamilyName, families[sdIdx].name.c_str(), sizeof(SETTINGS.sdFontFamilyName) - 1);
         SETTINGS.sdFontFamilyName[sizeof(SETTINGS.sdFontFamilyName) - 1] = '\0';
       }
     }
@@ -104,8 +85,8 @@ inline SettingInfo buildFontFamilySetting(const SdCardFontRegistry* registry) {
 // toJson/fromJson — the generic loop skips dynamic entries), while the ENUM
 // contract shared with the web UI stays index-based.
 inline SettingInfo buildFontSizeSetting(const SdCardFontRegistry* registry) {
-  // Captured by copy: getSettingsList() returns by value and the lambdas outlive
-  // this call, so they must not reference the registry.
+  // Captured by copy so the indexes keep matching the option labels built here,
+  // even if the family changes later.
   const std::vector<uint8_t> sizes = readerFontPointSizes(registry, SETTINGS.sdFontFamilyName);
 
   // "pt" is deliberately not translated — see the matching note in
@@ -139,11 +120,17 @@ inline SettingInfo buildFontSizeSetting(const SdCardFontRegistry* registry) {
   return s;
 }
 
+inline constexpr char DICTIONARY_SETTING_KEY[] = "dictionaryName";
+
 // Build the dictionary selection setting dynamically from the folders discovered
 // under /dictionaries. "None" plus one option per dictionary; the selected folder
 // name persists in SETTINGS.dictionaryName (saved/loaded manually in
 // CrossPointSettings::toJson/fromJson — the generic loop skips dynamic entries).
 inline SettingInfo buildDictionarySetting(const std::vector<DictionaryEntry>& dictionaries) {
+  // Every listed folder name must fit the settings field whole: a name stored
+  // cut short no longer names a folder, so its dictionary is never found.
+  static_assert(sizeof(CrossPointSettings::dictionaryName) >= DictionaryRegistry::MAX_NAME_BYTES,
+                "dictionaryName must hold any folder name DictionaryRegistry lists");
   std::vector<std::string> folderNames;
   folderNames.reserve(dictionaries.size());
   std::transform(dictionaries.begin(), dictionaries.end(), std::back_inserter(folderNames),
@@ -151,18 +138,16 @@ inline SettingInfo buildDictionarySetting(const std::vector<DictionaryEntry>& di
 
   SettingInfo s;
   s.nameId = StrId::STR_DICTIONARY;
-  s.key = "dictionaryName";
+  s.key = DICTIONARY_SETTING_KEY;  // web settings API; persisted by name, not by the generic loop
   s.type = SettingType::ENUM;
   s.enumStringValues.reserve(folderNames.size() + 1);
-  s.enumStringValues.push_back(I18N.get(StrId::STR_NONE_OPT));
+  s.enumStringValues.push_back(I18N.get(folderNames.empty() ? StrId::STR_INSTALL_DICT : StrId::STR_NONE_OPT));
   s.enumStringValues.insert(s.enumStringValues.end(), folderNames.begin(), folderNames.end());
   s.category = StrId::STR_CAT_READER;
 
   s.valueGetter = [folderNames]() -> uint8_t {
     for (size_t i = 0; i < folderNames.size(); i++) {
-      // Compare within the settings field capacity: an over-long folder name is
-      // stored truncated, and must still match its list entry.
-      if (strncmp(folderNames[i].c_str(), SETTINGS.dictionaryName, sizeof(SETTINGS.dictionaryName) - 1) == 0) {
+      if (folderNames[i] == SETTINGS.dictionaryName) {
         return static_cast<uint8_t>(i + 1);
       }
     }
@@ -212,6 +197,89 @@ inline SettingInfo readerHoldSetting() {
       "longPressMenuFunction", StrId::STR_CAT_CONTROLS);
 }
 
+struct ShortPowerButtonOption {
+  StrId label;
+  uint8_t value;
+};
+
+// Menu order differs from the persisted enum order, so map by value.
+inline std::vector<ShortPowerButtonOption> shortPowerButtonOptions() {
+  // OK and power are one key: a click selects and a hold sleeps, so only
+  // Confirm (stored as Ignore) and Sleep can take effect.
+  if (BoardConfig::ACTIVE.inputStyle == BoardConfig::InputStyle::DigitalConfirmPowerHold) {
+    return {{StrId::STR_CONFIRM, CrossPointSettings::IGNORE}, {StrId::STR_SLEEP, CrossPointSettings::SLEEP}};
+  }
+  std::vector<ShortPowerButtonOption> options = {{StrId::STR_IGNORE, CrossPointSettings::IGNORE},
+                                                 {StrId::STR_SLEEP, CrossPointSettings::SLEEP},
+                                                 {StrId::STR_PAGE_TURN, CrossPointSettings::PAGE_TURN},
+                                                 {StrId::STR_FORCE_REFRESH, CrossPointSettings::FORCE_REFRESH},
+                                                 {StrId::STR_FOOTNOTES, CrossPointSettings::FOOTNOTES}};
+  options.reserve(CrossPointSettings::SHORT_PWRBTN_COUNT);
+  if (BoardConfig::hasTouch()) {
+    options.push_back({StrId::STR_CONFIRM, CrossPointSettings::PWR_CONFIRM});
+  } else {
+    options.push_back({StrId::STR_SAVE_CLIPPING, CrossPointSettings::CREATE_CLIPPING});
+  }
+  // Touch boards without a home key have no button for these shortcuts; the
+  // EEGO A4 offers them on the power button as well.
+  if (BoardConfig::hasTouch() && (!BoardConfig::hasHomeKey() || BoardConfig::isEegoA4())) {
+    options.push_back({StrId::STR_BOOKMARK_OPTION, CrossPointSettings::PWR_BOOKMARK});
+    options.push_back({StrId::STR_KOSYNC, CrossPointSettings::PWR_SYNC});
+    options.push_back({StrId::STR_READER_MENU, CrossPointSettings::PWR_READER_MENU});
+  }
+  return options;
+}
+
+inline std::vector<StrId> buildShortPowerButtonValues() {
+  std::vector<StrId> values;
+  for (const auto& option : shortPowerButtonOptions()) values.push_back(option.label);
+  return values;
+}
+
+inline uint8_t shortPowerButtonDisplayValue() {
+  const auto options = shortPowerButtonOptions();
+  for (size_t i = 0; i < options.size(); i++) {
+    if (options[i].value == SETTINGS.shortPwrBtn) return static_cast<uint8_t>(i);
+  }
+  return CrossPointSettings::IGNORE;
+}
+
+inline void setShortPowerButtonFromDisplayValue(const uint8_t displayValue) {
+  const auto options = shortPowerButtonOptions();
+  SETTINGS.shortPwrBtn = displayValue < options.size() ? options[displayValue].value : CrossPointSettings::IGNORE;
+}
+
+inline SettingInfo buildShortPowerButtonSetting() {
+  return SettingInfo::DynamicEnum(StrId::STR_SHORT_PWR_BTN, buildShortPowerButtonValues(), shortPowerButtonDisplayValue,
+                                  setShortPowerButtonFromDisplayValue, "shortPwrBtn", StrId::STR_CAT_CONTROLS);
+}
+
+inline std::vector<ShortPowerButtonOption> doublePowerButtonOptions() {
+  auto options = shortPowerButtonOptions();
+  if (Frontlight.present()) options.push_back({StrId::STR_FRONTLIGHT, CrossPointSettings::PWR_FRONTLIGHT});
+  return options;
+}
+
+inline SettingInfo buildDoublePowerButtonSetting() {
+  std::vector<StrId> labels;
+  labels.reserve(CrossPointSettings::SHORT_PWRBTN_COUNT);
+  for (const auto& option : doublePowerButtonOptions()) labels.push_back(option.label);
+  return SettingInfo::DynamicEnum(
+      StrId::STR_POWER_DOUBLE_CLICK, std::move(labels),
+      []() -> uint8_t {
+        const auto options = doublePowerButtonOptions();
+        for (size_t i = 0; i < options.size(); ++i) {
+          if (options[i].value == SETTINGS.doublePwrBtn) return static_cast<uint8_t>(i);
+        }
+        return 0;
+      },
+      [](uint8_t value) {
+        const auto options = doublePowerButtonOptions();
+        SETTINGS.doublePwrBtn = value < options.size() ? options[value].value : CrossPointSettings::IGNORE;
+      },
+      "doublePwrBtn", StrId::STR_CAT_CONTROLS);
+}
+
 inline std::vector<StrId> homeThemeValues() {
   static constexpr StrId VALUES[] = {StrId::STR_THEME_CLASSIC, StrId::STR_THEME_LYRA, StrId::STR_THEME_LYRA_EXTENDED,
                                      StrId::STR_THEME_ROUNDEDRAFF, StrId::STR_THEME_COVER_GRID};
@@ -248,6 +316,12 @@ inline const std::vector<SettingInfo>& getBaseSettingsList() {
 
     std::vector<SettingInfo> v = {
         // --- Display ---
+        SettingInfo::Enum(StrId::STR_HOME_CLOCK_STYLE, &CrossPointSettings::homeClockStyle,
+                          {StrId::STR_CLOCK_NUMERALS, StrId::STR_CLOCK_DIAL, StrId::STR_CLOCK_FLIP}, "homeClockStyle",
+                          StrId::STR_CAT_DISPLAY),
+        SettingInfo::Enum(StrId::STR_HOME_HEADER_TIME, &CrossPointSettings::homeHeaderTime,
+                          {StrId::STR_CLOCK_DST_AUTO, StrId::STR_STATE_ON, StrId::STR_STATE_OFF}, "homeHeaderTime",
+                          StrId::STR_CAT_DISPLAY),
         SettingInfo::Enum(StrId::STR_SLEEP_SCREEN, &CrossPointSettings::sleepScreen, std::move(sleepScreenValues),
                           "sleepScreen", StrId::STR_CAT_DISPLAY),
         SettingInfo::Enum(StrId::STR_SLEEP_COVER_MODE, &CrossPointSettings::sleepScreenCoverMode,
@@ -364,52 +438,18 @@ inline const std::vector<SettingInfo>& getBaseSettingsList() {
                           StrId::STR_CAT_CONTROLS),
         SettingInfo::Toggle(StrId::STR_FRONT_BTN_FOLLOW_ORIENTATION, &CrossPointSettings::frontButtonFollowOrientation,
                             "frontButtonFollowOrientation", StrId::STR_CAT_CONTROLS),
+        SettingInfo::Toggle(StrId::STR_SIDE_BTN_FOLLOW_ORIENTATION, &CrossPointSettings::sideButtonFollowOrientation,
+                            "sideButtonFollowOrientation", StrId::STR_CAT_CONTROLS),
         SettingInfo::Enum(StrId::STR_LONG_PRESS_BEHAVIOR, &CrossPointSettings::longPressButtonBehavior,
                           {StrId::STR_LONG_PRESS_BEHAVIOR_OFF, StrId::STR_LONG_PRESS_BEHAVIOR_SKIP,
                            StrId::STR_LONG_PRESS_BEHAVIOR_ORIENTATION},
                           "longPressButtonBehavior", StrId::STR_CAT_CONTROLS),
         readerHoldSetting(),
-        // Erased below unless the board is an X4 Pro.
-        SettingInfo::Toggle(StrId::STR_DBL_CLICK_PWR_LIGHT, &CrossPointSettings::doubleClickPwrLight,
-                            "doubleClickPwrLight", StrId::STR_CAT_CONTROLS),
-#if FREEINK_CAP_TOUCH
-        BoardConfig::hasHomeKey()
-            ? SettingInfo::Enum(StrId::STR_SHORT_PWR_BTN, &CrossPointSettings::shortPwrBtn,
-                                {StrId::STR_IGNORE, StrId::STR_SLEEP, StrId::STR_PAGE_TURN, StrId::STR_FORCE_REFRESH,
-                                 StrId::STR_FOOTNOTES, StrId::STR_CONFIRM},
-                                "shortPwrBtn", StrId::STR_CAT_CONTROLS)
-            : SettingInfo::DynamicEnum(
-                  StrId::STR_SHORT_PWR_BTN,
-                  {StrId::STR_IGNORE, StrId::STR_SLEEP, StrId::STR_PAGE_TURN, StrId::STR_FORCE_REFRESH,
-                   StrId::STR_FOOTNOTES, StrId::STR_CONFIRM, StrId::STR_BOOKMARK_OPTION, StrId::STR_KOSYNC,
-                   StrId::STR_READER_MENU},
-                  []() -> uint8_t {
-                    const uint8_t v = SETTINGS.shortPwrBtn;
-                    return v >= 7 ? v - 1 : v;
-                  },
-                  [](uint8_t i) {
-                    if (i < 9) SETTINGS.shortPwrBtn = i >= 6 ? i + 1 : i;
-                  },
-                  "shortPwrBtn", StrId::STR_CAT_CONTROLS),
-#else
-        SettingInfo::DynamicEnum(
-            StrId::STR_SHORT_PWR_BTN,
-            {StrId::STR_IGNORE, StrId::STR_SLEEP, StrId::STR_PAGE_TURN, StrId::STR_FORCE_REFRESH, StrId::STR_FOOTNOTES,
-             StrId::STR_SAVE_CLIPPING},
-            []() -> uint8_t {
-              return SETTINGS.shortPwrBtn == CrossPointSettings::CREATE_CLIPPING ? 5 : SETTINGS.shortPwrBtn;
-            },
-            [](uint8_t i) {
-              if (i <= 5) SETTINGS.shortPwrBtn = i == 5 ? static_cast<uint8_t>(CrossPointSettings::CREATE_CLIPPING) : i;
-            },
-            "shortPwrBtn", StrId::STR_CAT_CONTROLS),
-#endif
+        buildShortPowerButtonSetting(),
         // Erased below unless the QMI8658 IMU is present (X3).
         SettingInfo::Enum(StrId::STR_TILT_PAGE_TURN, &CrossPointSettings::tiltPageTurn,
                           {StrId::STR_STATE_OFF, StrId::STR_NORMAL, StrId::STR_INVERTED}, "tiltPageTurn",
                           StrId::STR_CAT_CONTROLS),
-        SettingInfo::Toggle(StrId::STR_PWR_BTN_FOOTNOTE_BACK, &CrossPointSettings::pwrBtnFootnoteBack,
-                            "pwrBtnFootnoteBack", StrId::STR_CAT_CONTROLS),
         SettingInfo::Toggle(StrId::STR_BACK_SHORT_TO_FILE_BROWSER, &CrossPointSettings::backShortToFileBrowser,
                             "backShortToFileBrowser", StrId::STR_CAT_CONTROLS),
 
@@ -431,8 +471,12 @@ inline const std::vector<SettingInfo>& getBaseSettingsList() {
                             StrId::STR_CAT_SYSTEM),
         SettingInfo::Toggle(StrId::STR_SHOW_HIDDEN_FILES, &CrossPointSettings::showHiddenFiles, "showHiddenFiles",
                             StrId::STR_CAT_SYSTEM),
+        SettingInfo::Toggle(StrId::STR_SHOW_FILE_EXTENSIONS, &CrossPointSettings::showFileExtensions,
+                            "showFileExtensions", StrId::STR_CAT_SYSTEM),
         SettingInfo::Toggle(StrId::STR_LIBRARY_USE_METADATA, &CrossPointSettings::libraryUseMetadata,
                             "libraryUseMetadata", StrId::STR_CAT_SYSTEM),
+        SettingInfo::Toggle(StrId::STR_LIBRARY_RECENT_OPENED_ONLY, &CrossPointSettings::libraryRecentOpenedOnly,
+                            "libraryRecentOpenedOnly", StrId::STR_CAT_SYSTEM),
         SettingInfo::Toggle(StrId::STR_REMOVE_READ_FROM_RECENTS, &CrossPointSettings::removeReadBooksFromRecents,
                             "removeReadBooksFromRecents", StrId::STR_CAT_SYSTEM),
         SettingInfo::Toggle(StrId::STR_MOVE_FINISHED_TO_READ, &CrossPointSettings::moveFinishedToReadFolder,
@@ -445,7 +489,8 @@ inline const std::vector<SettingInfo>& getBaseSettingsList() {
         // OPDS download filename format: persisted + web-exposed, category-less so it
         // is hidden from the on-device Settings screen (cycled from the OPDS UI).
         SettingInfo::Enum(StrId::STR_OPDS_FILENAME_FORMAT, &CrossPointSettings::opdsFilenameFormat,
-                          {StrId::STR_FMT_AUTHOR_TITLE, StrId::STR_FMT_TITLE_AUTHOR, StrId::STR_FMT_TITLE},
+                          {StrId::STR_FMT_AUTHOR_TITLE, StrId::STR_FMT_TITLE_AUTHOR, StrId::STR_FMT_TITLE,
+                           StrId::STR_FMT_SERVER_FILENAME},
                           "opdsFilenameFormat"),
 
         // Frontlight quick-panel state: persisted and web-exposed, but hidden
@@ -549,24 +594,6 @@ inline const std::vector<SettingInfo>& getBaseSettingsList() {
         SettingInfo::Toggle(StrId::STR_CLOCK_SYNCED, &CrossPointSettings::clockHasBeenSynced, "clockHasBeenSynced",
                             StrId::STR_CUSTOMISE_STATUS_BAR),
     };
-    // Erasing keeps the list at its initial allocation; inserting into a full
-    // vector would reallocate it at double capacity for the process lifetime.
-    const auto eraseEntry = [&v](const StrId nameId) {
-      v.erase(std::find_if(v.begin(), v.end(), [nameId](const SettingInfo& s) { return s.nameId == nameId; }));
-    };
-    // Double-click power frontlight shortcut only exists on the X4 Pro.
-    if (!BoardConfig::isX4Pro()) eraseEntry(StrId::STR_DBL_CLICK_PWR_LIGHT);
-#if FREEINK_CAP_TOUCH
-    // OK and power are one key: a click selects and a hold sleeps, so only
-    // Confirm (stored as Ignore) and Sleep can take effect.
-    if (BoardConfig::ACTIVE.inputStyle == BoardConfig::InputStyle::DigitalConfirmPowerHold) {
-      const auto power =
-          std::find_if(v.begin(), v.end(), [](const SettingInfo& s) { return s.nameId == StrId::STR_SHORT_PWR_BTN; });
-      if (power != v.end()) power->enumValues = {StrId::STR_CONFIRM, StrId::STR_SLEEP};
-    }
-#endif
-    // Tilt page turn needs the QMI8658 IMU (X3).
-    if (!halTiltSensor.isAvailable()) eraseEntry(StrId::STR_TILT_PAGE_TURN);
     return v;
   }();
 
@@ -580,6 +607,36 @@ inline const std::vector<SettingInfo>& getBaseSettingsList() {
 inline std::vector<SettingInfo> getSettingsList(const SdCardFontRegistry* registry = nullptr,
                                                 const std::vector<DictionaryEntry>* dictionaries = nullptr) {
   std::vector<SettingInfo> v = getBaseSettingsList();
+  // Runtime hardware probes (frontlight, IMU, RTC) run after initial settings
+  // load, so hide unavailable rows here while keeping their persisted keys in
+  // getBaseSettingsList().
+  v.erase(std::remove_if(v.begin(), v.end(),
+                         [](const SettingInfo& s) {
+                           switch (s.nameId) {
+                             case StrId::STR_RESTORE_LIGHT_ON_WAKE:
+                             case StrId::STR_BRIGHTNESS:
+                             case StrId::STR_FRONTLIGHT:
+                               return !Frontlight.present();
+                             case StrId::STR_WARMTH:
+                               return !Frontlight.present() || !Frontlight.hasColorTemperature();
+                             case StrId::STR_TILT_PAGE_TURN:
+                               return !halTiltSensor.isAvailable();
+                             case StrId::STR_CLOCK:
+                             case StrId::STR_CLOCK_FORMAT:
+                             case StrId::STR_TIMEZONE:
+                             case StrId::STR_CLOCK_DST:
+                             case StrId::STR_CLOCK_IN_HEADER:
+                             case StrId::STR_CLOCK_SYNCED:
+                               return !halClock.isAvailable();
+                             case StrId::STR_SUNLIGHT_FADING_FIX:
+                               return !CrossPointSettings::fadingFixSupported();
+                             case StrId::STR_LONG_PRESS_MENU:
+                               return BoardConfig::hasTouch();
+                             default:
+                               return false;
+                           }
+                         }),
+          v.end());
   if (!BoardConfig::hasTouch()) {
     // The reader menu style stays available on button boards (the toolbar
     // chrome is button-navigable); only the touch controls are hidden.
@@ -600,21 +657,25 @@ inline std::vector<SettingInfo> getSettingsList(const SdCardFontRegistry* regist
                            [](const SettingInfo& s) { return s.nameId == StrId::STR_SHOW_READER_MENU; }),
             v.end());
   }
+  if (BoardConfig::hasTouch()) {
+    v.erase(std::remove_if(v.begin(), v.end(),
+                           [](const SettingInfo& s) {
+                             return s.nameId == StrId::STR_FRONT_BTN_FOLLOW_ORIENTATION ||
+                                    s.nameId == StrId::STR_BACK_SHORT_TO_FILE_BROWSER;
+                           }),
+            v.end());
+  }
+  if (CrossPointSettings::hasPowerDoubleClick()) {
+    auto it =
+        std::find_if(v.begin(), v.end(), [](const SettingInfo& s) { return s.nameId == StrId::STR_SHORT_PWR_BTN; });
+    v.insert(it, buildDoublePowerButtonSetting());
+  }
   if (BoardConfig::hasHomeKey()) {
     v.reserve(v.size() + 3);
     for (unsigned i = 0; i < 3; ++i) {
       v.push_back(SettingInfo::StaticEnum(home_button::GESTURE_LABELS[i], home_button::FIELDS[i],
                                           home_button::ACTION_LABELS, home_button::KEYS[i], StrId::STR_CAT_CONTROLS));
     }
-  }
-  if (BoardConfig::hasTouch()) {
-    v.erase(std::remove_if(v.begin(), v.end(),
-                           [](const SettingInfo& s) {
-                             return s.nameId == StrId::STR_FRONT_BTN_FOLLOW_ORIENTATION ||
-                                    s.nameId == StrId::STR_SUNLIGHT_FADING_FIX ||
-                                    s.nameId == StrId::STR_BACK_SHORT_TO_FILE_BROWSER;
-                           }),
-            v.end());
   }
   if (registry && registry->getFamilyCount() > 0) {
     auto it = std::find_if(v.begin(), v.end(), [](const SettingInfo& s) { return s.nameId == StrId::STR_FONT_FAMILY; });
@@ -630,7 +691,7 @@ inline std::vector<SettingInfo> getSettingsList(const SdCardFontRegistry* regist
       *it = buildFontSizeSetting(registry);
     }
   }
-  if (dictionaries && !dictionaries->empty()) {
+  if (dictionaries) {
     // Insert at the end of the Reader category (just before the first Controls entry).
     auto it =
         std::find_if(v.begin(), v.end(), [](const SettingInfo& s) { return s.category == StrId::STR_CAT_CONTROLS; });

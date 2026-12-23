@@ -27,6 +27,7 @@ def apply_storage_patch(project: Path) -> str:
 if "Import" in globals():
     Import("env")  # noqa: F821 - PlatformIO/SCons
     print("Input trace SDK patch: " + apply_sdk_patch(Path(env["PROJECT_DIR"]), "input_trace_sdk.patch"))  # noqa: F821
+    print("A4 display SDK patch: " + apply_sdk_patch(Path(env["PROJECT_DIR"]), "a4_display_sdk.patch"))  # noqa: F821
     print("Storage SDK patch: " + apply_storage_patch(Path(env["PROJECT_DIR"])))  # noqa: F821
 
 elif __name__ == "__main__":

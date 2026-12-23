@@ -21,7 +21,7 @@ in `EpubReaderActivity.cpp` also attempts to move the cache to preserve progress
 |---|---|
 | `book.bin` | `BOOK_CACHE_VERSION` in `BookMetadataCache.cpp` (currently **128**, fork-private) |
 | `section.bin` — incremental upstream baseline | **44** (CrossPoint 1.6.5) |
-| `section.bin` — **this fork** | **141** |
+| `section.bin` — **this fork** | **143** |
 
 The fork's section format differs from upstream's (incremental trailer, page text offsets); it numbers itself in the **reserved 128–255
 range** rather than `upstream + 1`. Upstream keeps incrementing 27→28→…; a
@@ -76,7 +76,17 @@ v139 rebuilds layouts whose reader font was evicted while drawing a chapter titl
 
 v141 rebuilds complex-script line breaks and advances. Record bytes are unchanged.
 
-The next fork-specific finalized format must use `141`, not an upstream version number or
+v142 rebuilds layouts for the CrossPoint 2.1.0 layout fixes: unhyphenated headings (#4442),
+closing punctuation kept after dashes and guillemets (#4732), TrueType advances truncated
+to 12.4 (#4431) and the status bar added to the bottom margin (#4444). Record bytes are
+unchanged.
+
+v143 rebuilds layouts because words are split after dashes (#3883), CSS `text-transform` is
+applied to the stored words (#4712), and page offsets count composed accents and dropped
+U+FEFF characters. No record fields changed. `CssParser::CSS_CACHE_VERSION` moved from 12 to
+the fork-private 128 for the added `text-transform` byte.
+
+The next fork-specific finalized format must use `144`, not an upstream version number or
 the `0xFF` partial sentinel.
 
 ## What else invalidates a cache

@@ -62,7 +62,7 @@
 #include "pocket_daily/dev/ScreenCapture.h"
 #include "pocket_daily/home/ShelfCover.h"
 #include "pocket_daily/nearby_sync/KeyboardRemote.h"
-#if defined(POCKET_READER_TOOLS) && FREEINK_DEVICE_STICKY
+#if defined(POCKET_READER_TOOLS)
 #include "activities/pocket_daily/StickyAiActivity.h"
 #endif
 #include "pocket_daily/clippings/ClippingFile.h"
@@ -177,6 +177,7 @@ void moveFinishedBookToReadFolder(const std::string& srcPath, const std::string&
 EpubReaderActivity::~EpubReaderActivity() {
   Pocket::KeyboardRemote::stop();
   flushPendingProgress(/*fromLoop=*/false);
+  if (epub) PocketDaily::ReadingLog::flush(readingInterval, std::time(nullptr), epub->getTitle().c_str());
   layoutAhead.reset();
   PocketDaily::ReaderPerf::close();
   ImageBlock::setExtractor(nullptr, nullptr);
@@ -247,15 +248,16 @@ bool EpubReaderActivity::loadBook() {
   epub->setupCacheDir();
   // Direct opens can bypass the library grid. Use loaded OPF metadata once,
   // outside rendering. Missing artwork must never prevent reading.
-  epub->generateThumbBmp(PocketDaily::Home::SHELF_THUMB_HEIGHT);
-  epub->generateThumbBmp(PocketDaily::Home::HOME_THUMB_HEIGHT);
+  PocketDaily::Home::preparePanelCover(epub->getPath(), epub.get());
 
+  bool progressLoaded = false;
   HalFile f;
   if (Storage.openFileForRead("ERS", epub->getCachePath() + "/progress.bin", f)) {
     uint8_t data[ReaderProgressCodec::EXTENDED_SIZE + 1]{};
     const size_t size = f.read(data, sizeof(data));
     ReaderProgressCodec::Position position;
     if (ReaderProgressCodec::decode(data, size, position)) {
+      progressLoaded = true;
       currentSpineIndex = position.spine;
       nextPageNumber = position.page;
       cachedSpineIndex = currentSpineIndex;
@@ -264,7 +266,9 @@ bool EpubReaderActivity::loadBook() {
     }
   }
 
-  if (currentSpineIndex == 0) {
+  // Only a book with no saved position starts at the text reference; a reader
+  // who paged back into spine 0 stays there.
+  if (!progressLoaded && currentSpineIndex == 0) {
     int textSpineIndex = epub->getSpineIndexForTextReference();
     if (textSpineIndex != 0) {
       currentSpineIndex = textSpineIndex;
@@ -390,7 +394,7 @@ void EpubReaderActivity::openTextSelection(const int initialTouchX, const int in
   ctx.initialTouchX = initialTouchX;
   ctx.initialTouchY = initialTouchY;
   ctx.allowClipping = !requireDictionary;
-#if defined(POCKET_READER_TOOLS) && FREEINK_DEVICE_STICKY
+#if defined(POCKET_READER_TOOLS)
   ctx.allowAskAi = true;
 #endif
 
@@ -403,7 +407,7 @@ void EpubReaderActivity::openTextSelection(const int initialTouchX, const int in
       if (clip.action == ClippingResult::Action::Clip && !clip.text.empty()) {
         saveClipping(clip.text);
       }
-#if defined(POCKET_READER_TOOLS) && FREEINK_DEVICE_STICKY
+#if defined(POCKET_READER_TOOLS)
       if (clip.action == ClippingResult::Action::AskAi && epub && section) {
         PocketDaily::StickyAiActivity::Context aiCtx;
         aiCtx.isBookMode = true;
@@ -420,7 +424,9 @@ void EpubReaderActivity::openTextSelection(const int initialTouchX, const int in
             static_cast<uint8_t>(clampPercent(static_cast<int>(currentSpineInfo().bookProgress(frac) * 100.0f + 0.5f)));
         aiCtx.xpointer = ProgressMapper::toSavedProgress(epub, getCurrentPosition()).xpath;
         aiCtx.selectedText = clip.text;
+#if FREEINK_DEVICE_STICKY
         aiCtx.pageExcerpt = section->getTextFromSectionFile();
+#endif
         auto ai = makeUniqueNoThrow<PocketDaily::StickyAiActivity>(renderer, mappedInput, std::move(aiCtx));
         if (ai) {
           startActivityForResult(std::move(ai), [this](const ActivityResult&) { requestUpdate(); });
@@ -547,6 +553,22 @@ void EpubReaderActivity::loop() {
     return;
   }
 
+  if (millis() - lastReadingCheck >= 1000 && !RenderLock::peek()) {
+    lastReadingCheck = millis();
+    const auto now = static_cast<uint32_t>(std::time(nullptr));
+    const bool pageChanged = lastRenderDoneMs && observedPage != lastRenderDoneMs;
+    const bool idle = readingInterval.end && now >= readingInterval.end && now - readingInterval.end >= 120;
+    if (readingInterval.due(now)) {
+      const auto lastPage = readingInterval.end;
+      PocketDaily::ReadingLog::flush(readingInterval, now, epub->getTitle().c_str());
+      if (!idle && now >= lastPage) readingInterval = {now, lastPage};
+    }
+    if (pageChanged && overlay == Overlay::None) {
+      observedPage = lastRenderDoneMs;
+      readingInterval.page(now);
+    }
+  }
+
   if (Pocket::KeyboardRemote::active() && (mappedInput.wasAnyPressed() || mappedInput.wasAnyReleased())) {
     Pocket::KeyboardRemote::stop();  // physical controls reclaim the renderer
   }
@@ -647,10 +669,14 @@ void EpubReaderActivity::loop() {
         lastRenderCompleteMs != 0 && millis() - lastRenderCompleteMs > IDLE_PREWARM_DEBOUNCE_MS &&
         ESP.getFreeHeap() > RENDER_MIN_FREE_HEAP && ESP.getMaxAllocHeap() > BACKGROUND_BUILD_MIN_MAX_ALLOC &&
         (idlePrewarmSpine != currentSpineIndex || idlePrewarmPage != section->currentPage)) {
+      // Look ahead in the direction the reader last moved; page 0 (a chapter jump) reads forward.
+      const bool backward = section->currentPage > 0 &&
+                            (currentSpineIndex < idlePrewarmSpine ||
+                             (currentSpineIndex == idlePrewarmSpine && section->currentPage < idlePrewarmPage));
       idlePrewarmSpine = currentSpineIndex;
       idlePrewarmPage = section->currentPage;
-      const int nextPage = section->currentPage + 1;
-      if (nextPage < static_cast<int>(section->pageCount)) {
+      const int nextPage = backward ? section->currentPage - 1 : section->currentPage + 1;
+      if (nextPage >= 0 && nextPage < static_cast<int>(section->pageCount)) {
         if (const auto p = section->loadPage(nextPage)) {
           if (auto* fcm = renderer.getFontCacheManager()) {
             const auto t0 = millis();
@@ -1744,10 +1770,9 @@ void EpubReaderActivity::renderBook() {
   if (automaticPageTurnActive &&
       (statusBarHeight == 0 || statusBarHeight == UITheme::getInstance().getProgressBarHeight())) {
     orientedMarginBottom +=
-        std::max(SETTINGS.screenMargin,
-                 static_cast<uint8_t>(statusBarHeight + UITheme::getInstance().getMetrics().statusBarVerticalMargin));
+        SETTINGS.screenMargin + statusBarHeight + UITheme::getInstance().getMetrics().statusBarVerticalMargin;
   } else {
-    orientedMarginBottom += std::max(SETTINGS.screenMargin, statusBarHeight);
+    orientedMarginBottom += SETTINGS.screenMargin + statusBarHeight;
   }
 
   const uint16_t viewportWidth = renderer.getScreenWidth() - orientedMarginLeft - orientedMarginRight;
@@ -1889,15 +1914,21 @@ void EpubReaderActivity::renderBook() {
             showBuildError();
             return;
           }
+          // The on-disk map cannot change during the build, so read it once.
+          const bool anchorOnDisk = anchorJump && section->findAnchor(pendingAnchor).has_value();
           while (!section->isBuildComplete() &&
-                 (anchorJump ? !section->findAnchor(pendingAnchor) : static_cast<int>(section->pageCount) <= target)) {
-            // Anchor jump: build until the anchor's page is laid out (usually page 0), checking a
-            // partial's on-disk anchor map too so an already-indexed anchor resolves immediately.
+                 (anchorJump ? !anchorOnDisk && !section->findAnchorDuringBuild(pendingAnchor)
+                             : static_cast<int>(section->pageCount) <= target)) {
+            // Anchor jump: build until the anchor's page is laid out (usually page 0). A partial's
+            // on-disk anchor map was checked above, so an already-indexed anchor resolves immediately.
             // Otherwise: build until the target page exists. loop() builds the rest behind it.
             if (landing && landingCancelled.load()) {
               cancelLanding();
               return;
             }
+            // The render lock is held for the whole build, so the main loop
+            // cannot power the EEGO A4 panel down; left powered it fuzzes.
+            if (BoardConfig::isEegoA4()) display.controllerIdle();
             if (!section->buildSomeMore(BUILD_PAGES_PER_CHUNK)) {
               LOG_ERR("ERS", "Failed during incremental section build");
               showBuildError();
@@ -2202,6 +2233,7 @@ void EpubReaderActivity::renderBook() {
     // The page just re-rendered under the overlay: refresh the snapshot that
     // backs panel->toolbar restores (any previous copy is stale).
     overlayPageStored = renderer.storeBwBuffer();
+    ++overlayPaintsAfterRender;
     renderOverlay();
     // An open option picker rides on top of the freshly drawn panel.
     if (overlayPopup.isActive()) overlayPopup.render(renderer);
@@ -2424,7 +2456,13 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int or
   if (Pocket::KeyboardRemote::streaming())
     return ReaderPageRenderer::renderStreaming(renderer, *page, options, Pocket::KeyboardRemote::streamBuffer(),
                                                Pocket::KeyboardRemote::STREAM_BYTES);
+  display.setReaderRefresh(true);  // EEGO A4 uses a separate waveform for book pages
+  // Images keep every gray level on panels that otherwise render the text
+  // overlay with fewer.
+  display.setOverlayFullTone(!options.ditherImages && page->hasImages());
   ReaderPageRenderer::render(renderer, *page, options, pagesUntilFullRefresh);
+  display.setOverlayFullTone(false);
+  display.setReaderRefresh(false);
   return true;
 }
 
@@ -2436,28 +2474,16 @@ void EpubReaderActivity::renderStatusBar() {
   const float sectionChapterProg = (pageCount > 0) ? (static_cast<float>(currentPage) / pageCount) : 0;
   const float bookProgress = currentSpineInfo().bookProgress(sectionChapterProg) * 100;
 
-  std::string title = statusBarTitle();
+  // Chapter titles come from currentSpineInfo(), which reads the TOC once per spine item.
+  const std::string title = statusBarTitle();
 
   int textYOffset = 0;
-  const auto sb = SETTINGS.statusBarSpec();
 
   if (automaticPageTurnActive) {
-    title = tr(STR_AUTO_TURN_ENABLED) + std::to_string(60 * 1000 / pageTurnDuration);
     const uint8_t statusBarHeight = UITheme::getInstance().getStatusBarHeight();
     if (statusBarHeight == 0 || statusBarHeight == UITheme::getInstance().getProgressBarHeight()) {
       textYOffset += UITheme::getInstance().getMetrics().statusBarVerticalMargin;
     }
-  } else if (sb.titleMode == CrossPointSettings::STATUS_BAR_TITLE::CHAPTER_TITLE) {
-    title = tr(STR_UNNAMED);
-    if (epub) {
-      const int tocIndex = epub->getTocIndexForSpineIndex(currentSpineIndex);
-      if (tocIndex != -1) {
-        const auto tocItem = epub->getTocItem(tocIndex);
-        title = tocItem.title;
-      }
-    }
-  } else if (sb.titleMode == CrossPointSettings::STATUS_BAR_TITLE::BOOK_TITLE) {
-    title = epub ? epub->getTitle() : "";
   }
 
   // The parser can continue laying out pages after the footer is drawn. UI
@@ -2606,7 +2632,7 @@ void EpubReaderActivity::openOverlay(Overlay target) {
   Pocket::KeyboardRemote::stop();
   mappedInput.resetHomeButtonInput();
   const Overlay previous = overlay;
-  overlay = target;
+  const uint32_t paintsBefore = overlayPaintsAfterRender.load();
   if (!toolbarUi) toolbarUi = std::make_unique<ReaderToolbarUi>(renderer);
   if (previous == Overlay::None) toolbarUi->begin();
   // Buttons show a cursor from the start; touch boards only once a button moves it.
@@ -2634,6 +2660,8 @@ void EpubReaderActivity::openOverlay(Overlay target) {
       break;
   }
   panelHoldJumped = false;
+  // Publish last: a page render in flight may paint the overlay as soon as it sees this.
+  overlay = target;
 
   // The page is already on screen and still in the framebuffer, so paint the
   // chrome straight onto it and push one refresh. requestUpdate() would
@@ -2652,6 +2680,13 @@ void EpubReaderActivity::openOverlay(Overlay target) {
     // the loop task at the same time interleaves the two frames.
     RenderLock lock;
     settleOverlayRefresh();
+    if (previous == Overlay::None && overlayPaintsAfterRender.load() != paintsBefore) {
+      // A page render was in flight: renderBook() finished it while this waited
+      // for the lock, saw the overlay open, snapshotted the clean page and
+      // painted the chrome. Doing it again here would snapshot the page with
+      // the chrome on it and push a second refresh.
+      return;
+    }
     if (previous == Overlay::None) {
       // Snapshot the clean page so stepping back from a panel to the toolbar
       // (and closing, where supported) can restore it without a re-render.

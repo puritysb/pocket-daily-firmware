@@ -1,10 +1,10 @@
 #include "LibraryListActivity.h"
 
 #include <BoardConfig.h>
-#include <Epub.h>
 #include <FreeInkUIIcon.h>
 #include <FsHelpers.h>
 #include <GfxRenderer.h>
+#include <HalDisplay.h>
 #include <HalStorage.h>
 #include <I18n.h>
 #include <LibraryBuilder.h>
@@ -12,7 +12,6 @@
 #include <Logging.h>
 #include <Memory.h>
 #include <Utf8.h>
-#include <Xtc.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -41,7 +40,6 @@ namespace fui = freeink::ui;
 
 namespace {
 constexpr int SIDE_PADDING = 12;
-using PocketDaily::Home::SHELF_THUMB_HEIGHT;
 
 // Side clearance for the footer text in the panel's bottom corners.
 int bottomCornerClearance() {
@@ -200,8 +198,23 @@ int LibraryListActivity::selectedEntry() const {
 // list the reader narrowed down on purpose, and the ascending toggle asks for
 // oldest-first, which pinned fresh reads would contradict.
 int LibraryListActivity::pinnedCount() const {
+  if (openedOnly()) return pinnedTotal;
   if (activeTabIndex != RECENT_TAB || !query.empty() || !isDescending(sortOrder)) return 0;
   return pinnedTotal;
+}
+
+// With the setting on, the unfiltered Recent tab is the store alone, in either
+// direction. Search still covers the whole index.
+bool LibraryListActivity::openedOnly() const {
+  return SETTINGS.libraryRecentOpenedOnly != 0 && activeTabIndex == RECENT_TAB && query.empty();
+}
+
+// Store book behind a pinned entry; the ascending toggle reads the store backwards.
+const RecentBook* LibraryListActivity::storeBook(const int entry) const {
+  const auto& books = RECENT_BOOKS.getBooks();
+  const int count = std::min(static_cast<int>(books.size()), static_cast<int>(pinnedTotal));
+  if (entry < 0 || entry >= count) return nullptr;
+  return &books[static_cast<size_t>(isDescending(sortOrder) ? entry : count - 1 - entry)];
 }
 
 void LibraryListActivity::resolvePinned() {
@@ -251,9 +264,9 @@ void LibraryListActivity::openSelectedBook() {
 bool LibraryListActivity::readBookPath(const int entry, std::string& path) {
   if (entry < 0 || entry >= bookRowCount()) return false;
   if (entry < pinnedCount()) {
-    const auto& books = RECENT_BOOKS.getBooks();
-    if (entry >= static_cast<int>(books.size())) return false;
-    path = books[static_cast<size_t>(entry)].path;
+    const RecentBook* book = storeBook(entry);
+    if (!book) return false;
+    path = book->path;
     return true;
   }
   if (!index.isOpen()) return false;
@@ -317,10 +330,10 @@ void LibraryListActivity::showRecentBookOptions(const int entry) {
   std::string title;
   const bool isStoreRow = entry < pinnedCount();
   if (isStoreRow) {
-    const auto& books = RECENT_BOOKS.getBooks();
-    if (entry >= static_cast<int>(books.size())) return;
-    path = books[static_cast<size_t>(entry)].path;
-    title = books[static_cast<size_t>(entry)].title;
+    const RecentBook* book = storeBook(entry);
+    if (!book) return;
+    path = book->path;
+    title = book->title;
   } else {
     if (!index.isOpen()) return;
     const uint16_t ordinal = index.ordinalForRow(sortOrder, static_cast<uint16_t>(rowFor(entry)));
@@ -370,8 +383,8 @@ void LibraryListActivity::showRecentBookOptions(const int entry) {
 void LibraryListActivity::swipeDelete(const int entry) {
   activeNav().selected = entry + 1;
   if (isRecentSort(sortOrder) && entry < pinnedCount()) {
-    const auto& book = RECENT_BOOKS.getBooks()[static_cast<size_t>(entry)];
-    promptDeleteBookByPath(book.path, book.title);
+    const RecentBook* book = storeBook(entry);
+    if (book) promptDeleteBookByPath(book->path, book->title);
   } else {
     promptDeleteBook(entry);
   }
@@ -474,7 +487,7 @@ void LibraryListActivity::promptDeleteBookByPath(const std::string& path, const 
       if (!result.isCancelled) {
         LOG_DBG("LIB", "deleting %s", path.c_str());
         if (!removeBookFile(path)) LOG_ERR("LIB", "cannot delete %s", path.c_str());
-        if (RECENT_BOOKS.removeByPath(path)) RECENT_BOOKS.saveToFile();
+        RECENT_BOOKS.removeByPath(path);  // saves on removal
         GUI.drawPopup(renderer, tr(STR_LIBRARY_REBUILDING));
         rebuildIndex();
       }
@@ -611,6 +624,7 @@ fui::TabIndicator LibraryListActivity::tabIndicator(const int index) const {
 
 int LibraryListActivity::bookRowCount() const {
   if (!query.empty()) return static_cast<int>(filteredCount);
+  if (openedOnly()) return pinnedTotal;
   // Pinned books already in the index are skipped below the pins, not doubled;
   // pinned books the index missed still show, so the difference stays split.
   const int pinned = pinnedCount();
@@ -811,12 +825,11 @@ bool LibraryListActivity::rowTextFor(const int entry, std::string& title, std::s
   author.clear();
   if (fileName) fileName->clear();
   if (entry < pinnedCount()) {
-    const auto& books = RECENT_BOOKS.getBooks();
-    if (entry < 0 || entry >= static_cast<int>(books.size())) return false;
-    const auto& book = books[static_cast<size_t>(entry)];
-    title = book.title;
-    author = book.author;
-    if (fileName) *fileName = book.path;
+    const RecentBook* book = storeBook(entry);
+    if (!book) return false;
+    title = book->title;
+    author = book->author;
+    if (fileName) *fileName = book->path;
     return true;
   }
   const uint16_t ordinal = index.ordinalForRow(sortOrder, static_cast<uint16_t>(rowFor(entry)));
@@ -954,7 +967,7 @@ void LibraryListActivity::buildRows(UiScreen& screen) {
   props.action = ACTION_ROW;
   props.inputMask = fui::InputTouch | fui::InputLongPress;
   props.labelText = screen.theme().bodyText;
-  props.labelText.maxLines = 1;
+  props.labelText.maxLines = 2;
   // Breathing room between rows; the dense theme default packs the two-line
   // rows edge-to-edge.
   props.rowGap = std::max<int16_t>(screen.theme().listRowGap, 6);
@@ -1162,6 +1175,8 @@ void LibraryListActivity::buildScreen(UiScreen& screen) {
     const char* message = tr(STR_LIBRARY_NO_RESULTS);
     if (filterFailed) {
       message = tr(STR_LIBRARY_SEARCH_UNAVAILABLE);
+    } else if (openedOnly() && index.bookCount() > 0) {
+      message = tr(STR_LIBRARY_NO_OPENED);
     } else if (query.empty()) {
       message = tr(STR_LIBRARY_EMPTY);
     }
@@ -1275,7 +1290,13 @@ void LibraryListActivity::buildSingleCover(UiScreen& screen) {
 }
 
 bool LibraryListActivity::paintCover(fui::DrawTarget& target, const fui::Rect rect, const uint16_t slot) const {
-  const auto& book = coverShelf->books[slot];
+  auto& book = coverShelf->books[slot];
+  if (book.width != rect.width || book.height != rect.height) {
+    book.width = rect.width;
+    book.height = rect.height;
+    book.thumbnail.clear();
+    coverShelf->next = std::min<int>(coverShelf->next, slot);
+  }
   const auto ink = fui::Paint::solid(fui::Color::Black);
   if (!PocketDaily::Home::drawCachedCover(renderer, book.thumbnail.c_str(), rect.x, rect.y, rect.width, rect.height)) {
     auto text = app.theme().smallText;
@@ -1309,34 +1330,19 @@ void LibraryListActivity::prepareCover() {
   } else if (shelf.next < shelf.count) {
     const int slot = shelf.next++;
     if (!readBookPath(shelf.index[slot], shelf.path)) return;
-    auto& thumbnail = shelf.books[slot].thumbnail;
-    // The existing parsers exceed the loop stack budget. Only one lives at a time,
-    // and cached thumbnails do not open the source book.
-    if (FsHelpers::hasEpubExtension(shelf.path)) {
-      auto epub = makeUniqueNoThrow<Epub>(shelf.path, "/.crosspoint");
-      if (!epub) {
-        LOG_ERR("LIB", "OOM: EPUB thumbnail");
-        return;
-      }
-      auto large = epub->getThumbBmpPath(PocketDaily::Home::HOME_THUMB_HEIGHT);
-      if (Storage.exists(large.c_str()) && Storage.open(large.c_str()).fileSize() > 0)
-        thumbnail = std::move(large);
-      else if (epub->generateThumbBmpFromSource(SHELF_THUMB_HEIGHT))
-        thumbnail = epub->getThumbBmpPath(SHELF_THUMB_HEIGHT);
-    } else if (FsHelpers::hasXtcExtension(shelf.path)) {
-      auto xtc = makeUniqueNoThrow<Xtc>(shelf.path, "/.crosspoint");
-      if (!xtc) {
-        LOG_ERR("LIB", "OOM: XTC thumbnail");
-        return;
-      }
-      auto path = xtc->getThumbBmpPath(SHELF_THUMB_HEIGHT);
-      if (Storage.exists(path.c_str()) || (xtc->load() && xtc->generateThumbBmp(SHELF_THUMB_HEIGHT)))
-        thumbnail = std::move(path);
-    }
-    shelf.repaint |= !thumbnail.empty();
+    auto& book = shelf.books[slot];
+    book.thumbnail = PocketDaily::Home::prepareFittedCover(shelf.path, book.width - 4, book.height - 4);
+    if (book.thumbnail.empty()) book.thumbnail = PocketDaily::Home::panelCoverPath(shelf.path);
+    shelf.repaint |= !book.thumbnail.empty();
   }
   if (shelf.next == shelf.count && shelf.repaint) {
     shelf.repaint = false;
+    // The A4's fast waveform is differential and leaves the previous cover's
+    // dither behind, so finished covers get one full waveform.
+    const bool drawn =
+        std::any_of(shelf.books.begin(), shelf.books.end(), [](const auto& book) { return !book.thumbnail.empty(); });
+    if (drawn && display.getController() == HalDisplay::Controller::UC8279C)
+      renderer.promoteNextRefresh(HalDisplay::HALF_REFRESH);
     requestUpdate();
   }
 }

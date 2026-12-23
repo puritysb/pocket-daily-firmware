@@ -70,9 +70,21 @@ struct RedirectCapture {
   bool truncated = false;
   bool oom = false;
   HttpDownloader::HeaderCapture* capture = nullptr;  // optional named-header tap
+  std::string* wwwAuthenticate = nullptr;            // optional WWW-Authenticate capture
+  std::string* contentDisposition = nullptr;         // optional Content-Disposition capture
 
   ~RedirectCapture() { free(location); }
 };
+
+void appendBoundedHeader(std::string& dst, const char* value, const size_t maxBytes) {
+  if (!value || !value[0] || dst.size() >= maxBytes) return;
+  const size_t sepLen = dst.empty() ? 0 : 2;
+  if (dst.size() + sepLen >= maxBytes) return;
+  const size_t avail = maxBytes - dst.size() - sepLen;
+  const size_t len = strnlen(value, avail);
+  if (sepLen) dst += ", ";
+  dst.append(value, len);
+}
 
 esp_err_t httpEventHandler(esp_http_client_event_t* event) {
   if (event->event_id != HTTP_EVENT_ON_HEADER || !event->header_key || !event->header_value) return ESP_OK;
@@ -80,6 +92,12 @@ esp_err_t httpEventHandler(esp_http_client_event_t* event) {
   if (!redirect) return ESP_OK;
   if (redirect->capture && redirect->capture->name && strcasecmp(event->header_key, redirect->capture->name) == 0) {
     snprintf(redirect->capture->value, sizeof(redirect->capture->value), "%s", event->header_value);
+  }
+  if (redirect->wwwAuthenticate && strcasecmp(event->header_key, "WWW-Authenticate") == 0) {
+    appendBoundedHeader(*redirect->wwwAuthenticate, event->header_value, 512);
+  }
+  if (redirect->contentDisposition && strcasecmp(event->header_key, "Content-Disposition") == 0) {
+    appendBoundedHeader(*redirect->contentDisposition, event->header_value, 512);
   }
   if (strcasecmp(event->header_key, "Location") != 0) return ESP_OK;
 
@@ -159,6 +177,7 @@ std::string resolveRedirectUrl(const std::string& currentUrl, const char* locati
 HttpDownloader::Failure lastFailureState;
 int lastStatusState = 0;
 bool lastRedirectedState = false;
+std::string lastContentDispositionState;
 
 void noteFailure(const char* stage, const int code = 0, const int tlsCode = 0) {
   lastFailureState = {stage, code, tlsCode, static_cast<uint32_t>(ESP.getFreeHeap()),
@@ -179,11 +198,14 @@ HttpDownloader::DownloadError runGet(const std::string& url, const std::string& 
                                      Sink& sink, HttpDownloader::HeaderCapture* headerCapture = nullptr,
                                      const HttpDownloader::RequestHeaders* requestHeaders = nullptr,
                                      HttpDownloader::EffectiveUrlCapture* effectiveUrl = nullptr,
-                                     const char* credentialOrigin = nullptr) {
+                                     const char* credentialOrigin = nullptr, std::string* wwwAuthenticateOut = nullptr,
+                                     bool captureContentDisposition = false) {
   std::string currentUrl = url;
   lastFailureState = {};
   lastStatusState = 0;
   lastRedirectedState = false;
+  if (wwwAuthenticateOut) wwwAuthenticateOut->clear();
+  if (captureContentDisposition) lastContentDispositionState.clear();
   const std::string_view origin = credentialOrigin ? std::string_view(credentialOrigin) : std::string_view(url);
   if (!HttpOrigin::allowsRequest(origin, currentUrl)) {
     noteFailure("unsafe URL");
@@ -196,6 +218,14 @@ HttpDownloader::DownloadError runGet(const std::string& url, const std::string& 
     // buffer on the memory-tight ESP32.
     RedirectCapture redirect;
     redirect.capture = headerCapture;
+    if (wwwAuthenticateOut) {
+      wwwAuthenticateOut->clear();
+      redirect.wwwAuthenticate = wwwAuthenticateOut;
+    }
+    if (captureContentDisposition) {
+      lastContentDispositionState.clear();
+      redirect.contentDisposition = &lastContentDispositionState;
+    }
     const bool localHttp = currentUrl.rfind("http://", 0) == 0;
     esp_http_client_handle_t client = createHttpClient(currentUrl, redirect, HTTP_METHOD_GET);
     if (!client) {
@@ -353,6 +383,7 @@ HttpDownloader::DownloadError runGet(const std::string& url, const std::string& 
 HttpDownloader::Failure HttpDownloader::lastFailure() { return lastFailureState; }
 int HttpDownloader::lastStatus() { return lastStatusState; }
 bool HttpDownloader::lastAnswerRedirected() { return lastRedirectedState; }
+const std::string& HttpDownloader::lastContentDisposition() { return lastContentDispositionState; }
 
 namespace {
 // Bounded header table for the upstream-compatible APIs: no map, no per-header
@@ -383,8 +414,9 @@ bool HttpDownloader::fetchUrl(const std::string& url, const DataCallback& onData
   sink.streamUnauthorizedBody = options.captureErrorBody;
   const std::string& user = options.bearer.empty() ? options.username : std::string();
   const std::string& pass = options.bearer.empty() ? options.password : std::string();
-  const DownloadError result = runGet(url, user, pass, sink, nullptr, &table.view, nullptr,
-                                      options.credentialOrigin.empty() ? nullptr : options.credentialOrigin.c_str());
+  const DownloadError result =
+      runGet(url, user, pass, sink, nullptr, &table.view, nullptr,
+             options.credentialOrigin.empty() ? nullptr : options.credentialOrigin.c_str(), options.wwwAuthenticateOut);
   if (options.statusOut) *options.statusOut = lastStatusState;
   return result == OK;
 }
@@ -485,7 +517,7 @@ HttpDownloader::DownloadError HttpDownloader::downloadToFile(const std::string& 
   sink.write = [&file](const uint8_t* data, size_t len) { return file.write(data, len) == len; };
 
   const DownloadError result =
-      runGet(url, username, password, sink, headerCapture, requestHeaders, nullptr, credentialOrigin);
+      runGet(url, username, password, sink, headerCapture, requestHeaders, nullptr, credentialOrigin, nullptr, true);
   // Close before any remove() on the same path; DESTRUCTOR_CLOSES_FILE would
   // otherwise close only after the remove.
   file.close();

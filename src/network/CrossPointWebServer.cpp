@@ -1163,7 +1163,10 @@ void CrossPointWebServer::handleUpload(UploadState& state) const {
         String filePath = state.path;
         if (!filePath.endsWith("/")) filePath += "/";
         filePath += state.fileName;
-        if (!state.chunked) clearBookCache(filePath.c_str());
+        if (!state.chunked) {
+          clearBookCache(filePath.c_str());
+          sleepImageChanged(filePath.c_str());
+        }
       }
     }
     state.buffer.reset();
@@ -1361,6 +1364,8 @@ void CrossPointWebServer::handleRename() const {
   file.close();
 
   if (success) {
+    sleepImageChanged(itemPath.c_str());
+    sleepImageChanged(newPath.c_str());
     LOG_DBG("WEB", "Renamed file: %s -> %s", itemPath.c_str(), newPath.c_str());
     server->send(200, "text/plain", "Renamed successfully");
   } else {
@@ -1474,6 +1479,8 @@ void CrossPointWebServer::handleMove() const {
   file.close();
 
   if (success) {
+    sleepImageChanged(itemPath.c_str());
+    sleepImageChanged(newPath.c_str());
     LOG_DBG("WEB", "Moved file: %s -> %s", itemPath.c_str(), newPath.c_str());
     server->send(200, "text/plain", "Moved successfully");
   } else {
@@ -1599,6 +1606,7 @@ void CrossPointWebServer::handleDelete() const {
       if (f) f.close();
       success = Storage.remove(itemPath.c_str());
       clearBookCache(itemPath.c_str());
+      if (success) sleepImageChanged(itemPath.c_str());
     }
 
     if (!success) {
@@ -1641,7 +1649,7 @@ void CrossPointWebServer::handleGetSettings() const {
     doc.clear();
     doc["key"] = s.key;
     doc["name"] = I18N.get(s.nameId);
-    doc["category"] = I18N.get(s.category);
+    if (s.category != StrId::STR_NONE_OPT) doc["category"] = I18N.get(s.category);
 
     switch (s.type) {
       case SettingType::TOGGLE: {
@@ -1728,6 +1736,7 @@ void CrossPointWebServer::handleGetSettings() const {
     resetTaskWatchdogIfSubscribed();  // Reset watchdog: each sendContent() is a blocking network write
   };
   for (const auto& s : settings) sendSetting(s);
+  if (CrossPointSettings::hasPowerDoubleClick()) sendSetting(buildDoublePowerButtonSetting());
   // Append the dynamic row alone, keeping the C3 streaming memory bound.
   std::vector<DictionaryEntry> dictionaries;
   DictionaryRegistry::discover(dictionaries);
@@ -1830,6 +1839,7 @@ void CrossPointWebServer::handleGetOpdsServers() const {
   char output[512];
   constexpr size_t outputSize = sizeof(output);
   JsonDocument doc;
+  bool seenFirst = false;
 
   for (size_t i = 0; i < servers.size(); i++) {
     doc.clear();
@@ -1843,7 +1853,9 @@ void CrossPointWebServer::handleGetOpdsServers() const {
     const size_t written = serializeJson(doc, output, outputSize);
     if (written >= outputSize) continue;
 
-    if (i > 0) server->sendContent(",");
+    // Oversized entries are skipped, so the index does not tell whether one was sent.
+    if (seenFirst) server->sendContent(",");
+    seenFirst = true;
     server->sendContent(output);
     yield();                          // Yield to allow WiFi and other tasks to process during a slow send
     resetTaskWatchdogIfSubscribed();  // Reset watchdog: each sendContent() is a blocking network write
@@ -2195,6 +2207,7 @@ void CrossPointWebServer::onWebSocketEvent(uint8_t num, WStype_t type, uint8_t* 
             wsLastCompleteAt = millis();
             LOG_DBG("WS", "Zero-byte upload complete: %s", filePath.c_str());
             clearBookCache(filePath.c_str());
+            sleepImageChanged(filePath.c_str());
             if (isLibraryBookFile(wsUploadFileName)) library::markLibraryIndexDirty();
             wsServer->sendTXT(num, "DONE");
             wsLastProgressSent = 0;
@@ -2267,6 +2280,7 @@ void CrossPointWebServer::onWebSocketEvent(uint8_t num, WStype_t type, uint8_t* 
         if (!filePath.endsWith("/")) filePath += "/";
         filePath += wsUploadFileName;
         clearBookCache(filePath.c_str());
+        sleepImageChanged(filePath.c_str());
         if (isLibraryBookFile(wsUploadFileName)) library::markLibraryIndexDirty();
 
         wsServer->sendTXT(num, "DONE");

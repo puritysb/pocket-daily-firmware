@@ -149,6 +149,7 @@ class GfxRenderer {
   struct GlyphRef {
     const EpdGlyph* glyph = nullptr;
     const EpdFontData* data = nullptr;
+    uint32_t glyphIndex = 0;
     bool primary = false;
   };
 
@@ -159,7 +160,8 @@ class GfxRenderer {
   bool fontCovers(int fontId, const EpdFontFamily& font, uint32_t cp, EpdFontFamily::Style style) const;
   int measureTextInk(int fontId, const char* text, EpdFontFamily::Style style, BidiUtils::BidiBaseDir baseDir,
                      int maxWidth, size_t* fittedBytes) const;
-  GlyphRef resolveGlyph(const EpdFontFamily& font, uint32_t cp, EpdFontFamily::Style style, bool allowFallback) const;
+  GlyphRef resolveGlyph(const EpdFontFamily& font, uint32_t cp, EpdFontFamily::Style style, bool allowFallback,
+                        EpdGlyph& scratch) const;
   int32_t fallbackAdvanceFP(uint32_t cp, EpdFontFamily::Style style, bool allowFallback,
                             const EpdFontData* primaryData) const;
   int prepareFallbackAdvances(int fontId, const std::vector<std::string>* words, const char* text,
@@ -340,8 +342,8 @@ class GfxRenderer {
       HalDisplay::GrayscaleMode mode = HalDisplay::GrayscaleMode::Overlay) const;
   // Compatibility queries for Overlay mode.
   bool supportsAsyncGrayscaleBase() const;
-  // EXPERIMENTAL: Windowed update - display only a rectangular region
-  // void displayWindow(int x, int y, int width, int height) const;
+  // Only pixels inside this screen rectangle may have changed since the last display.
+  void displayWindow(int x, int y, int width, int height) const;
   void invertScreen() const;
   void clearScreen(uint8_t color = 0xFF) const;
   void getOrientedViewableTRBL(int* outTop, int* outRight, int* outBottom, int* outLeft) const;
@@ -536,7 +538,8 @@ class GfxRenderer {
   void cleanupGrayscaleWithFrameBuffer() const;
 
   // Font helpers
-  const uint8_t* getGlyphBitmap(const EpdFontData* fontData, const EpdGlyph* glyph) const;
+  const uint8_t* getGlyphBitmap(const EpdFontData* fontData, const EpdGlyph* glyph,
+                                uint32_t glyphIndex = UINT32_MAX) const;
 
   // Lend the 48 KB framebuffer's bytes to a memory-hungry phase (chapter
   // builds) WITHOUT freeing the allocation, so it never moves and repeated

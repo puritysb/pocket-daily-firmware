@@ -8,9 +8,11 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <utility>
 
 #include "CrossPointSettings.h"
 #include "DictionaryWordSelectActivity.h"
+#include "ReaderUtils.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "util/DictHtmlPages.h"
@@ -45,7 +47,7 @@ void DictionaryDefinitionActivity::layoutEntry() {
   // C-string font APIs below both see the whole definition.
   std::replace(definition.begin(), definition.end(), '\0', '\n');
   if (!(htmlDefinition && definition.size() <= MAX_STYLED_HTML_BYTES && layoutHtmlPages())) {
-    definition = htmlToPlainText(definition);
+    definition = htmlToPlainText(std::move(definition));
     wrapText();
   }
   requestUpdate();
@@ -113,7 +115,7 @@ void DictionaryDefinitionActivity::wrapText() {
   const BodyArea body = bodyArea();
   const int maxWidth = body.width;
   const int spaceWidth = renderer.getSpaceWidth(fontId, EpdFontFamily::REGULAR);
-  const int lineHeight = renderer.getLineHeight(fontId);
+  const int lineHeight = renderer.getLineHeight(fontId, SETTINGS.getReaderLineCompression());
   linesPerPage = std::max(1, body.height / lineHeight);
 
   const char* text = definition.c_str();
@@ -226,7 +228,8 @@ std::unique_ptr<Page> DictionaryDefinitionActivity::plainPage() const {
                                               std::vector<EpdFontFamily::Style>(words.size(), EpdFontFamily::REGULAR),
                                               std::vector<uint8_t>{}, std::vector<uint16_t>{});
     if (!block || !block->valid()) return nullptr;
-    auto row = makeUniqueNoThrow<PageLine>(std::move(block), 0, (i - first) * renderer.getLineHeight(font));
+    auto row = makeUniqueNoThrow<PageLine>(
+        std::move(block), 0, (i - first) * renderer.getLineHeight(font, SETTINGS.getReaderLineCompression()));
     if (!row) return nullptr;
     page->elements.push_back(std::move(row));
   }
@@ -304,31 +307,29 @@ void DictionaryDefinitionActivity::loop() {
     return;
   }
 
-  // Same tap zones as the reader page turns: left third = previous page,
-  // the rest = next. Back is the usual left-edge swipe.
-  int tx = 0;
-  int ty = 0;
-  if (mappedInput.wasScreenTapped(tx, ty)) {
-    if (tx < renderer.getScreenWidth() / 3) {
-      if (currentPage > 0) {
-        currentPage--;
-        requestUpdate();
-      }
-    } else if (currentPage + 1 < totalPages) {
-      currentPage++;
+  // Dictionary definitions always page left to right. A tap anywhere turns the
+  // page because this screen has no centre menu.
+  const auto touch = ReaderUtils::detectTouchPageTurn(renderer, mappedInput, /*rtlBook=*/false,
+                                                      /*reserveReaderMenuTap=*/false);
+  if (touch.prev || touch.next) {
+    const int target = currentPage + (touch.next ? 1 : -1);
+    if (target >= 0 && target < totalPages) {
+      currentPage = target;
       requestUpdate();
     }
     return;
   }
 
-  buttonNavigator.onNext([this] {
+  // Same buttons as the reader, side-button layout and orientation included.
+  const auto frontButtons = ReaderUtils::getFrontPageTurnButtons(mappedInput);
+  buttonNavigator.onPressAndContinuous({MappedInputManager::Button::PageForward, frontButtons.next}, [this] {
     if (currentPage + 1 < totalPages) {
       currentPage++;
       requestUpdate();
     }
   });
 
-  buttonNavigator.onPrevious([this] {
+  buttonNavigator.onPressAndContinuous({MappedInputManager::Button::PageBack, frontButtons.previous}, [this] {
     if (currentPage > 0) {
       currentPage--;
       requestUpdate();
@@ -345,7 +346,7 @@ void DictionaryDefinitionActivity::drawBody(const int fontId, const int x, const
     pages[currentPage]->render(renderer, fontId, x, startY);
     return;
   }
-  const int lineHeight = renderer.getLineHeight(fontId);
+  const int lineHeight = renderer.getLineHeight(fontId, SETTINGS.getReaderLineCompression());
   char buf[MAX_LINE_BYTES + 1];
   const int firstLine = currentPage * linesPerPage;
   const int lastLine = std::min(firstLine + linesPerPage, static_cast<int>(lines.size()));

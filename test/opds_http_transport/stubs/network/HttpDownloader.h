@@ -16,8 +16,10 @@ class HttpDownloader {
     std::vector<Header> headers;
     std::string credentialOrigin;
     int* statusOut = nullptr;
+    std::string* wwwAuthenticateOut = nullptr;
     bool captureErrorBody = false;
   };
+  static bool lastAnswerRedirected() { return false; }
   static bool fetchUrl(const std::string& url, const DataCallback&, const FetchOptions& options);
   static bool postForm(const std::string&, const std::string&, std::string&, int* statusOut) {
     if (statusOut) *statusOut = 200;

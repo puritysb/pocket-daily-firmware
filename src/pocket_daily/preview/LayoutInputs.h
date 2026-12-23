@@ -42,6 +42,9 @@ struct LayoutInputs {
   AppGlance::Snapshot glance{};
   Card word{};
   Home::DeskClock clock;
+  // Schema 6: the reader's own Home clock settings, before any profile applies.
+  uint8_t homeClockStyle = 0;  // Numerals, dial, flip
+  uint8_t homeHeaderTime = 0;  // Auto, on, off
   char labels[LABEL_COUNT][LABEL_BYTES]{};
 };
 // Strict bounded versioned little-endian codec. No alignment casts, allocation,

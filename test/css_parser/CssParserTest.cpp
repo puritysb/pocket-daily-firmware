@@ -186,6 +186,23 @@ TEST_F(CssParserTest, CanonicalCacheRoundTripPreservesStyles) {
   EXPECT_FLOAT_EQ(paragraph.marginTop.value, 2.0f);
 }
 
+TEST_F(CssParserTest, TextTransformParsesAndSurvivesTheCache) {
+  CssParser writer(cachePath());
+  ASSERT_EQ(loadCss(writer,
+                    ".u { text-transform: UPPERCASE !important; }\n.l { text-transform: lowercase; }\n"
+                    ".c { text-transform: capitalize; text-transform: full-width; }\n.n { text-transform: none; }\n"
+                    ".x { text-transform: full-width; font-weight: bold; }\n"),
+            CssParser::ParseResult::Complete);
+  ASSERT_TRUE(writer.saveToCache(true));
+  CssParser reader(cachePath());
+  ASSERT_EQ(reader.loadFromCache(), CssParser::CacheLoadResult::Complete);
+  EXPECT_EQ(reader.resolveStyle("p", "u").textTransform, CssTextTransform::Uppercase);
+  EXPECT_EQ(reader.resolveStyle("p", "l").textTransform, CssTextTransform::Lowercase);
+  EXPECT_EQ(reader.resolveStyle("p", "c").textTransform, CssTextTransform::Capitalize);
+  EXPECT_TRUE(reader.resolveStyle("p", "n").hasTextTransform());
+  EXPECT_FALSE(reader.resolveStyle("p", "x").hasTextTransform());
+}
+
 TEST_F(CssParserTest, PartialCacheIsValidatedDuringInspection) {
   CssParser writer(cachePath());
   ASSERT_EQ(loadCss(writer, ".a { font-weight: bold; }\n"), CssParser::ParseResult::Complete);

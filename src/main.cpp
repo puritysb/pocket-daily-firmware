@@ -22,13 +22,26 @@
 #include <VectorFontSupport.h>
 #include <WiFi.h>
 #include <XteinkDetect.h>
+#ifdef CROSSPOINT_PACKED_BUILTIN_FONTS
+#include <BuiltinFontsShared.generated.h>
+#else
 #include <builtinFonts/all.h>
+#endif
+#include <esp_heap_caps.h>
 #include <esp_ota_ops.h>
 #include <esp_system.h>
 #include <esp_wifi.h>
 #include <time.h>
 
+#include <algorithm>
+#include <atomic>
+#include <cctype>
+#include <cerrno>
+#include <cstdarg>
+#include <cstdlib>
 #include <cstring>
+#include <utility>
+#include <vector>
 
 #include "CrossPointSettings.h"
 #include "CrossPointState.h"
@@ -45,6 +58,7 @@
 #include "activities/settings/SdFirmwareUpdateActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "network/CrossPointWebServer.h"
 #include "platform/UsbSerialJtagHandoff.h"
 #include "pocket_daily/StagedFirmwareStore.h"
 #include "pocket_daily/boot/ProductBoot.h"
@@ -63,6 +77,7 @@
 #include "util/ButtonNavigator.h"
 #include "util/PluginEvents.h"
 #include "util/ScreenshotUtil.h"
+#include "util/TaskWatchdog.h"
 #include "util/Timezones.h"
 #include "util/TrialSnapshot.h"
 
@@ -90,17 +105,8 @@ FontDecompressor fontDecompressor;
 SdCardFontSystem sdFontSystem;
 FontCacheManager fontCacheManager(renderer.getFontMap(), renderer.getSdCardFonts(), renderer.getTtfFonts());
 static unsigned long allowSleepAt = 0;
-static unsigned long lastX4ProPowerClickAt = 0;
 RTC_NOINIT_ATTR PocketDaily::Boot::StandbyTicket standbyTicket;
 
-namespace {
-constexpr unsigned long X4PRO_POWER_DOUBLE_CLICK_MS = 500;
-constexpr unsigned long X4PRO_POWER_CLICK_MAX_HOLD_MS = 300;
-}  // namespace
-
-// A wake hold must never become an in-app power-button action.  Boot may continue
-// while the button is held; swallow the one release that ends that wake gesture.
-static bool wakePowerReleasePending = false;
 // Boot-only latch: keep short input observed during the panel waveform until
 // routing runs. No task, allocation or second framebuffer is needed.
 static bool wakeCueInputObserved = false;
@@ -108,6 +114,19 @@ static bool observeWakeCueInput(int8_t, uint8_t) {
   wakeCueInputObserved = wakeCueInputObserved || gpio.rawInputActive();
   return false;  // Retain the display driver's ordinary BUSY wait.
 }
+
+#ifdef CROSSPOINT_SERIAL_TEST_HOOKS
+// Debug hook: CMD:WIFI:<ssid>:<password> over serial joins WiFi and starts
+// the web server directly, bypassing on-device button navigation. Useful for
+// exercising the web server (e.g. reproducing network-related bugs) without
+// physical access to the device.
+static bool debugWifiConnecting = false;
+static unsigned long debugWifiStartedAt = 0;
+// A join that has not finished by then is a bad network or credentials; the
+// hook gives up so the device can return to its normal sleep behavior.
+static constexpr unsigned long kWifiDebugConnectTimeoutMs = 30000;
+static std::unique_ptr<CrossPointWebServer> debugWebServer;
+#endif
 
 // Fonts
 // Built-in families carry regular, bold and italic. Bold-italic falls back to
@@ -182,6 +201,7 @@ const uint32_t sdUpdaterAlignmentCompat[3] = {0x58334431, 0x58334432, 0x58334433
 RTC_NOINIT_ATTR uint32_t silentRebootMagic;
 RTC_NOINIT_ATTR uint32_t silentRebootTarget;
 RTC_NOINIT_ATTR uint32_t silentRebootPayload;
+RTC_NOINIT_ATTR uint32_t silentRebootData;
 constexpr uint32_t SILENT_REBOOT_MAGIC = 0xC1EAB007;
 constexpr uint32_t SILENT_REBOOT_TARGET_HOME = 0;
 constexpr uint32_t SILENT_REBOOT_TARGET_READER = 1;
@@ -192,6 +212,7 @@ constexpr uint32_t SILENT_REBOOT_TARGET_MAX = SILENT_REBOOT_TARGET_AFTER_HOME_WI
 static bool resumedHomeWifiClock = false;
 static uint32_t elapsedHomeIdleMs = 0;
 constexpr uint32_t SILENT_REBOOT_LIGHT_ON = 1U << 0;
+constexpr uint32_t SILENT_REBOOT_SUPPRESS_POWER = 1U << 1;
 
 // How the device is coming back to life, resolved once at boot. Both resume
 // flows suppress the splash and leave the panel holding its pre-boot frame; a
@@ -212,6 +233,18 @@ static bool deepSleepInProgress = false;
 #ifdef ENABLE_DEV_REMOTE_FLASH
 static bool devHomeWakePending = false;
 #endif
+static unsigned long lastInputTime = 0;
+
+// Screens that block auto-sleep can hold one static image for as long as they
+// run. Once input stops, power the panel down as sleep does; the next paint wakes it.
+// The EEGO A4 does this on every screen, as its stock firmware does: its panel
+// fuzzes and shows earlier screens when left powered. Its driver times the
+// power-off itself, 500 ms after the last refresh, whatever the input does.
+static void idleDisplayWhileAwake() {
+  if (!BoardConfig::isEegoA4() && (!activityManager.preventAutoSleep() || millis() - lastInputTime < 30000)) return;
+  RenderLock lock(RenderLock::Mode::Try);
+  if (lock.ownsLock()) display.controllerIdle();
+}
 
 // A silent restart is internal maintenance, so the light must come back exactly
 // as the user left it. SETTINGS.frontlightOn is the saved preference and
@@ -222,6 +255,8 @@ static bool devHomeWakePending = false;
 void armSilentReboot(const uint32_t target) {
   silentRebootTarget = target;
   silentRebootPayload = Frontlight.isOn() ? SILENT_REBOOT_LIGHT_ON : 0;
+  if (mappedInputManager.suppressPowerAfterRestart()) silentRebootPayload |= SILENT_REBOOT_SUPPRESS_POWER;
+  silentRebootData = 0;
   silentRebootMagic = SILENT_REBOOT_MAGIC;
 }
 
@@ -234,7 +269,7 @@ static void silentRestartTo(const uint32_t target, const char* targetName, uint3
     APP_STATE.saveToFile();
   }
   armSilentReboot(target);
-  silentRebootPayload |= bookKey << 1;
+  silentRebootData = bookKey;
   LOG_DBG("MAIN", "Silent restart (target=%s)", targetName);
   // E-ink retains the previous frame until the target's first paint lands
   // (~2-3s). Without an overlay, users don't see the reboot and fire input
@@ -276,27 +311,6 @@ void toggleFrontlight() {
   LOG_INF("LIGHT", "Frontlight toggled %s", lightOn ? "on" : "off");
 }
 
-bool handleX4ProFrontlightDoubleClick() {
-  if (!BoardConfig::isX4Pro() || !SETTINGS.doubleClickPwrLight || !gpio.wasReleased(HalGPIO::BTN_POWER)) {
-    return false;
-  }
-
-  const unsigned long now = millis();
-  if (gpio.getPowerButtonHeldTime() > X4PRO_POWER_CLICK_MAX_HOLD_MS) {
-    lastX4ProPowerClickAt = 0;
-    return false;
-  }
-
-  if (lastX4ProPowerClickAt == 0 || now - lastX4ProPowerClickAt > X4PRO_POWER_DOUBLE_CLICK_MS) {
-    lastX4ProPowerClickAt = now;
-    return false;
-  }
-
-  lastX4ProPowerClickAt = 0;
-  toggleFrontlight();
-  return true;
-}
-
 constexpr char SLEEP_FRAME_FILE[] = "/.crosspoint/sleep_frame.bin";
 
 static void saveSleepFrameBuffer() {
@@ -320,16 +334,12 @@ static bool loadSleepFrameBuffer() {
   return true;
 }
 
-// Plugin-event delivery on the way into deep sleep. sleep.enter is delivered
-// now — over the live connection, or by bringing WiFi up when a plugin
-// subscribes (e.g. fetching a fresh /sleep.bmp so THIS sleep shows it — the
-// drain runs before goToSleep() renders the sleep screen). The connect path
-// is bounded (join deadline + drain event budget), skipped on low battery,
-// and sleep is never blocked on the network: a failed join or delivery just
-// sleeps with the previous image and the queued events retry on the next
-// drain (at-least-once). The caller's WiFi shutdown tears the radio down
-// either way. Deferrable events already queued (reader.exit) ride along in
-// the same drain.
+constexpr pluginevents::DrainLimits SLEEP_DRAIN_LIMITS{4, 15000};
+
+// Plugin-event delivery on the way into deep sleep. Pocket Daily delivers over
+// an already-connected STA link only, bounded by SLEEP_DRAIN_LIMITS so a slow
+// or unreachable endpoint cannot stall sleep. Queued events retry on the next
+// online drain.
 static void deliverSleepPluginEvents(const bool allowNetwork) {
   // Activity-owned state must be queued before sleep.enter and before this
   // same-sleep drain. The hook is idempotent with ordinary activity teardown.
@@ -355,9 +365,8 @@ static void deliverSleepPluginEvents(const bool allowNetwork) {
   // Pocket Daily: deliver over an already-connected STA link only. Joining
   // Wi-Fi on the way into sleep would raise the radio beside the BLE standby
   // stack on a fragmented heap; queued events retry on the next online drain.
-  if (allowNetwork && WiFi.status() == WL_CONNECTED) pluginevents::drain(&renderer);
+  if (allowNetwork && WiFi.status() == WL_CONNECTED) pluginevents::drain(&renderer, 4, SLEEP_DRAIN_LIMITS);
 }
-
 // Enter deep sleep mode
 void enterDeepSleep(bool fromTimeout = false) {
 #ifdef ENABLE_DEV_REMOTE_FLASH
@@ -388,6 +397,10 @@ void enterDeepSleep(bool fromTimeout = false) {
   // leaves reading, weather and today's schedule on the panel for as long as
   // it sits there. Runs BEFORE deepSleepInProgress so the render task is still normal.
   const bool ownSleepFrame = activityManager.paintSleepFrame();
+
+  // Light off first: plugin delivery and Sync On Sleep below can hold the device
+  // awake for a long time. SETTINGS.frontlightOn keeps the preference for wake.
+  Frontlight.setOn(false);
 
   // Sleep may end in a power-off (battery death, latch); persist the clock
   // floor now so a later cold boot resumes from it.
@@ -564,6 +577,11 @@ void setupDisplayAndFonts(bool seamless = false) {
 #endif
 
   display.begin(seamless);
+  {
+    uint8_t levels[4];
+    display.imageGrayLevels(levels);
+    setPanelGrayLevels(levels);
+  }
   renderer.begin();
   activityManager.begin();
   LOG_DBG("MAIN", "Display initialized");
@@ -589,7 +607,6 @@ void setupDisplayAndFonts(bool seamless = false) {
   renderer.insertFont(UI_12_FONT_ID, ui12FontFamily);
   renderer.insertFont(SMALL_FONT_ID, smallFontFamily);
 
-  // Discover and load SD card fonts
   sdFontSystem.begin(renderer);
 
   LOG_DBG("MAIN", "Fonts setup");
@@ -626,18 +643,19 @@ void setup() {
   const uint32_t snapshotTarget =
       (isSilentReboot && silentRebootTarget <= SILENT_REBOOT_TARGET_MAX) ? silentRebootTarget : 0;
   const uint32_t previewBookKey =
-      snapshotTarget == PocketDaily::Boot::kRebootTargetPocketDaily && HalSystem::isSoftwareRestart()
-          ? silentRebootPayload >> 1
-          : 0;
+      snapshotTarget == PocketDaily::Boot::kRebootTargetPocketDaily && HalSystem::isSoftwareRestart() ? silentRebootData
+                                                                                                      : 0;
   const bool silentRebootLightOn = isSilentReboot && (silentRebootPayload & SILENT_REBOOT_LIGHT_ON) != 0;
+  const bool suppressRestartPower = isSilentReboot && (silentRebootPayload & SILENT_REBOOT_SUPPRESS_POWER) != 0;
   resumedHomeWifiClock = snapshotTarget == SILENT_REBOOT_TARGET_AFTER_HOME_WIFI && HalSystem::isSoftwareRestart();
   if (resumedHomeWifiClock) {
-    elapsedHomeIdleMs = silentRebootPayload >> 1;
+    elapsedHomeIdleMs = silentRebootData;
     Pocket::NearbySync::Window::finishHomeClockAttempt();
   }
   silentRebootMagic = 0;
   silentRebootTarget = 0;
   silentRebootPayload = 0;
+  silentRebootData = 0;
 
   gpio.begin();
   powerManager.begin();
@@ -660,9 +678,9 @@ void setup() {
   // boot — but defer the sleep-or-boot decision until SETTINGS is loaded below:
   // click-to-wake is a setting, and an X4 battery power-off cuts all power, so
   // only SD state survives to the next boot.
-  // The Metalio boots after the button is released, so it skips the check.
-  const bool wakeHoldVerified = wakeupReason != HalGPIO::WakeupReason::PowerButton || BoardConfig::isMetalioEInk4() ||
-                                gpio.verifyPowerButtonWakeup();
+  constexpr unsigned long WAKE_HOLD_MS = PowerButtonInput::LONG_PRESS_MS;
+  const bool wakeHoldVerified =
+      wakeupReason != HalGPIO::WakeupReason::PowerButton || gpio.verifyPowerButtonWakeup(WAKE_HOLD_MS);
 
   // X4 Pro and X4 Classic both map BTN_UP to GPIO0 — an ESP32-S3 boot strap — so
   // gate recovery on the non-strap Down key (GPIO7) to avoid a stuck-in-recovery loop.
@@ -753,7 +771,7 @@ void setup() {
   OPDS_STORE.loadFromFile();
   OPDS_TOKENS.loadFromFile();
   UITheme::getInstance().reload();
-  PocketDaily::Boot::loadPersistedState();
+  PocketDaily::Boot::loadPersistedState(gpio.deviceIsX3());
   ButtonNavigator::setMappedInputManager(mappedInputManager);
   pluginevents::refreshSubscriptions();
   // Seed the system clock from the battery-backed RTC: on RTC boards it is the
@@ -785,44 +803,35 @@ void setup() {
   LOG_DBG("MAIN", "Prewarmed %u base settings (free heap: %u)", (unsigned)baseSettings.size(),
           (unsigned)ESP.getFreeHeap());
 
-  // Brightness and warmth are always restored. A normal wake starts with the
-  // light off unless Restore Light on Wake is enabled; silent maintenance
-  // reboots replay the live state captured at restart, so they neither go dark
-  // nor light up against the user's wake preference.
-  const bool restoreLightOn =
-      isSilentReboot ? silentRebootLightOn : (SETTINGS.frontlightOn != 0 && SETTINGS.frontlightRestoreOnWake != 0);
-  Frontlight.begin(SETTINGS.frontlightBrightness, SETTINGS.frontlightWarmth, restoreLightOn);
-
-  if (standbyReturn == PocketDaily::Boot::StandbyReturn::Reader) wakePowerReleasePending = true;
-
   // A checked one-shot maintenance return must rejoin Wi-Fi even after a
   // cold USB boot; ordinary charge-sleep and wake-hold policy are unchanged.
   switch (wakeupReason) {
     case HalGPIO::WakeupReason::PowerButton:
       // With Short Power Button Press = Sleep, a single click wakes on any
-      // device; otherwise the button must still be held (ghost-wake debounce).
+      // device; otherwise the button must remain held for a long press.
       if (PocketDaily::TrialLease::requestedSurface() == PocketDaily::TrialLease::Surface::None && !wakeHoldVerified &&
           SETTINGS.shortPwrBtn != CrossPointSettings::SHORT_PWRBTN::SLEEP) {
-        LOG_DBG("MAIN", "Power-button wake not held through verification, sleeping");
+        LOG_DBG("MAIN", "Power-button wake not held for %lu ms, sleeping", WAKE_HOLD_MS);
         Storage.prepareForDeepSleep();
         PocketDaily::TrialLease::beforeSleep();
         powerManager.startDeepSleep(gpio);
       }
-      wakePowerReleasePending = true;
       break;
     case HalGPIO::WakeupReason::AfterUSBPower:
       if (PocketDaily::TrialLease::requestedSurface() != PocketDaily::TrialLease::Surface::None) break;
       // Most devices return to sleep after a USB-powered cold boot.
       LOG_DBG("MAIN", "Wakeup reason: After USB Power");
 #if FREEINK_DEVICE_X4PRO || FREEINK_DEVICE_X4CLASSIC || FREEINK_DEVICE_PAPERMONO || FREEINK_DEVICE_EEGO_A4 || \
-    FREEINK_DEVICE_METALIO_EINK4 || FREEINK_DEVICE_PICCO
+    FREEINK_DEVICE_METALIO_EINK4 || FREEINK_DEVICE_PICCO || FREEINK_DEVICE_WS397
       // X4 Pro must stay awake so USB Serial/JTAG remains available after leaving
       // USB Drive and reconnecting the cable. Paper Mono has no armable GPIO wake
       // (its button is behind the PMIC). Metalio also needs native USB available
       // after a USB-powered boot, as does the Picco. EEGO A4's post-flash reset reads as
       // POWERON (native-USB), so a flash would otherwise be misclassified as a
-      // USB-power cold boot and sleep. Sleeping any of these here would strand
-      // the device in a USB-replug boot loop (or sleep right after a flash).
+      // USB-power cold boot and sleep. The Waveshare 3.97 reads the same way (its
+      // USB detect is a PMIC register, and charge termination reads as "no USB").
+      // Sleeping any of these here would strand the device in a USB-replug boot
+      // loop (or sleep right after a flash).
       break;
 #else
       Storage.prepareForDeepSleep();
@@ -843,6 +852,19 @@ void setup() {
   PocketDaily::TrialReader::releaseGPIOProbe(wakeupReason == HalGPIO::WakeupReason::PowerButton, wakeHoldVerified);
 #endif
 
+  // Restore the light only after accepting the wake, so rejected wakes stay dark.
+  // Brightness and warmth are always restored. A normal wake starts with the
+  // light off unless Restore Light on Wake is enabled; silent maintenance
+  // reboots replay the live state captured at restart, so they neither go dark
+  // nor light up against the user's wake preference.
+  const bool restoreLightOn =
+      isSilentReboot ? silentRebootLightOn : (SETTINGS.frontlightOn != 0 && SETTINGS.frontlightRestoreOnWake != 0);
+  Frontlight.begin(SETTINGS.frontlightBrightness, SETTINGS.frontlightWarmth, restoreLightOn);
+  // No light to toggle: drop the action so single clicks do not wait for a double click.
+  if (!Frontlight.present() && SETTINGS.doublePwrBtn == CrossPointSettings::PWR_FRONTLIGHT) {
+    SETTINGS.doublePwrBtn = CrossPointSettings::IGNORE;
+  }
+
   LOG_DBG("MAIN", "Starting CrossPoint version " CROSSPOINT_VERSION);
 
   // Resolve the single boot-presentation decision. Skipping the splash also
@@ -855,7 +877,7 @@ void setup() {
                             : isPersistedSleepWake ? BootResume::SplashlessWake
                                                    : BootResume::Splash;
   bool allowFastInitialReaderRefresh = false;
-  bool needsWakeRefresh = false;
+  bool cleanInitialHome = false;
   bool wakeSkipToReader = false;
 
   setupDisplayAndFonts(resume != BootResume::Splash);
@@ -906,12 +928,17 @@ void setup() {
         }
 #endif
       } else {
-        // Clean the retained sleep image as part of the first Home paint.
-        needsWakeRefresh = true;
+        // With the fading fix the X3 wake refresh is not promoted to HALF, and
+        // controller RAM is white; clean the retained sleep image on the first Home paint.
+        cleanInitialHome = true;
       }
       break;
     case BootResume::Splash:
       activityManager.goToBoot();
+#if FREEINK_DEVICE_EEGO_A4
+      // The A4 splash logo otherwise shows through the first Home selection.
+      cleanInitialHome = BoardConfig::isEegoA4();
+#endif
       break;
   }
 
@@ -933,6 +960,8 @@ void setup() {
   // landing on the Pocket Daily or Library shell (staged-firmware offer).
   bool landsOnShell = false;
   bool offerBeforeReading = false;
+  const bool isSharedBackPower = (BoardConfig::ACTIVE.input.back == BoardConfig::ACTIVE.input.power &&
+                                  BoardConfig::ACTIVE.input.back != BoardConfig::PIN_UNASSIGNED);
   if (recoveryFirmwareMode) {
     // Skip normal home/reader routing: jump straight into the SD firmware picker.
     activityManager.replaceActivity(
@@ -1025,14 +1054,16 @@ void setup() {
     // openEpubPath + lastSleepFromReader from a prior session.
     activityManager.goHome();
     landsOnShell = true;
-  } else if (firstPocketSetup && !mappedInputManager.isPressed(MappedInputManager::Button::Back)) {
+  } else if (firstPocketSetup &&
+             (isSharedBackPower || !mappedInputManager.isPressed(MappedInputManager::Button::Back))) {
     // Persist before offering setup: skipping or timing out must not trap the
     // next boot in pairing. Never erase bonds, books or saved networks here.
     if (SETTINGS.saveToFile())
       activityManager.goToPocketNearbySync(false, true);
     else
       activityManager.goToPocketDaily();
-  } else if (firstBootAfterCrossPoint && !mappedInputManager.isPressed(MappedInputManager::Button::Back)) {
+  } else if (firstBootAfterCrossPoint &&
+             (isSharedBackPower || !mappedInputManager.isPressed(MappedInputManager::Button::Back))) {
     // First boot after an install from stock CrossPoint: open Sync once so the
     // companion that staged this image reconnects without menu steps. The
     // settings load already resaved the fork marker, so this never repeats.
@@ -1044,10 +1075,10 @@ void setup() {
       activityManager.goToPocketNearbySync(savedNetwork, true);
     else
       activityManager.goToPocketNearbySync();
-  } else if (mappedInputManager.isPressed(MappedInputManager::Button::Back)) {
+  } else if (!isSharedBackPower && mappedInputManager.isPressed(MappedInputManager::Button::Back)) {
     // CrossPoint Home is always one deliberate held button away, but is no
     // longer the product's default boot identity.
-    activityManager.goHome(HomeMenuItem::NONE, needsWakeRefresh);
+    activityManager.goHome(HomeMenuItem::NONE, cleanInitialHome);
   } else if (!APP_STATE.openEpubPath.empty() && APP_STATE.readerActivityLoadCount == 0 &&
              (wakeSkipToReader || mappedInputManager.isPressed(MappedInputManager::Button::Confirm) ||
               (resume == BootResume::SplashlessWake && APP_STATE.lastSleepFromReader))) {
@@ -1061,7 +1092,7 @@ void setup() {
     activityManager.goToReaderFrom(wakeReaderOrigin(restoredNavigation, APP_STATE.lastSleepFromReader), path,
                                    allowFastInitialReaderRefresh);
   } else if (!startInPocketDaily || !activityManager.goToPocketDaily()) {
-    activityManager.goHome(HomeMenuItem::NONE, needsWakeRefresh);
+    activityManager.goHome(HomeMenuItem::NONE, cleanInitialHome);
   }
 
   // Consumed on every boot (one-shot). A firmware image the companion
@@ -1078,11 +1109,8 @@ void setup() {
   }
 
   if (resume == BootResume::Silent) {
-    // Block until the first paint physically completes. refreshDisplay()
-    // waits on the panel BUSY pin so when this returns the user can see the
-    // new activity. Without the wait, an edge captured by gpio.update()
-    // during boot dispatches against an invisible Home and the default
-    // selectorIndex=0 opens the most-recent book.
+    // Wait for the first paint before dispatching input. A boot-time
+    // confirm edge could otherwise open the most recent book before Home is visible.
     activityManager.requestUpdateAndWait();
     // Absorb any button held at this point into currentState as a non-edge:
     // two gpio.update() calls separated by > InputManager's 5ms debounce
@@ -1101,13 +1129,15 @@ void setup() {
     Pocket::NearbySync::Window::arm(Pocket::NearbySync::Window::Trigger::WAKE, activityManager.renderCount());
   }
 
+  mappedInputManager.beginPowerInput(
+      !isSilentReboot || suppressRestartPower || standbyReturn == PocketDaily::Boot::StandbyReturn::Reader,
+      mappedInputManager.isPowerHeld());
   // The wake release is consumed separately. A new click after Home appears
   // should not wait for the long-press startup guard.
-  allowSleepAt = millis() + (SETTINGS.shortPwrBtn == CrossPointSettings::SLEEP ? 120 : 2000);
+  allowSleepAt = millis() + (isSilentReboot ? 0 : (SETTINGS.shortPwrBtn == CrossPointSettings::SLEEP ? 120 : 2000));
   // Edge-latch the power button from here on: a busy activity can block a
   // loop iteration for seconds, and a press-and-release inside that window is
-  // invisible to the polled check below (this is why the power button felt
-  // dead on the AgentDeck dashboard). Attached after boot wake validation so
+  // invisible to the polled check below. Attached after boot wake validation so
   // the boot press can't latch.
   gpio.attachPowerButtonLatch();
 }
@@ -1158,6 +1188,15 @@ static bool tryHomeWifiClock(uint32_t budgetMs) {
 }
 #endif
 
+#ifdef CROSSPOINT_SERIAL_TEST_HOOKS
+static bool parseSerialNumber(const char* start, const char* end, long& value) {
+  char* next;
+  errno = 0;
+  value = strtol(start, &next, 10);
+  return next != start && next == end && errno != ERANGE && value >= 0;
+}
+#endif
+
 void loop() {
   static unsigned long maxLoopDuration = 0;
   const unsigned long loopStartTime = millis();
@@ -1202,11 +1241,16 @@ void loop() {
     return;
   }
 #endif
+  bool remoteActed = false;
 
   if (activityManager.requiresExclusiveStorageLoop()) {
     // USB Drive handed the raw SD card to the host. Do not run screenshots,
     // sleep, shortcuts, or normal navigation while its filesystem is detached.
     activityManager.loop();
+    if (gpio.wasAnyPressed() || gpio.wasAnyReleased() || gpio.wasTouchActivity() || remoteActed) {
+      lastInputTime = millis();
+    }
+    idleDisplayWhileAwake();
     if (activityManager.preventAutoSleep()) {
       powerManager.setPowerSaving(false);
       delay(10);
@@ -1228,7 +1272,7 @@ void loop() {
     if (lock.ownsLock()) gaugeCapacityPending = BatteryMonitor::loadDesignCapacity();
   }
 
-  renderer.setFadingFix(SETTINGS.fadingFix);
+  renderer.setFadingFix(SETTINGS.fadingFix && CrossPointSettings::fadingFixSupported());
 
   // The ROM console does not depend on Arduino USB CDC's connection state.
   if ((Serial || FREEINK_LOG_TRANSPORT == FREEINK_LOG_TRANSPORT_ROM_PRINTF) && millis() - lastMemPrint >= 10000) {
@@ -1267,34 +1311,150 @@ void loop() {
         uint8_t* buf = display.getFrameBuffer();
         logSerial.write(buf, bufferSize);
         logSerial.printf("SCREENSHOT_END\n");
+#ifdef CROSSPOINT_SERIAL_TEST_HOOKS
+      } else if (cmd.startsWith("KEY ")) {
+        // CMD:KEY CONFIRM|BACK|HOME|NEXT|PREV: one click, as from a page turner.
+        String key = cmd.substring(4);
+        key.trim();
+        key.toUpperCase();
+        const RemoteButton button = key == "CONFIRM" ? RemoteButton::Confirm
+                                    : key == "BACK"  ? RemoteButton::Back
+                                    : key == "HOME"  ? RemoteButton::Home
+                                    : key == "NEXT"  ? RemoteButton::Next
+                                    : key == "PREV"  ? RemoteButton::Previous
+                                                     : RemoteButton::None;
+        const bool accepted = mappedInputManager.injectRemoteClick(button);
+        remoteActed |= accepted;
+        logSerial.print(accepted ? "KEY_OK\n" : "KEY_ERR\n");
+      } else if (cmd == "LIGHT" || cmd.startsWith("LIGHT ")) {
+        // CMD:LIGHT percent: frontlight brightness, 0 = off. Not saved.
+        long percent;
+        if (Frontlight.present() && parseSerialNumber(cmd.c_str() + 5, cmd.c_str() + cmd.length(), percent) &&
+            percent <= 100) {
+          if (percent > 0) Frontlight.setBrightness(static_cast<uint8_t>(percent));
+          Frontlight.setOn(percent > 0);
+          logSerial.print("LIGHT_OK\n");
+        } else {
+          logSerial.print("LIGHT_ERR\n");
+        }
+      } else if (cmd == "TAP" || cmd.startsWith("TAP ")) {
+        // CMD:TAP fx fy [ms]: touch at a fraction (0..1) of the screen as it is shown, from the
+        // top left, held ms milliseconds (default: lifted on the next loop pass).
+        float fx = -1.0f;
+        float fy = -1.0f;
+        long holdMs = 0;
+        int afterX = 0, afterY = 0;
+        const char* args = cmd.c_str() + 3;
+        const char* end = cmd.c_str() + cmd.length();
+        if (sscanf(args, "%f%n %f%n", &fx, &afterX, &fy, &afterY) == 2 &&
+            isspace(static_cast<unsigned char>(args[afterX])) && fx >= 0 && fx <= 1 && fy >= 0 && fy <= 1 &&
+            (args + afterY == end ||
+             (isspace(static_cast<unsigned char>(args[afterY])) && parseSerialNumber(args + afterY, end, holdMs)))) {
+          // Inverse of GfxRenderer::tapToLogical's orientation mapping.
+          float nx = fx;
+          float ny = fy;
+          switch (renderer.getOrientation()) {
+            case GfxRenderer::Portrait:
+              nx = fy;
+              ny = 1.0f - fx;
+              break;
+            case GfxRenderer::PortraitInverted:
+              nx = 1.0f - fy;
+              ny = fx;
+              break;
+            case GfxRenderer::LandscapeClockwise:
+              nx = 1.0f - fx;
+              ny = 1.0f - fy;
+              break;
+            default:
+              break;
+          }
+          logSerial.print(gpio.injectTap(nx, ny, holdMs) ? "TAP_OK\n" : "TAP_ERR\n");
+        } else {
+          logSerial.print("TAP_ERR\n");
+        }
+      } else if (cmd.startsWith("WIFI:")) {
+        const String rest = cmd.substring(5);
+        const int sep = rest.indexOf(':');
+        if (sep < 0) {
+          LOG_ERR("DEBUGHOOK", "Usage: CMD:WIFI:<ssid>:<password>");
+        } else {
+          const String ssid = rest.substring(0, sep);
+          const String password = rest.substring(sep + 1);
+          LOG_INF("DEBUGHOOK", "Connecting to WiFi SSID '%s'", ssid.c_str());
+          powerManager.setPowerSaving(false);  // avoid WiFi init during clock-scaled low-power mode
+          WiFi.mode(WIFI_STA);
+          WiFi.begin(ssid.c_str(), password.c_str());
+          debugWifiConnecting = true;
+          debugWifiStartedAt = millis();
+        }
+#endif
       }
     }
   }
 
+#ifdef CROSSPOINT_SERIAL_TEST_HOOKS
+  // Debug hook: poll WiFi connection state and start the web server once
+  // joined, then pump handleClient() every loop tick.
+  if (debugWifiConnecting) {
+    if (WiFi.status() == WL_CONNECTED) {
+      debugWifiConnecting = false;
+      LOG_INF("DEBUGHOOK", "WiFi connected, IP=%s", WiFi.localIP().toString().c_str());
+      debugWebServer = makeUniqueNoThrow<CrossPointWebServer>();
+      if (debugWebServer) {
+        debugWebServer->begin();
+        LOG_INF("DEBUGHOOK", "Web server running: %d", debugWebServer->isRunning());
+      } else {
+        LOG_ERR("DEBUGHOOK", "OOM allocating debug web server");
+      }
+    } else if (millis() - debugWifiStartedAt > kWifiDebugConnectTimeoutMs) {
+      // Invalid credentials must not hold the device awake indefinitely.
+      debugWifiConnecting = false;
+      WiFi.mode(WIFI_OFF);
+      LOG_ERR("DEBUGHOOK", "WiFi connect timed out after %lu ms", kWifiDebugConnectTimeoutMs);
+    } else {
+      static unsigned long lastWifiLog = 0;
+      if (millis() - lastWifiLog > 2000) {
+        lastWifiLog = millis();
+        LOG_DBG("DEBUGHOOK", "WiFi status: %d", WiFi.status());
+      }
+    }
+  }
+  if (debugWebServer && debugWebServer->isRunning()) {
+    // Mirror CrossPointWebServerActivity::loop()'s watchdog-safe burst
+    // handling so this debug hook doesn't trip the watchdog on its own.
+    resetTaskWatchdogIfSubscribed();
+    for (int i = 0; i < 500 && debugWebServer->isRunning(); i++) {
+      debugWebServer->handleClient();
+      if ((i & 0x1F) == 0x1F) resetTaskWatchdogIfSubscribed();
+      if ((i & 0x3F) == 0x3F) yield();
+    }
+  }
+#endif
+
   // Check for any user activity (button press or release) or active background work
   static unsigned long lastActivityTime = resumedHomeWifiClock ? 0UL - elapsedHomeIdleMs : millis();
-  const bool localActivity =
-      gpio.wasAnyPressed() || gpio.wasAnyReleased() || gpio.wasTouchActivity() || halTiltSensor.hadActivity();
-  if (localActivity || activityManager.preventAutoSleep() || PocketDaily::TrialReader::preparingAutoWake()) {
+  const bool localActivity = gpio.wasAnyPressed() || gpio.wasAnyReleased() || gpio.wasTouchActivity() ||
+                             halTiltSensor.hadActivity() || remoteActed;
+  if (localActivity) lastInputTime = millis();
+  idleDisplayWhileAwake();
+  if (localActivity || activityManager.preventAutoSleep() || PocketDaily::TrialReader::preparingAutoWake()
+#ifdef CROSSPOINT_SERIAL_TEST_HOOKS
+      || debugWifiConnecting || (debugWebServer && debugWebServer->isRunning())
+#endif
+  ) {
     lastActivityTime = millis();         // Reset inactivity timer
     powerManager.setPowerSaving(false);  // Restore normal CPU frequency on user activity
-  }
-
-  // Let wake continue as soon as its hold has been verified. The release can
-  // arrive after setup, so consume that one input frame rather than making it
-  // a page turn, refresh, or other short power-button action.
-  if (wakePowerReleasePending && !gpio.isPressed(HalGPIO::BTN_POWER)) {
-    gpio.clearPowerHoldLatch();
-    wakePowerReleasePending = false;
-    return;
   }
 
   static bool screenshotButtonsReleased = true;
   static bool screenshotComboActive = false;
   if (gpio.isPressed(HalGPIO::BTN_POWER) && gpio.isPressed(HalGPIO::BTN_DOWN)) {
+    mappedInputManager.resetPowerButtonInput();
     screenshotComboActive = true;
     if (screenshotButtonsReleased) {
       screenshotButtonsReleased = false;
+      mappedInputManager.consumePowerGesture();
       {
         RenderLock lock;
         ScreenshotUtil::takeScreenshot(renderer);
@@ -1303,6 +1463,7 @@ void loop() {
     return;
   }
   if (screenshotComboActive) {
+    mappedInputManager.resetPowerButtonInput();
     if (gpio.isPressed(HalGPIO::BTN_POWER)) return;
     // The combo's power press must not later read as a sleep request.
     gpio.clearPowerHoldLatch();
@@ -1315,46 +1476,28 @@ void loop() {
     screenshotComboActive = false;
   }
 
-  // Consume the second X4 Pro power-button release so it does not also run a
-  // configured short-power action after toggling the frontlight.
-  if (handleX4ProFrontlightDoubleClick()) {
-    return;
+  if (mappedInputManager.wasPowerReleaseConsumed()) {
+    gpio.clearPowerHoldLatch();
+    mappedInputManager.resetPowerButtonInput();
+    if (!mappedInputManager.powerSleepRequested()) return;
   }
 
-  const bool x4ProDoubleClickPwrLight = BoardConfig::isX4Pro() && SETTINGS.doubleClickPwrLight;
-
-#if FREEINK_CAP_TOUCH
-  // A single X4 Pro power click becomes Confirm only after the frontlight
-  // double-click window expires without a second click.
-  mappedInputManager.setPowerConfirmClickFrame(false);
-  if (SETTINGS.shortPwrBtn == CrossPointSettings::SHORT_PWRBTN::PWR_CONFIRM && x4ProDoubleClickPwrLight) {
-    if (lastX4ProPowerClickAt != 0 && millis() - lastX4ProPowerClickAt > X4PRO_POWER_DOUBLE_CLICK_MS) {
-      lastX4ProPowerClickAt = 0;
-      mappedInputManager.setPowerConfirmClickFrame(true);
-    }
-    // A release held too long to be a double-click candidate (but still within
-    // the normal Confirm press duration) never reaches handleX4ProFrontlightDoubleClick's
-    // click tracking above, so it needs its own Confirm check here.
-    if (mappedInputManager.wasReleased(MappedInputManager::Button::Power) &&
-        gpio.getPowerButtonHeldTime() > X4PRO_POWER_CLICK_MAX_HOLD_MS &&
-        gpio.getPowerButtonHeldTime() <= SETTINGS.getPowerButtonDuration()) {
-      mappedInputManager.setPowerConfirmClickFrame(true);
-    }
-  }
-#endif
-
-  // Same deferral for SLEEP: getPowerButtonDuration() drops to 10ms so a quick
-  // tap sleeps the device, which otherwise fires on button-down and never lets
-  // a second click land. Sleep only once the double-click window has passed.
-  if (SETTINGS.shortPwrBtn == CrossPointSettings::SHORT_PWRBTN::SLEEP && x4ProDoubleClickPwrLight &&
-      lastX4ProPowerClickAt != 0 && millis() - lastX4ProPowerClickAt > X4PRO_POWER_DOUBLE_CLICK_MS) {
-    lastX4ProPowerClickAt = 0;
+  if (loopStartTime < allowSleepAt && BoardConfig::isPaperMono()) {
+    // The PMIC wake click can arrive after setup. Drop it before it can outlast the sleep guard.
+    mappedInputManager.resetPowerButtonInput();
+  } else if (mappedInputManager.powerSleepClick()) {
     enterDeepSleep();
-    // This should never be hit as `enterDeepSleep` calls esp_deep_sleep_start
     return;
   }
+  const bool powerDoubleClickEnabled =
+      CrossPointSettings::hasPowerDoubleClick() && SETTINGS.doublePwrBtn != CrossPointSettings::IGNORE;
 
+#if defined(CROSSPOINT_NO_AUTO_SLEEP) && CROSSPOINT_NO_AUTO_SLEEP
+  // CROSSPOINT_NO_AUTO_SLEEP=1 keeps the device awake on a test bench; the power key still sleeps it.
+  const unsigned long sleepTimeoutMs = 0;
+#else
   const unsigned long sleepTimeoutMs = SETTINGS.getSleepTimeoutMs();
+#endif
   if (sleepTimeoutMs > 0 && millis() - lastActivityTime >= sleepTimeoutMs) {
     LOG_DBG("SLP", "Auto-sleep triggered after %lu ms of inactivity", sleepTimeoutMs);
     PocketDaily::TrialReader::observeAutoSleep(sleepTimeoutMs, millis() - lastActivityTime);
@@ -1366,21 +1509,20 @@ void loop() {
     return;
   }
 
-  // A hold that woke the device must be released before it can count as a new
-  // in-app long press. Otherwise a user who keeps holding after wake would put
-  // the device straight back to sleep once allowSleepAt expires.
-  static bool powerReleasedSinceWake = false;
-  if (!gpio.isPressed(HalGPIO::BTN_POWER)) powerReleasedSinceWake = true;
-
-  // On X4 Pro with SLEEP, a press still within the click window is a
+  // With a double-click action and SLEEP, a press still within the click window is a
   // double-click candidate — let it be released and evaluated above instead
   // of sleeping on button-down.
-  const bool x4ProAwaitingClickWindow = x4ProDoubleClickPwrLight &&
-                                        SETTINGS.shortPwrBtn == CrossPointSettings::SHORT_PWRBTN::SLEEP &&
-                                        gpio.getPowerButtonHeldTime() <= X4PRO_POWER_CLICK_MAX_HOLD_MS;
+  const bool awaitingClickWindow = powerDoubleClickEnabled &&
+                                   SETTINGS.shortPwrBtn == CrossPointSettings::SHORT_PWRBTN::SLEEP &&
+                                   gpio.getPowerButtonHeldTime() <= PowerButtonClickInput::MAX_CLICK_HOLD_MS;
 
-  if (!x4ProAwaitingClickWindow && powerReleasedSinceWake && millis() >= allowSleepAt &&
-      gpio.consumePowerHold(SETTINGS.getPowerButtonDuration())) {
+  const uint32_t latchHoldMs =
+      (powerDoubleClickEnabled && SETTINGS.shortPwrBtn == CrossPointSettings::SHORT_PWRBTN::SLEEP)
+          ? PowerButtonInput::LONG_PRESS_MS
+          : SETTINGS.getPowerButtonDuration();
+  const bool powerHoldSleep = mappedInputManager.powerSleepRequested() ||
+                              (!mappedInputManager.suppressPowerAfterRestart() && gpio.consumePowerHold(latchHoldMs));
+  if (!awaitingClickWindow && millis() >= allowSleepAt && powerHoldSleep) {
     // If the screenshot combination is potentially being pressed, don't sleep
     if (gpio.isPressed(HalGPIO::BTN_DOWN)) {
       return;
@@ -1391,13 +1533,16 @@ void loop() {
     return;
   }
 
+  // A completed long hold stays consumed even when sleep is temporarily blocked.
+  if (mappedInputManager.wasPowerReleaseConsumed()) return;
+
 #if FREEINK_DEVICE_PAPERMONO
   // Paper Mono reports the PMIC power button as a one-tick click, so the held
   // path above cannot fire. With the default Ignore action, retain the normal
   // power-button meaning and shut down; explicit alternate bindings still win.
   if ((SETTINGS.shortPwrBtn == CrossPointSettings::SHORT_PWRBTN::SLEEP ||
        SETTINGS.shortPwrBtn == CrossPointSettings::SHORT_PWRBTN::IGNORE) &&
-      millis() >= allowSleepAt && mappedInputManager.wasReleased(MappedInputManager::Button::Power)) {
+      loopStartTime >= allowSleepAt && mappedInputManager.wasPowerSingleClick()) {
     enterDeepSleep();
     return;
   }
@@ -1409,7 +1554,7 @@ void loop() {
   }
   if (mappedInputManager.homeButtonAction() == HomeButtonAction::Refresh ||
       (SETTINGS.shortPwrBtn == CrossPointSettings::SHORT_PWRBTN::FORCE_REFRESH &&
-       mappedInputManager.wasReleased(MappedInputManager::Button::Power))) {
+       mappedInputManager.wasPowerSingleClick())) {
     LOG_DBG("MAIN", "Manual screen refresh triggered");
     if (!activityManager.handleForcedRefresh()) {
       RenderLock lock;
@@ -1506,7 +1651,7 @@ void loop() {
           // As on leaving Sync, start the display and Home BLE with a clean heap.
           // The panel holds Home through the silent return; no popup or launcher.
           armSilentReboot(SILENT_REBOOT_TARGET_AFTER_HOME_WIFI);
-          silentRebootPayload |= (millis() - lastActivityTime) << 1;
+          silentRebootData = millis() - lastActivityTime;
           Storage.prepareForDeepSleep();
           ESP.restart();
           for (;;) delay(1000);
@@ -1572,7 +1717,10 @@ void loop() {
 #ifdef ENABLE_DEV_REMOTE_FLASH
   PocketDaily::DevCapture::readerLoop();
 #endif
-  [[maybe_unused]] const unsigned long activityDuration = millis() - activityStartTime;
+  const unsigned long activityDuration = millis() - activityStartTime;
+  // Time blocked in the activity (e.g. a synchronous download) is not idle
+  // time, so it is not counted toward auto-sleep.
+  lastActivityTime += activityDuration;
   // Pocket Reading Sync exchange windows: opened on the shell, served and
   // closed from this loop (docs/reading-sync-ble-v1.md).
   Pocket::NearbySync::Window::loop(activityManager.allowsExchangeWindow() && WiFi.getMode() == WIFI_MODE_NULL,
@@ -1617,13 +1765,14 @@ void loop() {
     if (millis() - lastActivityTime >= HalPowerManager::IDLE_POWER_SAVING_MS) {
       // If we've been inactive for a while, increase the delay to save power
       powerManager.setPowerSaving(true);  // Lower CPU frequency after extended inactivity
-      // Sleep in short slices and wake the poll as soon as a button contact closes.
+      // Sleep in short slices and wake the poll as soon as a button contact closes
+      // or the touch controller reports a contact.
       // InputManager commits a press only when two consecutive polls agree, so a
       // press shorter than one 50 ms sleep could land in a single sample and be lost.
       const unsigned long idleStart = millis();
       while (millis() - idleStart < 50) {
         delay(10);
-        if (gpio.rawInputActive()) break;
+        if (gpio.rawInputActive() || gpio.consumeTouchEdge()) break;
       }
     } else {
       // Short delay to prevent tight loop while still being responsive

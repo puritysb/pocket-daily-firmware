@@ -1,0 +1,81 @@
+diff --git a/libs/display/FreeInkDisplay/include/FreeInkDisplay.h b/libs/display/FreeInkDisplay/include/FreeInkDisplay.h
+index 08ca35ec..3a2bcfe2 100644
+--- a/libs/display/FreeInkDisplay/include/FreeInkDisplay.h
++++ b/libs/display/FreeInkDisplay/include/FreeInkDisplay.h
+@@ -332,6 +332,9 @@ class FreeInkDisplay {
+   // Three fresh readings (~30 s). Returns the saved median, or zero on failure.
+   // Redraw after either outcome because measurement disturbs the image.
+   uint8_t calibrateVcom();
++  // How the last A4 refresh ended, for remote diagnosis of a panel whose BUSY
++  // line never asserts. False on another driver or before the first refresh.
++  bool a4RefreshInfo(uint8_t& vcom, uint16_t& refreshMs, bool& busySeen, bool& powered) const;
+ #endif
+   // How light the panel's four image gray levels look (black, dark, light,
+   // white; 0 = black, 255 = white). Even spacing when no driver is selected.
+diff --git a/libs/display/FreeInkDisplay/src/FreeInkDisplay.cpp b/libs/display/FreeInkDisplay/src/FreeInkDisplay.cpp
+index eee03c78..74a1427c 100644
+--- a/libs/display/FreeInkDisplay/src/FreeInkDisplay.cpp
++++ b/libs/display/FreeInkDisplay/src/FreeInkDisplay.cpp
+@@ -1328,6 +1328,11 @@ uint8_t FreeInkDisplay::calibrateVcom() {
+   syncPendingAsync();
+   return a4.calibrateVcom(_bus);
+ }
++
++bool FreeInkDisplay::a4RefreshInfo(uint8_t& vcom, uint16_t& refreshMs, bool& busySeen, bool& powered) const {
++  const auto& a4 = uc8279cA4Driver();
++  return _driver == &a4 && a4.refreshInfo(vcom, refreshMs, busySeen, powered);
++}
+ #endif
+ 
+ void FreeInkDisplay::deepSleep() {
+diff --git a/libs/display/FreeInkDisplay/src/driver/Uc8279cA4Driver.cpp b/libs/display/FreeInkDisplay/src/driver/Uc8279cA4Driver.cpp
+index 0423a620..e41874d1 100644
+--- a/libs/display/FreeInkDisplay/src/driver/Uc8279cA4Driver.cpp
++++ b/libs/display/FreeInkDisplay/src/driver/Uc8279cA4Driver.cpp
+@@ -211,6 +211,7 @@ void Uc8279cA4Driver::fillControllerRam(EpdBus& bus, const uint8_t command, cons
+ void Uc8279cA4Driver::refresh(EpdBus& bus, const uint8_t* bwBaseline, const bool runIdleHook) {
+   ensurePowerOn(bus);
+   bus.cmd(CMD_DISPLAY_REFRESH);
++  const unsigned long refreshStart = millis();
+   bool refreshDone = false;
+   if (runIdleHook && _idleHook) {
+     const auto hook = _idleHook;
+@@ -230,8 +231,10 @@ void Uc8279cA4Driver::refresh(EpdBus& bus, const uint8_t* bwBaseline, const bool
+       refreshDone = !bus.isBusy();
+     }
+   }
+-  if (!refreshDone) bus.waitActiveLow(" A4 refresh", REFRESH_GUARD_MS, REFRESH_TIMEOUT_MS);
++  _busySeen = refreshDone || bus.waitActiveLow(" A4 refresh", REFRESH_GUARD_MS, REFRESH_TIMEOUT_MS) !=
++                                 EpdBus::WaitResult::Missing;
+   _lastRefreshMs = millis();
++  _refreshTookMs = static_cast<uint16_t>(_lastRefreshMs - refreshStart);
+   // The next differential update diffs against this baseline.
+   if (bwBaseline) writeFrame(bus, CMD_DTM1, bwBaseline);
+   // Stock V1.0.3 boots with panel power hold on and leaves the rails up after
+diff --git a/libs/display/FreeInkDisplay/src/driver/Uc8279cA4Driver.h b/libs/display/FreeInkDisplay/src/driver/Uc8279cA4Driver.h
+index 501206aa..6307fb42 100644
+--- a/libs/display/FreeInkDisplay/src/driver/Uc8279cA4Driver.h
++++ b/libs/display/FreeInkDisplay/src/driver/Uc8279cA4Driver.h
+@@ -20,6 +20,13 @@ class Uc8279cA4Driver : public PanelDriver {
+   void begin(EpdBus& bus) override;
+   void refreshVcom(EpdBus& bus) override;
+   uint8_t calibrateVcom(EpdBus& bus);
++  bool refreshInfo(uint8_t& vcom, uint16_t& refreshMs, bool& busySeen, bool& powered) const {
++    vcom = _vcom;
++    refreshMs = _refreshTookMs;
++    busySeen = _busySeen;
++    powered = _screenOn;
++    return _refreshTookMs != 0;
++  }
+   // Measured with the tuned four-gray waveform (see loadGrayLut): dark and
+   // light gray at 0.34 and 0.66 of the way from black to white.
+   void imageGrayLevels(uint8_t levels[4]) const override {
+@@ -102,6 +109,8 @@ class Uc8279cA4Driver : public PanelDriver {
+   uint16_t _widthBytes;
+   bool _screenOn = false;
+   unsigned long _lastRefreshMs = 0;  // millis() when the last refresh() finished
++  uint16_t _refreshTookMs = 0;       // length of that refresh, and whether
++  bool _busySeen = false;            // BUSY confirmed it (some units never assert it)
+   bool _grayControllerMode = false;
+   bool _readerRefresh = false;  // the host is presenting book pages
+   bool _fullTone = false;       // overlay pages keep both gray levels

@@ -1,6 +1,7 @@
 #include "pocket_daily/boot/ProductBoot.h"
 
 #include <Arduino.h>
+#include <BoardConfig.h>
 #include <GfxRenderer.h>
 #include <HalStorage.h>
 #include <I18n.h>
@@ -37,10 +38,28 @@ void begin(GfxRenderer& renderer, const bool& deepSleepInProgress) {
 
 void beginNetHealth() { PocketDaily::NetHealth::begin(); }
 
-void loadPersistedState() {
+void loadPersistedState(bool isX3) {
   // Persisted Pocket Daily profile, loaded once into RAM so Home and sleep
   // never parse SD.
-  PocketDaily::DailyProfile::loadAtBoot();
+  using namespace DailyProfile;
+  auto initial = defaults();
+  if (isX3) {
+    initial.homeItems[0] = HomeItem::ReadingShelf;
+  } else if (BoardConfig::isX4Classic()) {
+    initial.homeItems[0] = HomeItem::ReadingList;
+  } else if (BoardConfig::isSticky()) {
+    initial.homeItems[0] = HomeItem::Reading;
+    initial.homeWidgets[0] = HomeWidget::Photo;
+    initial.homeWidgets[1] = HomeWidget::Book;
+    initial.homeWidgetCount = 2;
+  } else if (BoardConfig::isEegoA4()) {
+    initial.homeItems[0] = HomeItem::Reading;
+  } else if (!BoardConfig::isX4Pro()) {
+    initial.homeItems[0] = HomeItem::Reading;
+    initial.homeItems[1] = HomeItem::ClockCompact;
+    initial.homeCount = 2;
+  }
+  loadAtBoot(initial);
 }
 
 void paintWakeCue(GfxRenderer& renderer, const bool isX3) {

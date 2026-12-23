@@ -4,13 +4,24 @@
 
 #include "activities/UiListActivity.h"
 
-enum class NetworkMode { JOIN_NETWORK, CONNECT_CALIBRE, CREATE_HOTSPOT, USB_DRIVE, CHECK_FOR_UPDATES };
+enum class NetworkMode {
+  JOIN_NETWORK,
+  CONNECT_CALIBRE,
+  CREATE_HOTSPOT,
+  USB_DRIVE,
+  OPDS_BROWSER,
+  CHECK_FOR_UPDATES,
+  POCKET_APP
+};
 
 /**
  * NetworkModeSelectionActivity presents the user with a choice:
  * - "Join a Network" - Connect to an existing WiFi network (STA mode)
- * - "Connect to Calibre" - Use Calibre wireless device transfers
+ * - "Calibre Wireless" - Use Calibre wireless device transfers
  * - "Create Hotspot" - Create an Access Point that others can connect to (AP mode)
+ * - "OPDS Browser" - Browse OPDS catalogs, or add a server when none is configured.
+ *   Hidden while Home shows it (plugins off and a server configured).
+ * - "USB Drive" - Expose the SD card over USB (boards with USB mass storage)
  *
  * The onModeSelected callback is called with the user's choice.
  * The onCancel callback is called if the user presses back.
@@ -23,9 +34,9 @@ class NetworkModeSelectionActivity final : public UiListActivity {
                                         bool pocketSync = false);
 
 #if FREEINK_CAP_USB_MSC
-  static constexpr int MENU_ITEM_COUNT = 4;
+  static constexpr int MAX_ITEM_COUNT = 6;
 #else
-  static constexpr int MENU_ITEM_COUNT = 3;
+  static constexpr int MAX_ITEM_COUNT = 5;
 #endif
 
   void onModeSelected(NetworkMode mode);
@@ -42,8 +53,10 @@ class NetworkModeSelectionActivity final : public UiListActivity {
   void onBackButton() override { onCancel(); }
   const char* headerTitle() const override;
 
-  // Row storage: entirely static (label/subtitle/icon never change), so it's
-  // built once in the constructor instead of every buildScreen() call, into
-  // fixed-capacity storage that avoids any heap allocation for the row list.
-  freeink::ui::ListItem rowItems_[MENU_ITEM_COUNT]{};
+  // Row storage: built once in the constructor instead of every buildScreen()
+  // call, into fixed-capacity storage that avoids any heap allocation for the
+  // row list. actionValue is the row index; rowModes_ maps it to a mode.
+  freeink::ui::ListItem rowItems_[MAX_ITEM_COUNT]{};
+  NetworkMode rowModes_[MAX_ITEM_COUNT]{};
+  int rowCount_ = 0;
 };

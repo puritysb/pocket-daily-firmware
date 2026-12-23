@@ -2,6 +2,7 @@
 
 #include <ArduinoJson.h>
 #include <HalClock.h>
+#include <HalDisplay.h>
 #include <HalGPIO.h>
 #include <HalStorage.h>
 #include <HalSystem.h>
@@ -118,10 +119,10 @@ String buildStatusJson(const StatusInputs& in) {
 #ifdef POCKET_READER_TOOLS
   // GET /api/pocket/v1/clippings and POST /api/pocket/v1/clippings/delete, private AP only.
   if (in.profile == Profile::POCKET_SYNC) doc["clippings"] = 1;
-#if FREEINK_DEVICE_STICKY
-  // Sticky AI Agent routes (/api/pocket/v1/ai/*), private AP only.
-  if (in.profile == Profile::POCKET_SYNC) doc["stickyAi"] = 1;
-#endif
+  if (in.profile == Profile::POCKET_SYNC) {
+    doc["stickyAi"] = 1;
+    doc["readingTools"] = 1;
+  }
 #endif
   // GET /api/fonts, POST /api/fonts/delete and font-only /api/settings
   // (docs/reader-fonts-v1.md), Same Wi-Fi companion only.
@@ -129,6 +130,20 @@ String buildStatusJson(const StatusInputs& in) {
     doc["readerFonts"] = 1;
     doc["scriptFonts"] = 1;
   }
+#if FREEINK_DEVICE_EEGO_A4
+  // How the last panel refresh ended. `busy` false means this unit's BUSY line
+  // never asserted and the driver waited out the full waveform time instead.
+  uint8_t vcom = 0;
+  uint16_t refreshMs = 0;
+  bool busySeen = false, powered = false;
+  if (display.a4RefreshInfo(vcom, refreshMs, busySeen, powered)) {
+    auto panel = doc["panel"].to<JsonObject>();
+    panel["vcom"] = vcom;
+    panel["refreshMs"] = refreshMs;
+    panel["busy"] = busySeen;
+    panel["powered"] = powered;
+  }
+#endif
   doc["uptime"] = millis() / 1000;
   doc["device"] = gpio.deviceModel();
   // Diagnoses a silent reboot during private-AP startup: the last runtime

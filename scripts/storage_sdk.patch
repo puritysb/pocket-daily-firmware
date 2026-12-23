@@ -1,8 +1,9 @@
 --- a/libs/hardware/SDCardManager/include/SDCardManager.h
 +++ b/libs/hardware/SDCardManager/include/SDCardManager.h
-@@ -32,6 +32,22 @@
+@@ -46,7 +46,23 @@
    SDCardManager();
    bool begin();
+   StartupError startupError() const { return startupError_; }
    bool ready() const;
 +  // HAL-only mounted metadata; callers serialize access through HalStorage.
 +  uint8_t filesystemType() { return initialized ? vol().fatType() : 0; }

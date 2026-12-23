@@ -10,7 +10,7 @@ ROOT = HERE.parents[1]
 WORK = ROOT / "build/pocket-sim"
 SIM = WORK / "sim"
 FW = WORK / "firmware"
-REVISION = "20ded4de6e6573f03b53f60b88e08b4c1059ce4d"
+REVISION = "841f1db957b4210a9807fb6f4d8fdaef4fd499e5"
 MODELS = ("x4", "x3", "x4_classic", "x4_pro", "sticky", "eego_a4", "eego_a4_no_frontlight")
 
 

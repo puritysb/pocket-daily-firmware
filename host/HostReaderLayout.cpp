@@ -21,6 +21,27 @@ struct DrawContext {
   size_t coverSize = 0;
   const RecentCovers* recent = nullptr;
 };
+
+bool fitCover(void* value, GfxRenderer& r, int x, int y, int w, int h) {
+  if (w <= 12 || h <= 18) return false;
+  auto& d = *static_cast<DrawContext*>(value);
+  if (d.coverSize) {
+    HalFile file({d.cover, d.coverSize});
+    Bitmap bitmap(file);
+    if (bitmap.parseHeaders() != BmpReaderError::Ok || bitmap.getWidth() <= 0 || bitmap.getHeight() <= 0 ||
+        bitmap.getWidth() > 2048 || bitmap.getHeight() > 2048) {
+      d.failed = true;
+      return false;
+    }
+    const float scale = std::min(float(w - 4) / bitmap.getWidth(), float(h - 4) / bitmap.getHeight());
+    const int dw = std::max(1, int(bitmap.getWidth() * scale)), dh = std::max(1, int(bitmap.getHeight() * scale));
+    const int ax = x + (w - dw) / 2, ay = y + (h - dh) / 2;
+    r.drawBitmap(bitmap, ax, ay, dw, dh, 0, 0, true);
+    r.drawRect(ax, ay, dw, dh, 2, true);
+    return true;
+  }
+  return false;  // the shared renderer draws the title card
+}
 }  // namespace
 
 bool renderReaderLayout(GfxRenderer& renderer, const PocketDaily::Preview::LayoutInputs& in,
@@ -57,26 +78,7 @@ bool renderReaderLayout(GfxRenderer& renderer, const PocketDaily::Preview::Layou
     const auto& d = *static_cast<const DrawContext*>(value);
     HeaderPainter::paintHeader(r, d.inputs.header, x, y, w, h, title, subtitle, branded);
   };
-  env.drawCover = [](void* value, GfxRenderer& r, int x, int y, int w, int h) {
-    if (w <= 12 || h <= 18) return false;
-    auto& d = *static_cast<DrawContext*>(value);
-    if (d.coverSize) {
-      HalFile file({d.cover, d.coverSize});
-      Bitmap bitmap(file);
-      if (bitmap.parseHeaders() != BmpReaderError::Ok || bitmap.getWidth() <= 0 || bitmap.getHeight() <= 0 ||
-          bitmap.getWidth() > 2048 || bitmap.getHeight() > 2048) {
-        d.failed = true;
-        return false;
-      }
-      const float scale = std::min(float(w - 4) / bitmap.getWidth(), float(h - 4) / bitmap.getHeight());
-      const int dw = std::max(1, int(bitmap.getWidth() * scale)), dh = std::max(1, int(bitmap.getHeight() * scale));
-      const int ax = x + (w - dw) / 2, ay = y + (h - dh) / 2;
-      r.drawBitmap(bitmap, ax, ay, dw, dh, 0, 0, true);
-      r.drawRect(ax, ay, dw, dh, 2, true);
-      return true;
-    }
-    return false;  // the shared renderer draws the title card
-  };
+  env.drawCover = fitCover;
   if (coverFillAndBattery) {
     env.batteryPercent = in.header.batteryPercent;
     env.drawFullCover = [](void* value, GfxRenderer& r, int width, int height) {
@@ -85,6 +87,13 @@ bool renderReaderLayout(GfxRenderer& renderer, const PocketDaily::Preview::Layou
       HalFile file({d.cover, d.coverSize});
       Bitmap bitmap(file);
       return bitmap.parseHeaders() == BmpReaderError::Ok && Home::drawFullCover(r, bitmap, width, height);
+    };
+  }
+  // Readers that fit the Sleep cover inside the panel still used all of it; only
+  // the Sync preview keeps a status line below the cover.
+  if (actual && fullScreenCover && !coverFillAndBattery && coverSize) {
+    env.drawFullCover = [](void* value, GfxRenderer& r, int width, int height) {
+      return fitCover(value, r, 0, 0, width, height);
     };
   }
   env.drawRecentCover = [](void* value, GfxRenderer& r, unsigned index, int x, int y, int w, int h) {
@@ -194,6 +203,11 @@ bool renderReaderLayout(GfxRenderer& renderer, const PocketDaily::Preview::Layou
     view.profile = profile;
     view.strings = Preview::layoutStrings(in);
     view.clock = in.clock;
+    // Older snapshots come from readers that only had flip tiles and no header time.
+    if (in.schema >= 6) {
+      view.face = static_cast<Home::HomeView::Face>(in.homeClockStyle);
+      view.headerTime = in.homeHeaderTime == 1 || (in.homeHeaderTime == 0 && !profile.showsLargeClock());
+    }
     Home::renderHome(renderer, view, env);
   }
   if (brief && actual && wakeIndicator)

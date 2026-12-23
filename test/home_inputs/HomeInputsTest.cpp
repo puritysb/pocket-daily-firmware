@@ -10,9 +10,11 @@
 #include "pocket_daily/ContentPage.h"
 #include "pocket_daily/PocketReadingShelf.h"
 #include "pocket_daily/TextValidation.h"
+#include "pocket_daily/home/GrayRows.h"
 #include "pocket_daily/home/HomeInputs.h"
 namespace PocketDaily::Home {
 const RecentBook* suggestionFixture = nullptr;
+std::string panelCoverPath(const std::string& book) { return book + ".panel"; }
 const RecentBook* librarySuggestion() { return suggestionFixture; }
 }  // namespace PocketDaily::Home
 namespace PocketDaily::ReadingShelf {
@@ -287,6 +289,22 @@ TEST_F(HomeInputsTest, FallsBackToLibraryThumbnailWithoutReplacingFullCover) {
   }
 }
 
+TEST_F(HomeInputsTest, PanelFitSupersedesLegacyCoverEvenWithoutThumbnailTemplate) {
+  const RecentBook book{"/book.epub", "Book", "Writer", "/cache/thumb_[HEIGHT].bmp"};
+  char path[PocketDaily::Home::RECENT_PATH_BYTES]{};
+  FakeSD::files["/cache/cover.bmp"] = {1};
+  FakeSD::files["/cache/thumb_576.bmp"] = {2};
+  FakeSD::files["/book.epub.panel"] = {3};
+  ASSERT_TRUE(PocketDaily::Home::resolveBookCoverPath(book, path, sizeof(path)));
+  EXPECT_STREQ(path, "/book.epub.panel");
+  const RecentBook unread{"/book.epub", "Book", "Writer", ""};
+  ASSERT_TRUE(PocketDaily::Home::resolveBookCoverPath(unread, path, sizeof(path)));
+  EXPECT_STREQ(path, "/book.epub.panel");
+  FakeSD::files["/book.epub.panel"] = {};
+  ASSERT_TRUE(PocketDaily::Home::resolveBookCoverPath(book, path, sizeof(path)));
+  EXPECT_STREQ(path, "/cache/cover.bmp");
+}
+
 TEST_F(HomeInputsTest, SuggestionIsAutomaticOnlyAndNeverDisplacesRealHistory) {
   using namespace PocketDaily;
   const RecentBook unread{"/unread.epub", "Unread", "", ""};
@@ -304,4 +322,50 @@ TEST_F(HomeInputsTest, SuggestionIsAutomaticOnlyAndNeverDisplacesRealHistory) {
   EXPECT_EQ(Home::readRecentBookEntries(entries), 1);
   EXPECT_EQ(entries[0], &RECENT_BOOKS.books[0]);
   Home::suggestionFixture = nullptr;
+}
+
+TEST(GrayRows, LosslessAcrossPredictorsAndOddTails) {
+  using namespace PocketDaily::Home::GrayRows;
+  uint8_t previous[2048]{}, pixels[2048], encoded[2048], result[2048]{};
+  uint32_t random = 21;
+  for (size_t width = 1; width <= sizeof(pixels); ++width) {
+    for (unsigned variant = 0; variant < 5; ++variant) {
+      for (size_t x = 0; x < width; ++x) {
+        random = random * 1664525u + 1013904223u;
+        switch (variant) {
+          case 0:
+            pixels[x] = 0;
+            break;
+          case 1:
+            pixels[x] = uint8_t(random >> 24);
+            break;
+          case 2:
+            pixels[x] = uint8_t(previous[x] + int(random >> 29) - 3);
+            break;
+          case 3:
+            pixels[x] = uint8_t(x);
+            break;
+          default:
+            pixels[x] = 255;
+        }
+      }
+      auto count = encode(pixels, previous, width, encoded);
+      ASSERT_LE(count, width);
+      if (count == width) memcpy(encoded, pixels, width);
+      memcpy(result, previous, width);
+      ASSERT_TRUE(decode(encoded, count, result, width));
+      ASSERT_EQ(0, memcmp(result, pixels, width));
+      memcpy(previous, pixels, width);
+    }
+  }
+}
+
+TEST(GrayRows, RejectsTruncatedAndOversizedRows) {
+  using namespace PocketDaily::Home::GrayRows;
+  uint8_t row[64]{}, input[64]{}, encoded[64]{};
+  for (size_t x = 0; x < 64; ++x) input[x] = uint8_t(x);
+  auto count = encode(input, row, 64, encoded);
+  ASSERT_LT(count, 64u);
+  for (size_t n = 0; n < count; ++n) EXPECT_FALSE(decode(encoded, n, row, 64));
+  EXPECT_FALSE(decode(encoded, 65, row, 64));
 }

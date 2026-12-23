@@ -36,7 +36,8 @@ void EpdFont::getTextBounds(const char* string, const int startX, const int star
       cp = applyLigatures(cp, string);
     }
 
-    const EpdGlyph* glyph = getGlyph(cp);
+    EpdGlyph scratch;
+    const EpdGlyph* glyph = getGlyph(cp, scratch);
     if (!glyph) {
       // Keep cursor movement stable when a base glyph is missing, but don't attach subsequent
       // combining marks to stale base metrics.
@@ -223,15 +224,15 @@ uint32_t EpdFont::applyLigatures(uint32_t cp, const char*& text) const {
   return cp;
 }
 
-const EpdGlyph* EpdFont::getGlyph(const uint32_t cp) const {
-  if (const EpdGlyph* glyph = findGlyph(cp)) return glyph;
+const EpdGlyph* EpdFont::getGlyph(const uint32_t cp, EpdGlyph& scratch, uint32_t* index) const {
+  if (const EpdGlyph* glyph = findGlyph(cp, scratch, index)) return glyph;
   if (cp != REPLACEMENT_GLYPH) {
-    return findGlyph(REPLACEMENT_GLYPH);
+    return findGlyph(REPLACEMENT_GLYPH, scratch, index);
   }
   return nullptr;
 }
 
-const EpdGlyph* EpdFont::findGlyph(const uint32_t cp) const {
+const EpdGlyph* EpdFont::findGlyph(const uint32_t cp, EpdGlyph& scratch, uint32_t* index) const {
   const int count = data->intervalCount;
   if (count == 0 && !data->glyphMissHandler) return nullptr;
 
@@ -248,16 +249,34 @@ const EpdGlyph* EpdFont::findGlyph(const uint32_t cp) const {
     if (it != intervals) {
       const auto& interval = *(it - 1);
       if (cp <= interval.last) {
-        return &data->glyph[interval.offset + (cp - interval.first)];
+        const uint32_t i = interval.offset + (cp - interval.first);
+        if (index) *index = i;
+        return &data->glyphAt(i, scratch);
       }
     }
   }
 
   // Codepoint not in interval table — try on-demand loading (SD card fonts).
   if (data->glyphMissHandler) {
-    return data->glyphMissHandler(data->glyphMissCtx, cp);
+    const EpdGlyph* loaded = data->glyphMissHandler(data->glyphMissCtx, cp);
+    if (loaded && index) *index = 0;
+    return loaded;
   }
   return nullptr;
+}
+
+const EpdGlyph* EpdFont::getGlyph(const uint32_t cp) const {
+  if (const EpdGlyph* glyph = findGlyph(cp)) return glyph;
+  if (cp != REPLACEMENT_GLYPH) {
+    return findGlyph(REPLACEMENT_GLYPH);
+  }
+  return nullptr;
+}
+
+const EpdGlyph* EpdFont::findGlyph(const uint32_t cp) const {
+  if (data->builtinGlyphs) return nullptr;
+  EpdGlyph unused;
+  return findGlyph(cp, unused, nullptr);
 }
 
 bool EpdFont::hasCodepoint(const uint32_t cp) const {

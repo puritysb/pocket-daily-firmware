@@ -1,12 +1,14 @@
 {
-  "baseline": "42d58daaabcf469a2e5e1ba871714fb9dcf51d29",
+  "baseline": "67cd59b8ee37008f0d766fd36ee4be4cebf0fb50",
   "decisions": {
     "device-scope": {
-      "reason": "Metalio, PaperMono and Picco environments are outside the seven Pocket Daily profiles. Haptics are Metalio-specific and the slide switch is Picco-specific.",
+      "reason": "Metalio, PaperMono, Picco, OnePage C61 and Waveshare 3.97 environments are outside the seven Pocket Daily profiles. Haptics are Metalio-specific and the slide switch is Picco-specific.",
       "items": [
         "board:metalio_eink4",
+        "board:onepage",
         "board:papermono",
         "board:picco",
+        "board:ws397",
         "option:SLIDE_SWITCH_FRONTLIGHT=0",
         "option:SLIDE_SWITCH_NIGHT_MODE=1",
         "option:SLIDE_SWITCH_TOUCH_CONTROLS=2",
@@ -68,22 +70,24 @@
       ]
     },
     "koreader": {
-      "reason": "Server type and custom HTTP headers are edited in KOReaderSettingsActivity. The shared settings list does not expose these fields.",
+      "reason": "Server type and custom HTTP headers are edited in KOReaderSettingsActivity. Upstream Sync on Sleep (PR #4531) links wolfSSL SecureHttpClient, joins Wi-Fi on sleep and depends on removed ClippingSync.",
       "items": [
         "setting:KOREADER_CUSTOM_HEADER_1_NAME",
         "setting:KOREADER_CUSTOM_HEADER_1_VALUE",
         "setting:KOREADER_CUSTOM_HEADER_2_NAME",
         "setting:KOREADER_CUSTOM_HEADER_2_VALUE",
-        "setting:SERVER_TYPE"
+        "setting:SERVER_TYPE",
+        "setting:SYNC_ON_SLEEP"
       ]
     },
     "fonts": {
-      "reason": "Two built-in families use different indices. Built-in bold italic falls back to bold to fit OTA flash.",
+      "reason": "Two built-in families use different indices and built-in bold italic falls back to bold to fit OTA flash. Embedded @font-face publisher fonts (PR #3934) are deferred on C3.",
       "items": [
         "option:LEGACY_NOTOSERIF=0",
         "option:NOTOSANS=0",
         "option:STORED_NOTOSANS=1",
-        "probe:noto-bold-italic"
+        "probe:noto-bold-italic",
+        "setting:PUBLISHER_FONTS"
       ]
     },
     "layout": {
@@ -118,6 +122,12 @@
       "items": [
         "probe:link-note-title"
       ]
+    },
+    "vocabulary": {
+      "reason": "The fork retains its existing dictionary history flow. Upstream VocabularyStore (PR #4294) is deferred to keep C3 flash and reader complexity bounded.",
+      "items": [
+        "setting:SAVE_VOCABULARY_LOOKUPS"
+      ]
     }
   },
   "removed": [
@@ -125,6 +135,15 @@
     "lib/BmpToBmpConverter/BmpToBmpConverter.h",
     "lib/DeviceSecret/DeviceSecret.cpp",
     "lib/DeviceSecret/DeviceSecret.h",
+    "lib/EpdFont/builtinFonts/README.md",
+    "lib/EpdFont/builtinFonts/source/NotoSans/NotoSans-ExtraBold.ttf",
+    "lib/EpdFont/builtinFonts/source/NotoSans/NotoSans-SemiBold.ttf",
+    "lib/EpdFont/builtinFonts/source/NotoSansArabic/NotoSansArabic-ExtraBold.ttf",
+    "lib/EpdFont/builtinFonts/source/NotoSansArabic/NotoSansArabic-SemiBold.ttf",
+    "lib/EpdFont/builtinFonts/source/NotoSansHebrew/NotoSansHebrew-ExtraBold.ttf",
+    "lib/EpdFont/builtinFonts/source/NotoSansHebrew/NotoSansHebrew-SemiBold.ttf",
+    "lib/EpdFont/builtinFonts/source/Ubuntu/UbuntuSans-ExtraBold.ttf",
+    "lib/EpdFont/builtinFonts/source/Ubuntu/UbuntuSans-SemiBold.ttf",
     "lib/EpdFont/builtinFonts/ubuntu_8_regular.h",
     "lib/Epub/BookKey.cpp",
     "lib/Epub/BookKey.h",
@@ -133,8 +152,19 @@
     "lib/Epub/Epub/CjkBreaks.h",
     "lib/Epub/Epub/converters/GifToFramebufferConverter.cpp",
     "lib/Epub/Epub/converters/GifToFramebufferConverter.h",
+    "lib/Epub/Epub/converters/PortraitImageRows.cpp",
+    "lib/Epub/Epub/converters/PortraitImageRows.h",
+    "lib/Epub/Epub/converters/PortraitImageWriter.cpp",
+    "lib/Epub/Epub/converters/PortraitImageWriter.h",
     "lib/Epub/Epub/parsers/EncryptionManifestProbe.h",
     "lib/GfxRenderer/FontVariantProvider.h",
+    "lib/GfxRenderer/ImagePackedBand.h",
+    "lib/GfxRenderer/ImagePackedWriter.cpp",
+    "lib/GfxRenderer/ImagePackedWriter.h",
+    "lib/GfxRenderer/ImagePlane.h",
+    "lib/GfxRenderer/RowWindow.h",
+    "lib/GfxRenderer/ScaledGlyph.h",
+    "lib/GfxRenderer/test/host/run_rowwindow.py",
     "lib/GifSupport/GifCommon.h",
     "lib/GifSupport/GifImageLayout.h",
     "lib/GifSupport/GifLimitedWriter.h",
@@ -142,6 +172,8 @@
     "lib/GifToBmpConverter/GifToBmpConverter.h",
     "lib/Txt/TxtToHtml.cpp",
     "lib/Txt/TxtToHtml.h",
+    "src/BookFontSystem.cpp",
+    "src/BookFontSystem.h",
     "src/ClippingStore.cpp",
     "src/ClippingStore.h",
     "src/LcpPassphraseStore.cpp",
@@ -151,6 +183,7 @@
     "src/activities/reader/ClipSelectionActivity.cpp",
     "src/activities/reader/ClipSelectionActivity.h",
     "src/activities/reader/LinkNoteTitle.h",
+    "src/activities/reader/QueuedTurns.h",
     "src/activities/reader/RemoteTurnGate.h",
     "src/activities/settings/BleSettingsActivity.cpp",
     "src/activities/settings/BleSettingsActivity.h",
@@ -175,12 +208,1128 @@
     "src/network/html/js/plugin-host.js",
     "src/network/html/shared/Footer.html.inc",
     "src/network/html/shared/Header.html.inc",
+    "src/sync/BookmarkSync.cpp",
+    "src/sync/BookmarkSync.h",
+    "src/sync/ReadingSessionLog.cpp",
+    "src/sync/ReadingSessionLog.h",
+    "src/sync/SyncEngine.cpp",
+    "src/sync/SyncEngine.h",
+    "src/sync/SyncOnSleep.cpp",
+    "src/sync/SyncRequest.cpp",
+    "src/sync/SyncRequest.h",
     "src/util/ParagraphIndentMigration.h",
     "src/util/SlideSwitch.h",
-    "src/util/WordSelectionInput.h"
+    "src/util/WordSelectionInput.h",
+    "src/vocabulary/VocabularyStore.cpp",
+    "src/vocabulary/VocabularyStore.h"
   ],
   "previous": "42d58daaabcf469a2e5e1ba871714fb9dcf51d29",
-  "reviews": {},
+  "reviews": {
+    "lib/BmpToBmpConverter/BmpToBmpConverter.cpp": {
+      "upstream": "c116ad8e1b2c076608d48771ce06f2e8d06b3602",
+      "reason": "Remains removed per scripts/crosspoint.json policy (clippings sync, BLE remote, GIF, BmpToBmp, TxtToHtml, upstream SettingsList/browser plugin web UI)."
+    },
+    "lib/EpdFont/ComplexShaper.cpp": {
+      "upstream": "aaed2a66f7a46dd4e2951959bdef9b2d1913e800",
+      "reason": "Retained fork reader/font engine per 2.0.0/2.1.0 boundary; upstream engine rewrites and PSRAM-only optimizations deferred."
+    },
+    "lib/EpdFont/EpdFont.cpp": {
+      "upstream": "c4f4eaaf5e1149b01be50d0e1babeb3d4221aca7",
+      "reason": "Retained fork kerning/ligature callbacks and ported PR #4609 glyphAt lookup overloads."
+    },
+    "lib/EpdFont/EpdFont.h": {
+      "upstream": "b46632eb2f3d019ee6022dca0488125b10e548c1",
+      "reason": "Retained fork API and ported PR #4609 scratch-buffer getGlyph/findGlyph overloads for packed built-in fonts."
+    },
+    "lib/EpdFont/EpdFontData.h": {
+      "upstream": "2766d8c5d210e64489e3c8329e43deb3df441b4f",
+      "reason": "Retained fork BoundedUI/shaping fields; ported PR #4609 EpdBuiltinGlyph, glyphAt and withBuiltinGlyphs, and PR #4431 truncate26_6_to_4."
+    },
+    "lib/EpdFont/EpdFontFamily.cpp": {
+      "upstream": "975ae7ec84adc3f11f36d2a4ce1e7280bfb6d5a6",
+      "reason": "Retained fork style fallback and ported PR #4609 scratch-buffer getGlyph/findGlyph overloads."
+    },
+    "lib/EpdFont/EpdFontFamily.h": {
+      "upstream": "9be7e2124a94bff11df04feacdf3d4dde103febe",
+      "reason": "Retained fork bold-italic fallback and ported PR #4609 scratch-buffer getGlyph/findGlyph overloads."
+    },
+    "lib/EpdFont/FlashBlobCache.cpp": {
+      "upstream": "e693cf553008c4a495da71dbaa1b0afb2339c7a8",
+      "reason": "Retained fork reader/font engine per 2.0.0/2.1.0 boundary; upstream engine rewrites and PSRAM-only optimizations deferred."
+    },
+    "lib/EpdFont/FontDecompressor.cpp": {
+      "upstream": "7dba8c3a97387d81b7f5beba05efef04b62c1990",
+      "reason": "Ported PR #4609 glyphAt support on fork FontDecompressor."
+    },
+    "lib/EpdFont/FontDecompressor.h": {
+      "upstream": "04eb88a286fafa48cb6638f25290a1a34c4ad0dd",
+      "reason": "Retained fork FontDecompressor header matching fork EpdFontData."
+    },
+    "lib/EpdFont/SdCardFont.cpp": {
+      "upstream": "482e67fd05e1d5119513e258a0430eb19479ba3c",
+      "reason": "Retained fork reader/font engine per 2.0.0/2.1.0 boundary; upstream engine rewrites and PSRAM-only optimizations deferred."
+    },
+    "lib/EpdFont/SdCardFont.h": {
+      "upstream": "238d9c3b0a288288b6bd61300d4822b83bb9be5c",
+      "reason": "Retained fork reader/font engine per 2.0.0/2.1.0 boundary; upstream engine rewrites and PSRAM-only optimizations deferred."
+    },
+    "lib/EpdFont/SdCardFontManager.cpp": {
+      "upstream": "0a3968cba8ce2dcbd1176f520a83b944d125dfad",
+      "reason": "Retained fork reader/font engine per 2.0.0/2.1.0 boundary; upstream engine rewrites and PSRAM-only optimizations deferred."
+    },
+    "lib/EpdFont/SdCardFontManager.h": {
+      "upstream": "78b8d3878b915c025e7062af37bdb091b09c7947",
+      "reason": "Retained fork reader/font engine per 2.0.0/2.1.0 boundary; upstream engine rewrites and PSRAM-only optimizations deferred."
+    },
+    "lib/EpdFont/SdCardFontRegistry.cpp": {
+      "upstream": "3e49347bc064bae5324f943c64fb00e9dfb06009",
+      "reason": "Retained fork reader/font engine per 2.0.0/2.1.0 boundary; upstream engine rewrites and PSRAM-only optimizations deferred. Ported PR #4325 style selection; an unreadable file keeps its filename role."
+    },
+    "lib/EpdFont/SdCardFontRegistry.h": {
+      "upstream": "303d178a09e0149d8029fb3308cd5da78e2cea99",
+      "reason": "Retained fork reader/font engine per 2.0.0/2.1.0 boundary; upstream engine rewrites and PSRAM-only optimizations deferred. Ported PR #4325 style selection; an unreadable file keeps its filename role."
+    },
+    "lib/EpdFont/TtfEpdFont.cpp": {
+      "upstream": "abc689f31f8eceedb9e276b265184753ea3b7798",
+      "reason": "Fork reader engine. Ported PR #4431 advance truncation and PR #4284 face-init retry and per-style prewarm. Not ported: PR #4284 release callback (no TTF variant cache here), PR #4308 and #4433 (face sharing; needs PSRAM device measurements). PR #4583 and #4661 are ported in src."
+    },
+    "lib/EpdFont/TtfEpdFont.h": {
+      "upstream": "e1a858ed0453d06d95a6645378729936d53b55db",
+      "reason": "Fork reader engine. Ported PR #4284 per-style build/addCoverage and bounded init retries."
+    },
+    "lib/EpdFont/builtinFonts/README.md": {
+      "upstream": "8e763a4175408d68ca7ad42ca182df70aa3c36dc",
+      "reason": "Removed: upstream variable-weight font sources (PR #4681) deferred; fork retains its existing built-in font headers compacted by PR #4609."
+    },
+    "lib/EpdFont/builtinFonts/notosans_12_bold.h": {
+      "upstream": "93fa0a461febf793390538315ef08125851a78ee",
+      "reason": "Retained fork built-in font header (without bold-italic bloat) and compacted at build time via PR #4609 share_builtin_tables.py."
+    },
+    "lib/EpdFont/builtinFonts/notosans_12_bolditalic.h": {
+      "upstream": "06e111bb34b180d03cc641d99a4dcd1c991736fc",
+      "reason": "Retained fork built-in font header (without bold-italic bloat) and compacted at build time via PR #4609 share_builtin_tables.py."
+    },
+    "lib/EpdFont/builtinFonts/notosans_12_italic.h": {
+      "upstream": "e143621fab96b53a66c2ce3d51b9a1a98cf1f0ed",
+      "reason": "Retained fork built-in font header (without bold-italic bloat) and compacted at build time via PR #4609 share_builtin_tables.py."
+    },
+    "lib/EpdFont/builtinFonts/notosans_12_regular.h": {
+      "upstream": "4fa80df18c097265fa3ebad34bd32d12dae855f4",
+      "reason": "Retained fork built-in font header (without bold-italic bloat) and compacted at build time via PR #4609 share_builtin_tables.py."
+    },
+    "lib/EpdFont/builtinFonts/notosans_14_bold.h": {
+      "upstream": "80ed6c1c5fca2463ba764acd8f33260018ed69ea",
+      "reason": "Retained fork built-in font header (without bold-italic bloat) and compacted at build time via PR #4609 share_builtin_tables.py."
+    },
+    "lib/EpdFont/builtinFonts/notosans_14_bolditalic.h": {
+      "upstream": "372b63ed86435a0408ac0feb84a24f229bf25931",
+      "reason": "Retained fork built-in font header (without bold-italic bloat) and compacted at build time via PR #4609 share_builtin_tables.py."
+    },
+    "lib/EpdFont/builtinFonts/notosans_14_italic.h": {
+      "upstream": "6322e25d3e45da08b108e60b5ffe348af9731181",
+      "reason": "Retained fork built-in font header (without bold-italic bloat) and compacted at build time via PR #4609 share_builtin_tables.py."
+    },
+    "lib/EpdFont/builtinFonts/notosans_14_regular.h": {
+      "upstream": "274930ba68664786e68013edee7dc45fa38188a6",
+      "reason": "Retained fork built-in font header (without bold-italic bloat) and compacted at build time via PR #4609 share_builtin_tables.py."
+    },
+    "lib/EpdFont/builtinFonts/notosans_16_bold.h": {
+      "upstream": "d53435405b6f4a87aa46263df757d9ea67ca8b4b",
+      "reason": "Retained fork built-in font header (without bold-italic bloat) and compacted at build time via PR #4609 share_builtin_tables.py."
+    },
+    "lib/EpdFont/builtinFonts/notosans_16_bolditalic.h": {
+      "upstream": "1216ee83e356fccdc687cfb524b4b1e48ecd2c96",
+      "reason": "Retained fork built-in font header (without bold-italic bloat) and compacted at build time via PR #4609 share_builtin_tables.py."
+    },
+    "lib/EpdFont/builtinFonts/notosans_16_italic.h": {
+      "upstream": "822b6bc1db52af2e4c7110a3c0a51bda638147d9",
+      "reason": "Retained fork built-in font header (without bold-italic bloat) and compacted at build time via PR #4609 share_builtin_tables.py."
+    },
+    "lib/EpdFont/builtinFonts/notosans_16_regular.h": {
+      "upstream": "f14db80dc7e6ee3b77ddba1478bd12f00d1a1526",
+      "reason": "Retained fork built-in font header (without bold-italic bloat) and compacted at build time via PR #4609 share_builtin_tables.py."
+    },
+    "lib/EpdFont/builtinFonts/notosans_18_bold.h": {
+      "upstream": "04f314efc1ad12be59002b2ae0813777233d02c8",
+      "reason": "Retained fork built-in font header (without bold-italic bloat) and compacted at build time via PR #4609 share_builtin_tables.py."
+    },
+    "lib/EpdFont/builtinFonts/notosans_18_bolditalic.h": {
+      "upstream": "cfc444d3fb23ab8218a3b4d95e715ce85aaf1c09",
+      "reason": "Retained fork built-in font header (without bold-italic bloat) and compacted at build time via PR #4609 share_builtin_tables.py."
+    },
+    "lib/EpdFont/builtinFonts/notosans_18_italic.h": {
+      "upstream": "00703da195f7d8535b4c5e6fc58b925613131ef4",
+      "reason": "Retained fork built-in font header (without bold-italic bloat) and compacted at build time via PR #4609 share_builtin_tables.py."
+    },
+    "lib/EpdFont/builtinFonts/notosans_18_regular.h": {
+      "upstream": "ca9052e2d5fb91f00d33cd982009fae7ea3bc426",
+      "reason": "Retained fork built-in font header (without bold-italic bloat) and compacted at build time via PR #4609 share_builtin_tables.py."
+    },
+    "lib/EpdFont/builtinFonts/source/NotoSans/NotoSans-ExtraBold.ttf": {
+      "upstream": "6c8785de970f556460e2298b3bbfebfddb9537f4",
+      "reason": "Removed: upstream variable-weight font sources (PR #4681) deferred; fork retains its existing built-in font headers compacted by PR #4609."
+    },
+    "lib/EpdFont/builtinFonts/source/NotoSans/NotoSans-SemiBold.ttf": {
+      "upstream": "b07ef36243fceb0b482906bd224c2a9335154061",
+      "reason": "Removed: upstream variable-weight font sources (PR #4681) deferred; fork retains its existing built-in font headers compacted by PR #4609."
+    },
+    "lib/EpdFont/builtinFonts/source/NotoSansArabic/NotoSansArabic-ExtraBold.ttf": {
+      "upstream": "32c7c6334f8fd7df8c24ac0f2be3c89b5724dbf3",
+      "reason": "Removed: upstream variable-weight font sources (PR #4681) deferred; fork retains its existing built-in font headers compacted by PR #4609."
+    },
+    "lib/EpdFont/builtinFonts/source/NotoSansArabic/NotoSansArabic-SemiBold.ttf": {
+      "upstream": "d93895b9a7c0c9a2b8db2dcb4b55862db48dfec5",
+      "reason": "Removed: upstream variable-weight font sources (PR #4681) deferred; fork retains its existing built-in font headers compacted by PR #4609."
+    },
+    "lib/EpdFont/builtinFonts/source/NotoSansHebrew/NotoSansHebrew-ExtraBold.ttf": {
+      "upstream": "7a6744833878530bb7abed60a89d0165e8b2aae9",
+      "reason": "Removed: upstream variable-weight font sources (PR #4681) deferred; fork retains its existing built-in font headers compacted by PR #4609."
+    },
+    "lib/EpdFont/builtinFonts/source/NotoSansHebrew/NotoSansHebrew-SemiBold.ttf": {
+      "upstream": "94b54838592b12ed8c016c2eea806c103e2a860e",
+      "reason": "Removed: upstream variable-weight font sources (PR #4681) deferred; fork retains its existing built-in font headers compacted by PR #4609."
+    },
+    "lib/EpdFont/builtinFonts/source/Ubuntu/Ubuntu-Bold.ttf": {
+      "upstream": "deleted",
+      "reason": "Retained fork built-in font header (without bold-italic bloat) and compacted at build time via PR #4609 share_builtin_tables.py."
+    },
+    "lib/EpdFont/builtinFonts/source/Ubuntu/Ubuntu-Regular.ttf": {
+      "upstream": "deleted",
+      "reason": "Retained fork built-in font header (without bold-italic bloat) and compacted at build time via PR #4609 share_builtin_tables.py."
+    },
+    "lib/EpdFont/builtinFonts/source/Ubuntu/UbuntuSans-ExtraBold.ttf": {
+      "upstream": "0319fc10ff65c3212d53d1fa5bc1689b769399a8",
+      "reason": "Removed: upstream variable-weight font sources (PR #4681) deferred; fork retains its existing built-in font headers compacted by PR #4609."
+    },
+    "lib/EpdFont/builtinFonts/source/Ubuntu/UbuntuSans-SemiBold.ttf": {
+      "upstream": "99859887d09ce5bab2aa8a6a8a83993c39f62b54",
+      "reason": "Removed: upstream variable-weight font sources (PR #4681) deferred; fork retains its existing built-in font headers compacted by PR #4609."
+    },
+    "lib/EpdFont/builtinFonts/ubuntu_10_bold.h": {
+      "upstream": "22a6085a871324d7f16cb9f920b4f4f857f624b8",
+      "reason": "Retained fork built-in font header (without bold-italic bloat) and compacted at build time via PR #4609 share_builtin_tables.py."
+    },
+    "lib/EpdFont/builtinFonts/ubuntu_10_regular.h": {
+      "upstream": "3725d38b9b10008b5302e116127248587f4cf865",
+      "reason": "Retained fork built-in font header (without bold-italic bloat) and compacted at build time via PR #4609 share_builtin_tables.py."
+    },
+    "lib/EpdFont/builtinFonts/ubuntu_12_bold.h": {
+      "upstream": "feb7cc03d54cc0440c4ea5d2cec8577cec8b719e",
+      "reason": "Retained fork built-in font header (without bold-italic bloat) and compacted at build time via PR #4609 share_builtin_tables.py."
+    },
+    "lib/EpdFont/builtinFonts/ubuntu_12_regular.h": {
+      "upstream": "0626ce361bba3c1b54626f6848b245db5e2bc5a1",
+      "reason": "Retained fork built-in font header (without bold-italic bloat) and compacted at build time via PR #4609 share_builtin_tables.py."
+    },
+    "lib/EpdFont/builtinFonts/ubuntu_8_regular.h": {
+      "upstream": "15a6879fa424ac90e8405b7a5dd4ee2011ffa25e",
+      "reason": "Removed: upstream variable-weight font sources (PR #4681) deferred; fork retains its existing built-in font headers compacted by PR #4609."
+    },
+    "lib/EpdFont/scripts/build-sd-fonts.py": {
+      "upstream": "a172965b3790a0e4d1601e36965be7f44e03edc6",
+      "reason": "Retained fork reader/font engine per 2.0.0/2.1.0 boundary; upstream engine rewrites and PSRAM-only optimizations deferred."
+    },
+    "lib/EpdFont/scripts/convert-builtin-fonts.sh": {
+      "upstream": "e6cbfbff3f78d49531ae8793e68bfffcbfd49bef",
+      "reason": "Retained fork reader/font engine per 2.0.0/2.1.0 boundary; upstream engine rewrites and PSRAM-only optimizations deferred."
+    },
+    "lib/EpdFont/scripts/fontconvert.py": {
+      "upstream": "81f6cc939774a02b928b9588e3b835b3efc61c9d",
+      "reason": "Retained fork reader/font engine per 2.0.0/2.1.0 boundary; upstream engine rewrites and PSRAM-only optimizations deferred."
+    },
+    "lib/EpdFont/scripts/fontconvert_sdcard.py": {
+      "upstream": "b3788d8f4cf392e512dec9aea7673ef8a870a709",
+      "reason": "Retained fork reader/font engine per 2.0.0/2.1.0 boundary; upstream engine rewrites and PSRAM-only optimizations deferred."
+    },
+    "lib/EpdFont/scripts/sd-fonts.yaml": {
+      "upstream": "082007eacc50812698e43702f5031f5ef4a09f99",
+      "reason": "Retained fork reader/font engine per 2.0.0/2.1.0 boundary; upstream engine rewrites and PSRAM-only optimizations deferred."
+    },
+    "lib/Epub/Epub.cpp": {
+      "upstream": "5563865e6b115dd52c5016e519d4d9d36c59e78d",
+      "reason": "Retained fork path-only cache key; ported PR #4774 cover naming, PR #4600 coverless marker, PR #4619 shared archive and PR #4472 exact-path link resolution."
+    },
+    "lib/Epub/Epub.h": {
+      "upstream": "e64526b6ec0be83b962f6d10f802442d3c598267",
+      "reason": "Retained fork path-only cache key; ported PR #4600 noCoverPathFound and PR #4619 shared-archive parameters."
+    },
+    "lib/Epub/Epub/BookMetadataCache.cpp": {
+      "upstream": "a15faec33ecd8ef3cf6a4dee0c133523f5d7912e",
+      "reason": "Retained fork v128 cache with progression metadata; ported PR #4634 readProgressSizes, extended to skip the progression byte."
+    },
+    "lib/Epub/Epub/BookMetadataCache.h": {
+      "upstream": "32b916f7b5d5e938c011ac2a2b76dece0ef48d33",
+      "reason": "Retained fork v128 cache header; ported PR #4634 readProgressSizes."
+    },
+    "lib/Epub/Epub/CjkBreaks.cpp": {
+      "upstream": "0cb2a6c647f57c149f6d37ed608febc8d33866b2",
+      "reason": "Remains removed per scripts/crosspoint.json policy (clippings sync, BLE remote, GIF, BmpToBmp, TxtToHtml, upstream SettingsList/browser plugin web UI)."
+    },
+    "lib/Epub/Epub/Page.cpp": {
+      "upstream": "e42bfe09b603ce00922e55fb23161afe219c8681",
+      "reason": "Retained fork reader/font engine per 2.0.0/2.1.0 boundary; upstream engine rewrites and PSRAM-only optimizations deferred."
+    },
+    "lib/Epub/Epub/Page.h": {
+      "upstream": "8e63a79e6207d58fd140614090d7998cad6f07c3",
+      "reason": "Retained fork reader/font engine per 2.0.0/2.1.0 boundary; upstream engine rewrites and PSRAM-only optimizations deferred."
+    },
+    "lib/Epub/Epub/ParsedText.cpp": {
+      "upstream": "1fc2a6e8456b7a4f8aaa3c2cb3e83a5e813f201e",
+      "reason": "Fork reader engine. Ported PR #4732 closing punctuation after dashes and guillemets and PR #4472 ruby allocation. Ported PR #3883 for dashes only (hyphenated compounds stay one token for dictionary lookup) and the NFC source offsets of PR #3589. Not ported: PR #4738 small caps."
+    },
+    "lib/Epub/Epub/ParsedText.h": {
+      "upstream": "5837d0379fdd184816dba35497d51ec93290b5e7",
+      "reason": "Fork reader engine. Ported PR #4442 per-block hyphenation switch."
+    },
+    "lib/Epub/Epub/ReaderRenderSpec.h": {
+      "upstream": "da92b588ed7635fa4530e82a1b9ea01280cde949",
+      "reason": "Retained fork reader/font engine per 2.0.0/2.1.0 boundary; upstream engine rewrites and PSRAM-only optimizations deferred."
+    },
+    "lib/Epub/Epub/Section.cpp": {
+      "upstream": "01aca4f172886c4e371d5609e31ca00ef791d481",
+      "reason": "Fork reader engine. Fork v142 covers the layout changes of PR #4431, #4442, #4444 and #4732; v143 covers PR #3883 and #4712."
+    },
+    "lib/Epub/Epub/blocks/Block.h": {
+      "upstream": "262ed0d62d79f876f8d1f7d1ede2799e1106808a",
+      "reason": "Retained fork reader/font engine per 2.0.0/2.1.0 boundary; upstream engine rewrites and PSRAM-only optimizations deferred."
+    },
+    "lib/Epub/Epub/blocks/BlockStyle.h": {
+      "upstream": "86846bd85d82ecafa79c75a237a12d0e072447b0",
+      "reason": "Retained fork reader/font engine per 2.0.0/2.1.0 boundary; upstream engine rewrites and PSRAM-only optimizations deferred."
+    },
+    "lib/Epub/Epub/blocks/ImageBlock.cpp": {
+      "upstream": "c2627d1bfadefc8393e5b8e94d5f3ca2e0492ca8",
+      "reason": "Retained fork reader/font engine per 2.0.0/2.1.0 boundary; upstream engine rewrites and PSRAM-only optimizations deferred."
+    },
+    "lib/Epub/Epub/blocks/ImageBlock.h": {
+      "upstream": "44b0c22cea1065e70ca273017f59db24d3c9a174",
+      "reason": "Retained fork reader/font engine per 2.0.0/2.1.0 boundary; upstream engine rewrites and PSRAM-only optimizations deferred."
+    },
+    "lib/Epub/Epub/blocks/TextBlock.cpp": {
+      "upstream": "6b33388ac43707732aac79fbd1c499a6c836518f",
+      "reason": "Fork reader engine. PR #4652 strip culling is superseded: ReaderPageRenderer already skips lines by their recorded ink rows, and glyphIntersectsStrip records ink here."
+    },
+    "lib/Epub/Epub/blocks/TextBlock.h": {
+      "upstream": "50b8d102e1598eef56b86d2734c4cef51b18de7d",
+      "reason": "Retained fork reader/font engine per 2.0.0/2.1.0 boundary; upstream engine rewrites and PSRAM-only optimizations deferred."
+    },
+    "lib/Epub/Epub/converters/GifToFramebufferConverter.cpp": {
+      "upstream": "5f974c5719d8077b6a76452d0c4e5baae290c7ff",
+      "reason": "Remains removed per scripts/crosspoint.json policy (clippings sync, BLE remote, GIF, BmpToBmp, TxtToHtml, upstream SettingsList/browser plugin web UI)."
+    },
+    "lib/Epub/Epub/converters/JpegToFramebufferConverter.cpp": {
+      "upstream": "f49945d03140e6cc2cdb2af4b785818eb2be0c74",
+      "reason": "Retained fork reader/font engine per 2.0.0/2.1.0 boundary; upstream engine rewrites and PSRAM-only optimizations deferred."
+    },
+    "lib/Epub/Epub/converters/PngToFramebufferConverter.cpp": {
+      "upstream": "9ab9d6a39a70c00f91bbfbf0217de576fe6e6280",
+      "reason": "Retained fork reader/font engine per 2.0.0/2.1.0 boundary; upstream engine rewrites and PSRAM-only optimizations deferred."
+    },
+    "lib/Epub/Epub/converters/PortraitImageRows.cpp": {
+      "upstream": "867f835377c2ba75a5b53adb7d9435894f95bce1",
+      "reason": "Removed: upstream ESP32-S3 image/row-window/scaled-glyph internals deferred from fork reader engine."
+    },
+    "lib/Epub/Epub/converters/PortraitImageRows.h": {
+      "upstream": "394289fad8681e33fa18d9378915eb0a933811d7",
+      "reason": "Removed: upstream ESP32-S3 image/row-window/scaled-glyph internals deferred from fork reader engine."
+    },
+    "lib/Epub/Epub/converters/PortraitImageWriter.cpp": {
+      "upstream": "4108bbbe2665f241ba219c98ce60e222bc13594c",
+      "reason": "Removed: upstream ESP32-S3 image/row-window/scaled-glyph internals deferred from fork reader engine."
+    },
+    "lib/Epub/Epub/converters/PortraitImageWriter.h": {
+      "upstream": "c1fa66c8addb020db8acd3cf7e4c8e5265b30a11",
+      "reason": "Removed: upstream ESP32-S3 image/row-window/scaled-glyph internals deferred from fork reader engine."
+    },
+    "lib/Epub/Epub/css/CssParser.cpp": {
+      "upstream": "1ccde36e8dcf9dc59540b1a0f362d1cfd9a0de31",
+      "reason": "Retained fork reader/font engine per 2.0.0/2.1.0 boundary; upstream engine rewrites and PSRAM-only optimizations deferred. Ported PR #4712 text-transform."
+    },
+    "lib/Epub/Epub/css/CssParser.h": {
+      "upstream": "9eb862cf9845659159d57c756453cb28ef933b7a",
+      "reason": "Retained fork reader/font engine per 2.0.0/2.1.0 boundary; upstream engine rewrites and PSRAM-only optimizations deferred. Ported PR #4712 text-transform."
+    },
+    "lib/Epub/Epub/css/CssStyle.h": {
+      "upstream": "30b223052723da53502ec0a045fa7bf4403a8e0d",
+      "reason": "Retained fork reader/font engine per 2.0.0/2.1.0 boundary; upstream engine rewrites and PSRAM-only optimizations deferred. Ported PR #4712 text-transform."
+    },
+    "lib/Epub/Epub/hyphenation/Hyphenator.cpp": {
+      "upstream": "0d1fec9c88feeac80bc0d2fcc75f18bdf0eb8c0d",
+      "reason": "Adopted PR #4743 utf8ToLower deduplication while preserving fork hyphenation behavior."
+    },
+    "lib/Epub/Epub/parsers/ChapterHtmlSlimParser.cpp": {
+      "upstream": "0024d1d3f3929c20a19c060f63c0987c140cd1c2",
+      "reason": "Fork reader engine. Ported PR #4442 unhyphenated headings and PR #4472 image OOM build failure, and PR #4712 text-transform. Not ported: PR #4738, PR #3934 embedded fonts."
+    },
+    "lib/Epub/Epub/parsers/ChapterHtmlSlimParser.h": {
+      "upstream": "74e31825c0c1de9f395b7068c2fb51a48a8812d9",
+      "reason": "Fork reader engine. Ported PR #4442 heading depth."
+    },
+    "lib/GfxRenderer/Bitmap.cpp": {
+      "upstream": "b2d3f7687778a71419a35608ec734080da4d61fa",
+      "reason": "Retained fork BMP reader without 8 KB RowWindow; ported PR #4653 ditherer reset and PR #4580 V4/V5 palette seek and bpp<=8 guard."
+    },
+    "lib/GfxRenderer/Bitmap.h": {
+      "upstream": "1a8b96abd01b45c04cad3e22895aafae05ea8e2c",
+      "reason": "Retained fork Bitmap header without 8 KB RowWindow."
+    },
+    "lib/GfxRenderer/FontCacheManager.cpp": {
+      "upstream": "686eaabe0f1e3b8307af18e559a748fd9a70ad74",
+      "reason": "Fork reader engine. Ported PR #4284 per-style TTF prewarm; its release callback has no user here."
+    },
+    "lib/GfxRenderer/FontCacheManager.h": {
+      "upstream": "61bb64d5241442770fdcd532a3eadaa926674cc1",
+      "reason": "Retained fork reader/font engine per 2.0.0/2.1.0 boundary; upstream engine rewrites and PSRAM-only optimizations deferred."
+    },
+    "lib/GfxRenderer/FontVariantProvider.h": {
+      "upstream": "174179b9f555c0c3df29b8e5949896a10c4145b9",
+      "reason": "Remains removed per scripts/crosspoint.json policy (clippings sync, BLE remote, GIF, BmpToBmp, TxtToHtml, upstream SettingsList/browser plugin web UI)."
+    },
+    "lib/GfxRenderer/GfxRenderer.cpp": {
+      "upstream": "194d4310c099431ee9c644f1eb8916aa84fce236",
+      "reason": "Retained fork renderer; ported PR #4799 displayWindow, PR #4609 packed built-in glyphs and PR #4472 drawImage origin and bottom-up BMP clipping."
+    },
+    "lib/GfxRenderer/GfxRenderer.h": {
+      "upstream": "93790d5e4761bfdf3fbd5f8bf064ab0fcea8be51",
+      "reason": "Retained fork renderer and ported PR #4799 displayWindow and PR #4609 glyphIndex lookup plumbing."
+    },
+    "lib/GfxRenderer/GlyphBitmap.h": {
+      "upstream": "8432444cefaf1779133d81719d3d1b61b837a074",
+      "reason": "Retained fork reader/font engine per 2.0.0/2.1.0 boundary; upstream engine rewrites and PSRAM-only optimizations deferred."
+    },
+    "lib/GfxRenderer/ImagePackedBand.h": {
+      "upstream": "2328b3c0242c086c8821aab7b2e99fecc25723f7",
+      "reason": "Removed: upstream ESP32-S3 image/row-window/scaled-glyph internals deferred from fork reader engine."
+    },
+    "lib/GfxRenderer/ImagePackedWriter.cpp": {
+      "upstream": "f3d70b85beec9b83b57b7fe1a8990e8f93f79b84",
+      "reason": "Removed: upstream ESP32-S3 image/row-window/scaled-glyph internals deferred from fork reader engine."
+    },
+    "lib/GfxRenderer/ImagePackedWriter.h": {
+      "upstream": "479c89b07a4b0fdc23c489cfb58e474b29436910",
+      "reason": "Removed: upstream ESP32-S3 image/row-window/scaled-glyph internals deferred from fork reader engine."
+    },
+    "lib/GfxRenderer/ImagePlane.h": {
+      "upstream": "64f1dc53b962bda02becc6eaa02819afbce1ac41",
+      "reason": "Removed: upstream ESP32-S3 image/row-window/scaled-glyph internals deferred from fork reader engine."
+    },
+    "lib/GfxRenderer/RowWindow.h": {
+      "upstream": "ae26b609979472403d0aaa95a94bced550352179",
+      "reason": "Removed: upstream ESP32-S3 image/row-window/scaled-glyph internals deferred from fork reader engine."
+    },
+    "lib/GfxRenderer/ScaledGlyph.h": {
+      "upstream": "877cbee4fb46c467769b6a94ba1be3e72f912bd0",
+      "reason": "Removed: upstream ESP32-S3 image/row-window/scaled-glyph internals deferred from fork reader engine."
+    },
+    "lib/GfxRenderer/test/host/run_rowwindow.py": {
+      "upstream": "e5a0ca7520adb16b4e54e82a9dc516922b138d1d",
+      "reason": "Removed: upstream ESP32-S3 image/row-window/scaled-glyph internals deferred from fork reader engine."
+    },
+    "lib/GifToBmpConverter/GifToBmpConverter.cpp": {
+      "upstream": "62672244bcb906d98653892a53b348f4c8a755dd",
+      "reason": "Remains removed per scripts/crosspoint.json policy (clippings sync, BLE remote, GIF, BmpToBmp, TxtToHtml, upstream SettingsList/browser plugin web UI)."
+    },
+    "lib/I18n/translations/arabic.yaml": {
+      "upstream": "9d5c71028516edde094ce851631cf174b68381ce",
+      "reason": "Merged 2.1.0 translation updates and new keys with fork Pocket Daily translation keys."
+    },
+    "lib/I18n/translations/belarusian.yaml": {
+      "upstream": "ded4363375de4dea324ecec2d689162e57c9ce3f",
+      "reason": "Merged 2.1.0 translation updates and new keys with fork Pocket Daily translation keys."
+    },
+    "lib/I18n/translations/bosnian.yaml": {
+      "upstream": "d93bc12f27e0f849eb149b3b5ea494ba40815579",
+      "reason": "Merged 2.1.0 translation updates and new keys with fork Pocket Daily translation keys."
+    },
+    "lib/I18n/translations/bulgarian.yaml": {
+      "upstream": "1661ce3032fbd4ec63c51690f4b3cc57bc89f3e0",
+      "reason": "Merged 2.1.0 translation updates and new keys with fork Pocket Daily translation keys."
+    },
+    "lib/I18n/translations/catalan.yaml": {
+      "upstream": "8c588a89c1885a90860f92233a0eb5b6fddd013b",
+      "reason": "Merged 2.1.0 translation updates and new keys with fork Pocket Daily translation keys."
+    },
+    "lib/I18n/translations/czech.yaml": {
+      "upstream": "d4653428153bf3c1a53a0714587e5a57cad84c61",
+      "reason": "Merged 2.1.0 translation updates and new keys with fork Pocket Daily translation keys."
+    },
+    "lib/I18n/translations/danish.yaml": {
+      "upstream": "87567047eeb573cd381cd29d273b60aed300b9a0",
+      "reason": "Merged 2.1.0 translation updates and new keys with fork Pocket Daily translation keys."
+    },
+    "lib/I18n/translations/dutch.yaml": {
+      "upstream": "3dd00aae20bfa5c0e6e0a11ecee9a4638c3f6fa2",
+      "reason": "Merged 2.1.0 translation updates and new keys with fork Pocket Daily translation keys."
+    },
+    "lib/I18n/translations/english.yaml": {
+      "upstream": "099a71f57fb61fd924dbc287cb97596558af3659",
+      "reason": "Merged 2.1.0 translation updates and new keys with fork Pocket Daily translation keys."
+    },
+    "lib/I18n/translations/finnish.yaml": {
+      "upstream": "7c7eccb7ecb30d7b35e55f7c96a0c5d000a50091",
+      "reason": "Merged 2.1.0 translation updates and new keys with fork Pocket Daily translation keys."
+    },
+    "lib/I18n/translations/french.yaml": {
+      "upstream": "a8d583172860ca69e928123b177238483f6d6041",
+      "reason": "Merged 2.1.0 translation updates and new keys with fork Pocket Daily translation keys."
+    },
+    "lib/I18n/translations/german.yaml": {
+      "upstream": "c4c44eb1674e1f7d1514121284a6acf526969dd6",
+      "reason": "Merged 2.1.0 translation updates and new keys with fork Pocket Daily translation keys."
+    },
+    "lib/I18n/translations/hebrew.yaml": {
+      "upstream": "71b2694b0a4841aef79777037c790e864df70699",
+      "reason": "Merged 2.1.0 translation updates and new keys with fork Pocket Daily translation keys."
+    },
+    "lib/I18n/translations/hungarian.yaml": {
+      "upstream": "972260c5cd9e1a493133625148eccbde917d9e2b",
+      "reason": "Merged 2.1.0 translation updates and new keys with fork Pocket Daily translation keys."
+    },
+    "lib/I18n/translations/indonesia.yaml": {
+      "upstream": "35a26065230df78ce0e77bd34573970a6e1ec37d",
+      "reason": "Merged 2.1.0 translation updates and new keys with fork Pocket Daily translation keys."
+    },
+    "lib/I18n/translations/italian.yaml": {
+      "upstream": "6ae86205c6ed69d78f01c3a971499a1938fc7ced",
+      "reason": "Merged 2.1.0 translation updates and new keys with fork Pocket Daily translation keys."
+    },
+    "lib/I18n/translations/kazakh.yaml": {
+      "upstream": "b4745ec5a3617aa89b88e31be474f4d785a92e5b",
+      "reason": "Merged 2.1.0 translation updates and new keys with fork Pocket Daily translation keys."
+    },
+    "lib/I18n/translations/lithuanian.yaml": {
+      "upstream": "50fb17d5841f3d2807b860b2812a2689fbe6b5a2",
+      "reason": "Merged 2.1.0 translation updates and new keys with fork Pocket Daily translation keys."
+    },
+    "lib/I18n/translations/norwegian.yaml": {
+      "upstream": "d4ff13e3042b1923a7bd46ca5c65589ac8aee5d2",
+      "reason": "Merged 2.1.0 translation updates and new keys with fork Pocket Daily translation keys."
+    },
+    "lib/I18n/translations/orangutan.yaml": {
+      "upstream": "c7f09ed5182707bd4075dbc59b7645af5b135fc7",
+      "reason": "Merged 2.1.0 translation updates and new keys with fork Pocket Daily translation keys."
+    },
+    "lib/I18n/translations/persian.yaml": {
+      "upstream": "9e2eba1e8df0372571cfb7504332c49b1b6d5c19",
+      "reason": "Merged 2.1.0 translation updates and new keys with fork Pocket Daily translation keys."
+    },
+    "lib/I18n/translations/polish.yaml": {
+      "upstream": "ad26776f8c5a9be9b7312753eb243b6239d91b1a",
+      "reason": "Merged 2.1.0 translation updates and new keys with fork Pocket Daily translation keys."
+    },
+    "lib/I18n/translations/portuguese-BR.yaml": {
+      "upstream": "c3886e8be856e6163171676fa2c8b41bfdb21022",
+      "reason": "Merged 2.1.0 translation updates and new keys with fork Pocket Daily translation keys."
+    },
+    "lib/I18n/translations/portuguese-PT.yaml": {
+      "upstream": "c099fdf0a3390ccb56709778b0d20c195b742bb4",
+      "reason": "Merged 2.1.0 translation updates and new keys with fork Pocket Daily translation keys."
+    },
+    "lib/I18n/translations/romanian.yaml": {
+      "upstream": "134c68a6a99ea8c6a4f2d9b1a16c7ab63899de5a",
+      "reason": "Merged 2.1.0 translation updates and new keys with fork Pocket Daily translation keys."
+    },
+    "lib/I18n/translations/russian.yaml": {
+      "upstream": "1f784c537ce553278ab8da6929af67cecf94a591",
+      "reason": "Merged 2.1.0 translation updates and new keys with fork Pocket Daily translation keys."
+    },
+    "lib/I18n/translations/slovak.yaml": {
+      "upstream": "677b63fcacfe883328defa8d6bff46b5200c9e9a",
+      "reason": "Merged 2.1.0 translation updates and new keys with fork Pocket Daily translation keys."
+    },
+    "lib/I18n/translations/slovenian.yaml": {
+      "upstream": "6c31c726d0eedbde59136496b9a89ec599a4c5e1",
+      "reason": "Merged 2.1.0 translation updates and new keys with fork Pocket Daily translation keys."
+    },
+    "lib/I18n/translations/spanish.yaml": {
+      "upstream": "f3763126cbd728dbc4cd22fdc65ace8679c600d1",
+      "reason": "Merged 2.1.0 translation updates and new keys with fork Pocket Daily translation keys."
+    },
+    "lib/I18n/translations/swedish.yaml": {
+      "upstream": "0ae34f5388eb3b0229aa3d629848c6db8334c5d2",
+      "reason": "Merged 2.1.0 translation updates and new keys with fork Pocket Daily translation keys."
+    },
+    "lib/I18n/translations/turkish.yaml": {
+      "upstream": "ac899d46d41bffe4a85e103b96a6a9d554a534c6",
+      "reason": "Merged 2.1.0 translation updates and new keys with fork Pocket Daily translation keys."
+    },
+    "lib/I18n/translations/ukrainian.yaml": {
+      "upstream": "6fa00bcc6d3650eb7452b4581dfcd8f8c2ca7eed",
+      "reason": "Merged 2.1.0 translation updates and new keys with fork Pocket Daily translation keys."
+    },
+    "lib/I18n/translations/valencian.yaml": {
+      "upstream": "d3a0aeadc5ad45d9ece4d75911474f737d384b61",
+      "reason": "Merged 2.1.0 translation updates and new keys with fork Pocket Daily translation keys."
+    },
+    "lib/I18n/translations/vietnamese.yaml": {
+      "upstream": "5a3d56245a1261e13b2abf27c0cac2cfb87447f1",
+      "reason": "Merged 2.1.0 translation updates and new keys with fork Pocket Daily translation keys."
+    },
+    "lib/InflateReader/InflateReader.cpp": {
+      "upstream": "a117e9ef56bfa802ff6d1f2ada44382832cb8a40",
+      "reason": "Retained fork reader/font engine per 2.0.0/2.1.0 boundary; upstream engine rewrites and PSRAM-only optimizations deferred."
+    },
+    "lib/InflateReader/InflateReader.h": {
+      "upstream": "28362106a1b303fb58a2c928b9c4d08fb24835e1",
+      "reason": "Retained fork reader/font engine per 2.0.0/2.1.0 boundary; upstream engine rewrites and PSRAM-only optimizations deferred."
+    },
+    "lib/JpegToBmpConverter/JpegToBmpConverter.cpp": {
+      "upstream": "2e37143a7d0178a6d3791aa880decb35a3c23bda",
+      "reason": "Ported the 2.1.0 changes. The fork adds only fitted (uncropped) covers and an optional gray-row output for the synced cover cache."
+    },
+    "lib/JpegToBmpConverter/JpegToBmpConverter.h": {
+      "upstream": "24268d6406868b3b09652bf4fda1f87cc16bed7a",
+      "reason": "Ported the 2.1.0 changes. The fork adds only fitted (uncropped) covers and an optional gray-row output for the synced cover cache."
+    },
+    "lib/KOReaderSync/KOReaderSyncClient.cpp": {
+      "upstream": "a454fc7ead3a7773783b98f965472402d74f373d",
+      "reason": "Retained fork ESP-IDF TLS transport (no wolfSSL) and integrated PR #4688 normalizeEpubBodies XPath helper."
+    },
+    "lib/KOReaderSync/ProgressMapper.cpp": {
+      "upstream": "4eb08229dab62f2c4f7eb55babb751d32c142237",
+      "reason": "Adopted PR #4688 .0 XPath start fix while preserving fork raw-offset contract."
+    },
+    "lib/LibraryIndex/LibraryBuilder.cpp": {
+      "upstream": "cf6f4561e58069e4d8e74f0eb880fcaeb35da526",
+      "reason": "Merged PR #4373 root alias normalization and PR #4603 directory handle reuse with fork budgetCheckpoint."
+    },
+    "lib/LibraryIndex/LibraryText.cpp": {
+      "upstream": "fe2b9f4096216651798d7ff721b50f95dade375c",
+      "reason": "Adopted PR #4396 diacritic stripping alongside fork CJK/article indexing."
+    },
+    "lib/PngToBmpConverter/PngToBmpConverter.cpp": {
+      "upstream": "566a2ca5748ebfcdd82467ad5908ef7e617c5da4",
+      "reason": "Ported the 2.1.0 changes. The fork adds only fitted (uncropped) covers and an optional gray-row output for the synced cover cache."
+    },
+    "lib/PngToBmpConverter/PngToBmpConverter.h": {
+      "upstream": "27a43c7fa28fdf9b059a865303dd09ec29131a52",
+      "reason": "Ported the 2.1.0 changes. The fork adds only fitted (uncropped) covers and an optional gray-row output for the synced cover cache."
+    },
+    "lib/Txt/TxtToHtml.cpp": {
+      "upstream": "65e7ed7b9c6e0a62835b55dd3bdcdccb7fde828a",
+      "reason": "Remains removed per scripts/crosspoint.json policy (clippings sync, BLE remote, GIF, BmpToBmp, TxtToHtml, upstream SettingsList/browser plugin web UI)."
+    },
+    "lib/Utf8/Utf8.cpp": {
+      "upstream": "f3cd47d9682a94d2eab5d3c743895ef46d03c37d",
+      "reason": "Retained fork emoji/ignorable helpers and dropped dead utf8TruncateChars to match Utf8.h."
+    },
+    "lib/Utf8/Utf8.h": {
+      "upstream": "ea16fde0b395e8305664d04b491a3c6ee6e2cf0a",
+      "reason": "Adopted PR #4743 utf8ToLower and PR #4396 Hebrew/Arabic mark helpers while keeping fork emoji/ignorable declarations."
+    },
+    "lib/Xtc/Xtc.cpp": {
+      "upstream": "c388ec17c1824264d8f5aa022b8fd334a5416cd7",
+      "reason": "Ported the 2.1.0 changes. The fork adds only fitted (uncropped) covers and an optional gray-row output for the synced cover cache."
+    },
+    "lib/Xtc/Xtc.h": {
+      "upstream": "1e27172adf5b6e0c3af389616a5f1c0f4cb2f083",
+      "reason": "Ported the 2.1.0 changes. The fork adds only fitted (uncropped) covers and an optional gray-row output for the synced cover cache."
+    },
+    "lib/ZipFile/ZipFile.cpp": {
+      "upstream": "34867d78c674901fa1039c2da0e9e909af558074",
+      "reason": "Retained fork ZipFile alongside upstream fixes."
+    },
+    "lib/ZipFile/ZipFile.h": {
+      "upstream": "87eee8d65453d5d9a89d43e7dbdc7558a6e1f8b9",
+      "reason": "Retained fork ZipFile header."
+    },
+    "lib/hal/HalClock.cpp": {
+      "upstream": "f47410e35fc39848e4cd2022be63a7d206ef8773",
+      "reason": "Merged 2.1.0 HAL updates (clock, GPIO/touch wake, storage total/used bytes, EEGO UID, displayWindow) while preserving fork ISR latch, HalStorage::ready/rename and crash rotation."
+    },
+    "lib/hal/HalClock.h": {
+      "upstream": "7dc4dfd0e1199b2a84cb0e38c3c2e07eb9321a0d",
+      "reason": "Merged 2.1.0 HAL updates (clock, GPIO/touch wake, storage total/used bytes, EEGO UID, displayWindow) while preserving fork ISR latch, HalStorage::ready/rename and crash rotation."
+    },
+    "lib/hal/HalDisplay.cpp": {
+      "upstream": "56cd63e18d5bec272a91f48ff44087acd9699b6e",
+      "reason": "Merged 2.1.0 HAL updates (clock, GPIO/touch wake, storage total/used bytes, EEGO UID, displayWindow) while preserving fork ISR latch, HalStorage::ready/rename and crash rotation."
+    },
+    "lib/hal/HalDisplay.h": {
+      "upstream": "e88c05a0e7c2f990b995fc55b27ee216089fc46b",
+      "reason": "Merged 2.1.0 HAL updates (clock, GPIO/touch wake, storage total/used bytes, EEGO UID, displayWindow) while preserving fork ISR latch, HalStorage::ready/rename and crash rotation."
+    },
+    "lib/hal/HalGPIO.cpp": {
+      "upstream": "33c3887e9f43897d0eea73777c9144204aab40db",
+      "reason": "Merged 2.1.0 HAL updates (clock, GPIO/touch wake, storage total/used bytes, EEGO UID, displayWindow) while preserving fork ISR latch, HalStorage::ready/rename and crash rotation."
+    },
+    "lib/hal/HalGPIO.h": {
+      "upstream": "afefb4168da3d15d24d280e99fe2bc7ad938acd8",
+      "reason": "Merged 2.1.0 HAL updates (clock, GPIO/touch wake, storage total/used bytes, EEGO UID, displayWindow) while preserving fork ISR latch, HalStorage::ready/rename and crash rotation."
+    },
+    "lib/hal/HalPowerManager.cpp": {
+      "upstream": "a192c11da54ef45e1f560135f02c3ff264df9b5b",
+      "reason": "Merged 2.1.0 HAL updates (clock, GPIO/touch wake, storage total/used bytes, EEGO UID, displayWindow) while preserving fork ISR latch, HalStorage::ready/rename and crash rotation."
+    },
+    "lib/hal/HalPowerManager.h": {
+      "upstream": "fa8bcc9a94fd4d5358a8c75eabe23b4f4ea6c5b3",
+      "reason": "Merged 2.1.0 HAL updates (clock, GPIO/touch wake, storage total/used bytes, EEGO UID, displayWindow) while preserving fork ISR latch, HalStorage::ready/rename and crash rotation."
+    },
+    "lib/hal/HalStorage.cpp": {
+      "upstream": "9fa88677a307795ebdb695803d73d3a3b2daa5ea",
+      "reason": "Merged 2.1.0 HAL updates (clock, GPIO/touch wake, storage total/used bytes, EEGO UID, displayWindow) while preserving fork ISR latch, HalStorage::ready/rename and crash rotation."
+    },
+    "lib/hal/HalStorage.h": {
+      "upstream": "57c4ed98686736b8204473597afff8787f17e2a7",
+      "reason": "Merged 2.1.0 HAL updates (clock, GPIO/touch wake, storage total/used bytes, EEGO UID, displayWindow) while preserving fork ISR latch, HalStorage::ready/rename and crash rotation."
+    },
+    "lib/hal/HalSystem.cpp": {
+      "upstream": "02e7b1d4b9a1e205831e0f500ff7baea25eeb2a7",
+      "reason": "Merged 2.1.0 HAL updates (clock, GPIO/touch wake, storage total/used bytes, EEGO UID, displayWindow) while preserving fork ISR latch, HalStorage::ready/rename and crash rotation."
+    },
+    "lib/hal/HalSystem.h": {
+      "upstream": "88d61727ae239cd573618cb6bf7eb982197f5150",
+      "reason": "Merged 2.1.0 HAL updates (clock, GPIO/touch wake, storage total/used bytes, EEGO UID, displayWindow) while preserving fork ISR latch, HalStorage::ready/rename and crash rotation."
+    },
+    "platformio.ini": {
+      "upstream": "41c17f31d7bb3a9a486c1ac914e0e2c87e2f07a8",
+      "reason": "Retained fork environments, flags and patch scripts; adopted PR #4288 WEBSOCKETS_SERVER_CLIENT_MAX=2, PR #4562 patch_arduino_dns.py, PR #4609 share_builtin_tables.py and PR #4683 serial test hooks in development environments."
+    },
+    "src/BookFontSystem.cpp": {
+      "upstream": "63cbe9fb861103100553fd8e4a68d778986fe149",
+      "reason": "Removed: embedded @font-face BookFontSystem (PR #3934) deferred on C3."
+    },
+    "src/BookFontSystem.h": {
+      "upstream": "bbe80558709ad7e753f176664fab37bd62ffedd5",
+      "reason": "Removed: embedded @font-face BookFontSystem (PR #3934) deferred on C3."
+    },
+    "src/CrossPointSettings.cpp": {
+      "upstream": "20a383ed6083525da3a772c75c97303de31b6cc3",
+      "reason": "Retained fork JSON/migration logic and adopted 2.1.0 doublePwrBtn (migrating doubleClickPwrLight), sideButtonFollowOrientation default-off migration and getReaderFontId(pointSize)."
+    },
+    "src/CrossPointSettings.h": {
+      "upstream": "a0b67df1453f601bef9bca12a9022d4ab9a74043",
+      "reason": "Retained fork settings layout and adopted 2.1.0 doublePwrBtn, sideButtonFollowOrientation, showFileExtensions, libraryRecentOpenedOnly and fadingFixSupported."
+    },
+    "src/MappedInputManager.cpp": {
+      "upstream": "261ba49eb8684453c0d76e7a04fb079bda47e8ac",
+      "reason": "Merged PR #4407/#4765 power click disambiguation and PR #4598 sideButtonFollowOrientation while keeping fork touch/press helpers."
+    },
+    "src/MappedInputManager.h": {
+      "upstream": "487296a457fb6ecea52a97119ef27d54ba5a3cb2",
+      "reason": "Adopted 2.1.0 power single-click and orientation helpers while preserving fork input extensions."
+    },
+    "src/RecentBooksStore.h": {
+      "upstream": "177918cd62cd71fcc90230e38428f092aa773a8a",
+      "reason": "Adopted 2.1.0 RecentBooksStore updates alongside fork library fields."
+    },
+    "src/SdCardFontSystem.cpp": {
+      "upstream": "25197114f7c73d6c686ccfb0a18ed3cac09f6228",
+      "reason": "Retained fork BoundedUI and world-fallback SD font system; deferred PR #4563 custom UI font. Ported PR #4583 TrueType prefix size (lib/EpdFont/SfntPrefix.h)."
+    },
+    "src/SdCardFontSystem.h": {
+      "upstream": "7b7b0842dcbd697ecde35f80bc82078f79eaa050",
+      "reason": "Retained fork BoundedUI and world-fallback SD font system; deferred PR #4563 custom UI font."
+    },
+    "src/SettingsList.cpp": {
+      "upstream": "93fee48a38e9c93221b75a72b59685d960677b31",
+      "reason": "Remains removed per scripts/crosspoint.json policy (clippings sync, BLE remote, GIF, BmpToBmp, TxtToHtml, upstream SettingsList/browser plugin web UI)."
+    },
+    "src/SettingsList.h": {
+      "upstream": "a30dd9d33195250b3d896c5f8cde29f3c350d59a",
+      "reason": "Retained fork settings registry and adopted 2.1.0 Power double click, Side button orientation, Show file extensions, Library recent opened only and OPDS filename format; omitted deferred PUBLISHER_FONTS, SAVE_VOCABULARY_LOOKUPS and SYNC_ON_SLEEP."
+    },
+    "src/activities/ActivityManager.cpp": {
+      "upstream": "48abb30595342603797fabc619a93ac832a4c2e2",
+      "reason": "Merged 2.1.0 activity updates (ActivityManager, HomeActivity, LibraryListActivity, FileBrowserActivity, SleepActivity, FrontlightPanel) while preserving all Pocket Daily seams."
+    },
+    "src/activities/ActivityManager.h": {
+      "upstream": "401fa5755b27a8f0101f6e8f02f79ac3ba9cdca8",
+      "reason": "Merged 2.1.0 activity updates (ActivityManager, HomeActivity, LibraryListActivity, FileBrowserActivity, SleepActivity, FrontlightPanel) while preserving all Pocket Daily seams."
+    },
+    "src/activities/ActivityResult.h": {
+      "upstream": "729aff04bd74ce85a3acb1c54d5fc052672f72af",
+      "reason": "Merged 2.1.0 activity updates (ActivityManager, HomeActivity, LibraryListActivity, FileBrowserActivity, SleepActivity, FrontlightPanel) while preserving all Pocket Daily seams."
+    },
+    "src/activities/CatalogActivity.cpp": {
+      "upstream": "1087c92c85beffa788d5c0ad0710bae419adbb72",
+      "reason": "Adopted 2.1.0 plugin catalog version display, OPDS truncation/filename updates and windowed progress refresh while keeping fork seams."
+    },
+    "src/activities/CatalogActivity.h": {
+      "upstream": "07a2215a07c0df259d79f92c6c339e51c45b7b3c",
+      "reason": "Adopted 2.1.0 plugin catalog version display, OPDS truncation/filename updates and windowed progress refresh while keeping fork seams."
+    },
+    "src/activities/boot_sleep/SleepActivity.cpp": {
+      "upstream": "7d974c276c641854332ed5033b5245783b4c77c9",
+      "reason": "Merged 2.1.0 activity updates (ActivityManager, HomeActivity, LibraryListActivity, FileBrowserActivity, SleepActivity, FrontlightPanel) while preserving all Pocket Daily seams."
+    },
+    "src/activities/browser/OpdsBookBrowserActivity.cpp": {
+      "upstream": "5057fdcba6239782cdd7d0c4141e24ce5b4eebf3",
+      "reason": "Adopted 2.1.0 plugin catalog version display, OPDS truncation/filename updates and windowed progress refresh while keeping fork seams."
+    },
+    "src/activities/home/FileBrowserActivity.cpp": {
+      "upstream": "3b4c080858db1ea99bb814e7c59f1e8d171c3d79",
+      "reason": "Merged 2.1.0 activity updates (ActivityManager, HomeActivity, LibraryListActivity, FileBrowserActivity, SleepActivity, FrontlightPanel) while preserving all Pocket Daily seams."
+    },
+    "src/activities/home/HomeActivity.cpp": {
+      "upstream": "f57f2e1c5ef26c0b84e57017b0ebe8f1abca359c",
+      "reason": "Merged 2.1.0 activity updates (ActivityManager, HomeActivity, LibraryListActivity, FileBrowserActivity, SleepActivity, FrontlightPanel) while preserving all Pocket Daily seams."
+    },
+    "src/activities/home/HomeActivity.h": {
+      "upstream": "a395d1afbc39276c482eb7ce39ec95d7faf48bdc",
+      "reason": "Merged 2.1.0 activity updates (ActivityManager, HomeActivity, LibraryListActivity, FileBrowserActivity, SleepActivity, FrontlightPanel) while preserving all Pocket Daily seams."
+    },
+    "src/activities/library/LibraryListActivity.cpp": {
+      "upstream": "0b22e7811065c768f32bcfdd6e3b95f9a4750e77",
+      "reason": "Merged 2.1.0 activity updates (ActivityManager, HomeActivity, LibraryListActivity, FileBrowserActivity, SleepActivity, FrontlightPanel) while preserving all Pocket Daily seams."
+    },
+    "src/activities/library/LibraryListActivity.h": {
+      "upstream": "7d7bcb16d1695b11fcd9e5d3404d88a996a25172",
+      "reason": "Merged 2.1.0 activity updates (ActivityManager, HomeActivity, LibraryListActivity, FileBrowserActivity, SleepActivity, FrontlightPanel) while preserving all Pocket Daily seams."
+    },
+    "src/activities/network/CalibreConnectActivity.cpp": {
+      "upstream": "493e3319889912e090e5121f0979ffd3bb910110",
+      "reason": "Merged 2.1.0 network activities (OPDS browser option, CalibreConnect, UsbDrive) while preserving Pocket Sync rows, touch footer and 0-arg CrossPointWebServer::begin()."
+    },
+    "src/activities/network/CrossPointWebServerActivity.cpp": {
+      "upstream": "247876708ab140d34ce1608dec2350da447186b7",
+      "reason": "Merged 2.1.0 network activities (OPDS browser option, CalibreConnect, UsbDrive) while preserving Pocket Sync rows, touch footer and 0-arg CrossPointWebServer::begin()."
+    },
+    "src/activities/network/CrossPointWebServerActivity.h": {
+      "upstream": "7e644cf54947755475b9215beb6778eef32ecfa5",
+      "reason": "Merged 2.1.0 network activities (OPDS browser option, CalibreConnect, UsbDrive) while preserving Pocket Sync rows, touch footer and 0-arg CrossPointWebServer::begin()."
+    },
+    "src/activities/network/NetworkModeSelectionActivity.cpp": {
+      "upstream": "fbb075d6ab5979b238422454d6f7a98cb7acee8b",
+      "reason": "Merged 2.1.0 network activities (OPDS browser option, CalibreConnect, UsbDrive) while preserving Pocket Sync rows, touch footer and 0-arg CrossPointWebServer::begin()."
+    },
+    "src/activities/network/NetworkModeSelectionActivity.h": {
+      "upstream": "f23de8112073e200ad2303695f8fc5df2fab1cdf",
+      "reason": "Merged 2.1.0 network activities (OPDS browser option, CalibreConnect, UsbDrive) while preserving Pocket Sync rows, touch footer and 0-arg CrossPointWebServer::begin()."
+    },
+    "src/activities/network/UsbDriveActivity.cpp": {
+      "upstream": "eb298fab31861db4c411512f4401cc71cc3cd81c",
+      "reason": "Merged 2.1.0 network activities (OPDS browser option, CalibreConnect, UsbDrive) while preserving Pocket Sync rows, touch footer and 0-arg CrossPointWebServer::begin()."
+    },
+    "src/activities/plugins/PluginCatalogActivity.cpp": {
+      "upstream": "402d383bb325f23c4e748e5ce488968eb1d1e134",
+      "reason": "Adopted 2.1.0 plugin catalog version display, OPDS truncation/filename updates and windowed progress refresh while keeping fork seams."
+    },
+    "src/activities/plugins/PluginCatalogActivity.h": {
+      "upstream": "be56f0d579e664a2b5654eba707023087f4b596c",
+      "reason": "Adopted 2.1.0 plugin catalog version display, OPDS truncation/filename updates and windowed progress refresh while keeping fork seams."
+    },
+    "src/activities/reader/ClipSelectionActivity.cpp": {
+      "upstream": "62c640b785f260873afeb81dd21fa88107b804ac",
+      "reason": "Remains removed per scripts/crosspoint.json policy (clippings sync, BLE remote, GIF, BmpToBmp, TxtToHtml, upstream SettingsList/browser plugin web UI)."
+    },
+    "src/activities/reader/ClipSelectionActivity.h": {
+      "upstream": "fdd58c3d057186e691926c4a86c0b906b7bc85df",
+      "reason": "Remains removed per scripts/crosspoint.json policy (clippings sync, BLE remote, GIF, BmpToBmp, TxtToHtml, upstream SettingsList/browser plugin web UI)."
+    },
+    "src/activities/reader/DictionaryDefinitionActivity.cpp": {
+      "upstream": "aabc1fd769878a9262aca06a543d13e70d6f4f9a",
+      "reason": "Retained fork dictionary history flow; ported PR #4363 reader touch zones, PR #4512 reader page buttons and PR #4633 line spacing. Excluded VocabularyStore."
+    },
+    "src/activities/reader/DictionaryDefinitionActivity.h": {
+      "upstream": "d0bd90d2fabbe9788f367e98964fdec3d8005837",
+      "reason": "Retained fork reader activities and companion raw-offset contract; adopted compatible reader toolbar/percent-keypad/bookmark fixes and excluded SyncEngine/VocabularyStore."
+    },
+    "src/activities/reader/DictionaryWordSelectActivity.cpp": {
+      "upstream": "7cff89101909d962adb044b9a4e4e977ff6e4fa6",
+      "reason": "Retained fork reader activities and companion raw-offset contract; adopted compatible reader toolbar/percent-keypad/bookmark fixes and excluded SyncEngine/VocabularyStore."
+    },
+    "src/activities/reader/DictionaryWordSelectActivity.h": {
+      "upstream": "8a32dfad6e3e7d633b358ead35ee2d3160417c83",
+      "reason": "Retained fork reader activities and companion raw-offset contract; adopted compatible reader toolbar/percent-keypad/bookmark fixes and excluded SyncEngine/VocabularyStore."
+    },
+    "src/activities/reader/EpubReaderActivity.cpp": {
+      "upstream": "40d2a2aea3636bbcab0e3783d5c390fda5eee54e",
+      "reason": "Retained fork reader activity and companion raw-offset contract; ported PR #4444 bottom margin, PR #4472 saved-position, anchor and status-title fixes, PR #4524 A4 image tone and idle, PR #4584 overlay race, PR #4661 prewarm direction. Excluded SyncEngine."
+    },
+    "src/activities/reader/EpubReaderActivity.h": {
+      "upstream": "eaa406505f9a184bb8fd0701bfacbd4f82d7d9ac",
+      "reason": "Retained fork reader activity; ported PR #4584 atomic overlay state."
+    },
+    "src/activities/reader/EpubReaderBookmarksActivity.cpp": {
+      "upstream": "958aaa4cfe96fa1806e55fff7734770c8d135b5f",
+      "reason": "Retained fork reader activities and companion raw-offset contract; adopted compatible reader toolbar/percent-keypad/bookmark fixes and excluded SyncEngine/VocabularyStore."
+    },
+    "src/activities/reader/EpubReaderFootnoteSelectActivity.cpp": {
+      "upstream": "18475709572db71d7a40842ba1388d52a4d7bdfa",
+      "reason": "Retained fork reader activities and companion raw-offset contract; adopted compatible reader toolbar/percent-keypad/bookmark fixes and excluded SyncEngine/VocabularyStore."
+    },
+    "src/activities/reader/EpubReaderFootnoteSelectActivity.h": {
+      "upstream": "1cd4f250866b795543f685c88ff5b026a171643a",
+      "reason": "Retained fork reader activities and companion raw-offset contract; adopted compatible reader toolbar/percent-keypad/bookmark fixes and excluded SyncEngine/VocabularyStore."
+    },
+    "src/activities/reader/KOReaderSyncActivity.cpp": {
+      "upstream": "fc6368691d030d35c92a0a4eefe2b479fb5ce7a1",
+      "reason": "Retained fork reader activities and companion raw-offset contract; adopted compatible reader toolbar/percent-keypad/bookmark fixes and excluded SyncEngine/VocabularyStore."
+    },
+    "src/activities/reader/QueuedTurns.h": {
+      "upstream": "ead0403358abd8a68c6a0d7d18b1b15ab8bbf4ce",
+      "reason": "Removed: upstream QueuedTurns (PR #4428) deferred from fork reader loop."
+    },
+    "src/activities/reader/ReaderActivity.cpp": {
+      "upstream": "0f13c52b02f18d9730ff0866f53b4331ab12127f",
+      "reason": "Retained fork reader activities and companion raw-offset contract; adopted compatible reader toolbar/percent-keypad/bookmark fixes and excluded SyncEngine/VocabularyStore."
+    },
+    "src/activities/reader/ReaderSession.cpp": {
+      "upstream": "cec117e016fae44febcb1dba1ab6c553fee2a603",
+      "reason": "Retained fork reader activities and companion raw-offset contract; adopted compatible reader toolbar/percent-keypad/bookmark fixes and excluded SyncEngine/VocabularyStore."
+    },
+    "src/activities/reader/ReaderSession.h": {
+      "upstream": "b2dff5784db4ef881ee9519872f81f2c866a851c",
+      "reason": "Retained fork reader activities and companion raw-offset contract; adopted compatible reader toolbar/percent-keypad/bookmark fixes and excluded SyncEngine/VocabularyStore."
+    },
+    "src/activities/reader/ReaderToolbarUi.cpp": {
+      "upstream": "9d0bfe0344e739ed801ded0d713e1b17b1985641",
+      "reason": "Retained fork reader activities and companion raw-offset contract; adopted compatible reader toolbar/percent-keypad/bookmark fixes and excluded SyncEngine/VocabularyStore."
+    },
+    "src/activities/reader/ReaderUtils.h": {
+      "upstream": "3cb12573e134f4c6a81e2ace955ffbf22b5c06c8",
+      "reason": "Retained fork reader activities and companion raw-offset contract; adopted compatible reader toolbar/percent-keypad/bookmark fixes and excluded SyncEngine/VocabularyStore."
+    },
+    "src/activities/reader/XtcReaderActivity.cpp": {
+      "upstream": "76af939b23a72555131fb869943dd3a137acc281",
+      "reason": "Retained fork reader activities and companion raw-offset contract; adopted compatible reader toolbar/percent-keypad/bookmark fixes and excluded SyncEngine/VocabularyStore."
+    },
+    "src/activities/settings/AboutActivity.cpp": {
+      "upstream": "b03c40ee1ba19c412d83a44ffdba45eb9144bd33",
+      "reason": "Merged 2.1.0 settings activity updates (About, TextSettings, SdFirmwareUpdate, FontDownload, OtaUpdate) with fork SettingsActivity; hid no-op Sync on Sleep row in KOReaderSettingsActivity."
+    },
+    "src/activities/settings/AboutActivity.h": {
+      "upstream": "f356d9f1a9c5b6e64c08ff698d65a31b66968cef",
+      "reason": "Merged 2.1.0 settings activity updates (About, TextSettings, SdFirmwareUpdate, FontDownload, OtaUpdate) with fork SettingsActivity; hid no-op Sync on Sleep row in KOReaderSettingsActivity."
+    },
+    "src/activities/settings/BleSettingsActivity.cpp": {
+      "upstream": "c1e56bffd7bd399fae650facb198f84e922d252f",
+      "reason": "Remains removed per scripts/crosspoint.json policy (clippings sync, BLE remote, GIF, BmpToBmp, TxtToHtml, upstream SettingsList/browser plugin web UI)."
+    },
+    "src/activities/settings/BleSettingsActivity.h": {
+      "upstream": "7a3ce155c98bb6374de152f98b3d53d23b5a7b33",
+      "reason": "Remains removed per scripts/crosspoint.json policy (clippings sync, BLE remote, GIF, BmpToBmp, TxtToHtml, upstream SettingsList/browser plugin web UI)."
+    },
+    "src/activities/settings/FontDownloadActivity.cpp": {
+      "upstream": "6f74279655d193c2b0203fa4556393bcfd23ebb1",
+      "reason": "Merged 2.1.0 settings activity updates (About, TextSettings, SdFirmwareUpdate, FontDownload, OtaUpdate) with fork SettingsActivity; hid no-op Sync on Sleep row in KOReaderSettingsActivity."
+    },
+    "src/activities/settings/KOReaderSettingsActivity.cpp": {
+      "upstream": "6ba041ba760bc68b37c52602fd772bca91530c3c",
+      "reason": "Merged 2.1.0 settings activity updates (About, TextSettings, SdFirmwareUpdate, FontDownload, OtaUpdate) with fork SettingsActivity; hid no-op Sync on Sleep row in KOReaderSettingsActivity."
+    },
+    "src/activities/settings/KOReaderSettingsActivity.h": {
+      "upstream": "99610f1d4ba8c7ca58def2ba702a90ef015cfc24",
+      "reason": "Merged 2.1.0 settings activity updates (About, TextSettings, SdFirmwareUpdate, FontDownload, OtaUpdate) with fork SettingsActivity; hid no-op Sync on Sleep row in KOReaderSettingsActivity."
+    },
+    "src/activities/settings/OtaUpdateActivity.cpp": {
+      "upstream": "a348bef1ec4fc9f31861f83789ec1cfd98cc01f4",
+      "reason": "Merged 2.1.0 settings activity updates (About, TextSettings, SdFirmwareUpdate, FontDownload, OtaUpdate) with fork SettingsActivity; hid no-op Sync on Sleep row in KOReaderSettingsActivity."
+    },
+    "src/activities/settings/SdFirmwareUpdateActivity.cpp": {
+      "upstream": "691726929f81ff7b832da677ec6e5176ab89c616",
+      "reason": "Merged 2.1.0 settings activity updates (About, TextSettings, SdFirmwareUpdate, FontDownload, OtaUpdate) with fork SettingsActivity; hid no-op Sync on Sleep row in KOReaderSettingsActivity."
+    },
+    "src/activities/settings/SettingsActivity.cpp": {
+      "upstream": "a9abb2d0d5d8e775519fe85acdc31e7eb289762b",
+      "reason": "Merged 2.1.0 settings activity updates (About, TextSettings, SdFirmwareUpdate, FontDownload, OtaUpdate) with fork SettingsActivity; hid no-op Sync on Sleep row in KOReaderSettingsActivity."
+    },
+    "src/activities/settings/SettingsActivity.h": {
+      "upstream": "107b886bc386e50f93f2180f924c342eb9ab0571",
+      "reason": "Merged 2.1.0 settings activity updates (About, TextSettings, SdFirmwareUpdate, FontDownload, OtaUpdate) with fork SettingsActivity; hid no-op Sync on Sleep row in KOReaderSettingsActivity."
+    },
+    "src/activities/settings/TextSettingsActivity.cpp": {
+      "upstream": "23f2be155efe20c33caa4fb6c293dc7272aa3a7a",
+      "reason": "Merged 2.1.0 settings activity updates (About, TextSettings, SdFirmwareUpdate, FontDownload, OtaUpdate) with fork SettingsActivity; hid no-op Sync on Sleep row in KOReaderSettingsActivity."
+    },
+    "src/activities/settings/TextSettingsActivity.h": {
+      "upstream": "ff454455ee8d628f40529bcc4e905062edc19a58",
+      "reason": "Merged 2.1.0 settings activity updates (About, TextSettings, SdFirmwareUpdate, FontDownload, OtaUpdate) with fork SettingsActivity; hid no-op Sync on Sleep row in KOReaderSettingsActivity."
+    },
+    "src/activities/util/BmpViewerActivity.cpp": {
+      "upstream": "f06d43556865c4786ba56b7310f6ff87658bcf32",
+      "reason": "Merged 2.1.0 activity updates (ActivityManager, HomeActivity, LibraryListActivity, FileBrowserActivity, SleepActivity, FrontlightPanel) while preserving all Pocket Daily seams."
+    },
+    "src/activities/util/FrontlightPanelActivity.cpp": {
+      "upstream": "b4ca2b36f3f34d12c5d3846c0fc31d4f17c4806b",
+      "reason": "Merged 2.1.0 activity updates (ActivityManager, HomeActivity, LibraryListActivity, FileBrowserActivity, SleepActivity, FrontlightPanel) while preserving all Pocket Daily seams."
+    },
+    "src/activities/util/KeyboardEntryActivity.cpp": {
+      "upstream": "9684e7b8400b0909ae83c5b2662aa1e6d65d8777",
+      "reason": "Merged 2.1.0 activity updates (ActivityManager, HomeActivity, LibraryListActivity, FileBrowserActivity, SleepActivity, FrontlightPanel) while preserving all Pocket Daily seams."
+    },
+    "src/clippings/ClippingSync.cpp": {
+      "upstream": "0effb249bbdfae3c89be9fcc2b46eb0c7fa386b7",
+      "reason": "Remains removed per scripts/crosspoint.json policy (clippings sync, BLE remote, GIF, BmpToBmp, TxtToHtml, upstream SettingsList/browser plugin web UI)."
+    },
+    "src/clippings/ClippingSync.h": {
+      "upstream": "126ffcf74e494cf2dad84f788c3fe84c1e9c56dc",
+      "reason": "Remains removed per scripts/crosspoint.json policy (clippings sync, BLE remote, GIF, BmpToBmp, TxtToHtml, upstream SettingsList/browser plugin web UI)."
+    },
+    "src/clippings/SelectionGeometry.h": {
+      "upstream": "27a3d49f09c7d42118677b213dc3e750b3578071",
+      "reason": "Remains removed per scripts/crosspoint.json policy (clippings sync, BLE remote, GIF, BmpToBmp, TxtToHtml, upstream SettingsList/browser plugin web UI)."
+    },
+    "src/components/OptionPopup.h": {
+      "upstream": "c0a635481093f45f8182c1bb9a2280310e7c913f",
+      "reason": "Merged 2.1.0 theme/UI updates (buttonHintsHidden, normalized header status, Lyra reading progress, EEGO A4 status bar clearance) while preserving fork HeaderPainter and CJK title font."
+    },
+    "src/components/UITheme.cpp": {
+      "upstream": "d4409a3c9235607eaca0f074e18323220fb1883a",
+      "reason": "Merged 2.1.0 theme/UI updates (buttonHintsHidden, normalized header status, Lyra reading progress, EEGO A4 status bar clearance) while preserving fork HeaderPainter and CJK title font."
+    },
+    "src/components/themes/BaseTheme.cpp": {
+      "upstream": "8715ccdcebecf28ec1b44cf9b43a791ca484a106",
+      "reason": "Merged 2.1.0 theme/UI updates (buttonHintsHidden, normalized header status, Lyra reading progress, EEGO A4 status bar clearance) while preserving fork HeaderPainter and CJK title font."
+    },
+    "src/components/themes/BaseTheme.h": {
+      "upstream": "2445c2e4b48c1847b3978781205c31cc327370bd",
+      "reason": "Merged 2.1.0 theme/UI updates (buttonHintsHidden, normalized header status, Lyra reading progress, EEGO A4 status bar clearance) while preserving fork HeaderPainter and CJK title font."
+    },
+    "src/components/themes/lyra/Lyra3CoversTheme.cpp": {
+      "upstream": "42f66520d78841ac5ed6cfb613ddd330c688e512",
+      "reason": "Merged 2.1.0 theme/UI updates (buttonHintsHidden, normalized header status, Lyra reading progress, EEGO A4 status bar clearance) while preserving fork HeaderPainter and CJK title font."
+    },
+    "src/components/themes/lyra/LyraTheme.cpp": {
+      "upstream": "df3e0936ca9d7d579746862007da8d058bb6df1e",
+      "reason": "Merged 2.1.0 theme/UI updates (buttonHintsHidden, normalized header status, Lyra reading progress, EEGO A4 status bar clearance) while preserving fork HeaderPainter and CJK title font."
+    },
+    "src/components/themes/roundedraff/RoundedRaffTheme.cpp": {
+      "upstream": "a49a927305ca7bf6692542c5d7c911c020133ff3",
+      "reason": "Merged 2.1.0 theme/UI updates (buttonHintsHidden, normalized header status, Lyra reading progress, EEGO A4 status bar clearance) while preserving fork HeaderPainter and CJK title font."
+    },
+    "src/main.cpp": {
+      "upstream": "8ce1210fa45a15280ae069e3cee7ab9b5c0ff172",
+      "reason": "Merged 2.1.0 power-click disambiguation, idleDisplayWhileAwake, plugin drain budget, panel gray levels and PR #4609 packed builtin fonts while preserving all Pocket Daily boot/sleep/standby seams; excluded SyncEngine, SlideSwitch and BLE remote radio."
+    },
+    "src/network/CrossPointWebServer.cpp": {
+      "upstream": "6ac59850bbb3fd860d84f3ef8d101e1d3acc9be0",
+      "reason": "Retained fork web server, WebDAV, HTML UI and ESP-IDF HttpDownloader; merged compatible 2.1.0 fixes (OpdsHttpTransport, WebDAV, HttpDownloader abort/range fixes, SettingsPage/FilesPage). Ported PR #4472 OPDS list separator."
+    },
+    "src/network/CrossPointWebServer.h": {
+      "upstream": "53e13a5e6f2bcac29d85ffe76e8475a1802362f0",
+      "reason": "Retained fork web server, WebDAV, HTML UI and ESP-IDF HttpDownloader; merged compatible 2.1.0 fixes (OpdsHttpTransport, WebDAV, HttpDownloader abort/range fixes, SettingsPage/FilesPage)."
+    },
+    "src/network/HttpDownloader.cpp": {
+      "upstream": "39255b2d09874e7d4289b6f6ebf346ac495bd697",
+      "reason": "Retained fork web server, WebDAV, HTML UI and ESP-IDF HttpDownloader; merged compatible 2.1.0 fixes (OpdsHttpTransport, WebDAV, HttpDownloader abort/range fixes, SettingsPage/FilesPage)."
+    },
+    "src/network/HttpDownloader.h": {
+      "upstream": "452ca0d73d2ae42846aaf4ce117c70e28210416c",
+      "reason": "Retained fork web server, WebDAV, HTML UI and ESP-IDF HttpDownloader; merged compatible 2.1.0 fixes (OpdsHttpTransport, WebDAV, HttpDownloader abort/range fixes, SettingsPage/FilesPage)."
+    },
+    "src/network/OpdsHttpTransport.cpp": {
+      "upstream": "3240189382badeadc0c49c14742d1abca22fba50",
+      "reason": "Retained fork web server, WebDAV, HTML UI and ESP-IDF HttpDownloader; merged compatible 2.1.0 fixes (OpdsHttpTransport, WebDAV, HttpDownloader abort/range fixes, SettingsPage/FilesPage)."
+    },
+    "src/network/WebDAVHandler.cpp": {
+      "upstream": "9b81b7d870235cc12b6b4e1cf612ff63110c40fc",
+      "reason": "Retained fork web server, WebDAV, HTML UI and ESP-IDF HttpDownloader; merged compatible 2.1.0 fixes (OpdsHttpTransport, WebDAV, HttpDownloader abort/range fixes, SettingsPage/FilesPage)."
+    },
+    "src/network/html/FilesPage.html": {
+      "upstream": "026c3dae6c7f52b52bfc1ffca2e432a429f3f9b6",
+      "reason": "Retained fork web server, WebDAV, HTML UI and ESP-IDF HttpDownloader; merged compatible 2.1.0 fixes (OpdsHttpTransport, WebDAV, HttpDownloader abort/range fixes, SettingsPage/FilesPage)."
+    },
+    "src/network/html/PluginsPage.html": {
+      "upstream": "1a0d320371d5da6fd7c32b6e5cc76a87edc4df6e",
+      "reason": "Remains removed per scripts/crosspoint.json policy (clippings sync, BLE remote, GIF, BmpToBmp, TxtToHtml, upstream SettingsList/browser plugin web UI)."
+    },
+    "src/network/html/SettingsPage.html": {
+      "upstream": "b48dddd8f659ddc1e00de0f2b71e5d620f2db5e3",
+      "reason": "Retained fork web server, WebDAV, HTML UI and ESP-IDF HttpDownloader; merged compatible 2.1.0 fixes (OpdsHttpTransport, WebDAV, HttpDownloader abort/range fixes, SettingsPage/FilesPage)."
+    },
+    "src/network/html/assets/web.css": {
+      "upstream": "4bed3aa98ca1ae991aa93e463320aecb99767607",
+      "reason": "Remains removed per scripts/crosspoint.json policy (clippings sync, BLE remote, GIF, BmpToBmp, TxtToHtml, upstream SettingsList/browser plugin web UI)."
+    },
+    "src/network/html/js/epub-optimizer.js": {
+      "upstream": "cd1d5086f2b08a0014139382ac5bbf67319fa70f",
+      "reason": "Remains removed per scripts/crosspoint.json policy (clippings sync, BLE remote, GIF, BmpToBmp, TxtToHtml, upstream SettingsList/browser plugin web UI)."
+    },
+    "src/network/html/js/plugin-host.js": {
+      "upstream": "3f519cacaebe31ef5abf3628b0800d2e1f1b9e53",
+      "reason": "Remains removed per scripts/crosspoint.json policy (clippings sync, BLE remote, GIF, BmpToBmp, TxtToHtml, upstream SettingsList/browser plugin web UI)."
+    },
+    "src/sync/BookmarkSync.cpp": {
+      "upstream": "79b94eacc7c6670e4c786abdfc90bc93b1085d5a",
+      "reason": "Removed: upstream SyncEngine/SyncOnSleep (PR #4531) links wolfSSL SecureHttpClient, joins Wi-Fi on sleep and depends on removed ClippingSync."
+    },
+    "src/sync/BookmarkSync.h": {
+      "upstream": "d76db6993864b6807903735666f13a138f169f3f",
+      "reason": "Removed: upstream SyncEngine/SyncOnSleep (PR #4531) links wolfSSL SecureHttpClient, joins Wi-Fi on sleep and depends on removed ClippingSync."
+    },
+    "src/sync/ReadingSessionLog.cpp": {
+      "upstream": "47935da7d016bed6e16b16f15954be4acf8b3ff1",
+      "reason": "Removed: upstream SyncEngine/SyncOnSleep (PR #4531) links wolfSSL SecureHttpClient, joins Wi-Fi on sleep and depends on removed ClippingSync."
+    },
+    "src/sync/ReadingSessionLog.h": {
+      "upstream": "672c6ff39717df82a19004a645786ee04880e4d5",
+      "reason": "Removed: upstream SyncEngine/SyncOnSleep (PR #4531) links wolfSSL SecureHttpClient, joins Wi-Fi on sleep and depends on removed ClippingSync."
+    },
+    "src/sync/SyncEngine.cpp": {
+      "upstream": "139e5d0b75df0946f6c8d4228b58ff0c98620cfe",
+      "reason": "Removed: upstream SyncEngine/SyncOnSleep (PR #4531) links wolfSSL SecureHttpClient, joins Wi-Fi on sleep and depends on removed ClippingSync."
+    },
+    "src/sync/SyncEngine.h": {
+      "upstream": "7f62c00c09d72cf4bb4e62978520d4924cff3776",
+      "reason": "Removed: upstream SyncEngine/SyncOnSleep (PR #4531) links wolfSSL SecureHttpClient, joins Wi-Fi on sleep and depends on removed ClippingSync."
+    },
+    "src/sync/SyncOnSleep.cpp": {
+      "upstream": "a55cbd8dd0e622922710168f1458408ad32cd4bd",
+      "reason": "Removed: upstream SyncEngine/SyncOnSleep (PR #4531) links wolfSSL SecureHttpClient, joins Wi-Fi on sleep and depends on removed ClippingSync."
+    },
+    "src/sync/SyncRequest.cpp": {
+      "upstream": "7021cc0548fad54b40e53a34434d5fee38f49b0d",
+      "reason": "Removed: upstream SyncEngine/SyncOnSleep (PR #4531) links wolfSSL SecureHttpClient, joins Wi-Fi on sleep and depends on removed ClippingSync."
+    },
+    "src/sync/SyncRequest.h": {
+      "upstream": "367588279b5055dddd256e8cb0c0f502513eb9b1",
+      "reason": "Removed: upstream SyncEngine/SyncOnSleep (PR #4531) links wolfSSL SecureHttpClient, joins Wi-Fi on sleep and depends on removed ClippingSync."
+    },
+    "src/util/BookCacheUtils.cpp": {
+      "upstream": "ded10ecabbafc768a2d9a09e0f58c7fef2ec7f6f",
+      "reason": "Kept fork path-only cache clearing and adopted PR #4542 sleepImageChanged invalidation."
+    },
+    "src/util/BookCacheUtils.h": {
+      "upstream": "fd899590bf99a62e7f09962dcef007ea11e265fd",
+      "reason": "Adopted PR #4542 sleepImageChanged declaration alongside fork cache helpers."
+    },
+    "src/util/BookProgress.cpp": {
+      "upstream": "1362f0f5725564034c5448c301935d69f601c769",
+      "reason": "Kept fork TXT progress; ported PR #4634 EPUB size lookup without loading metadata; adopted the XTC fast path."
+    },
+    "src/util/Dictionary.cpp": {
+      "upstream": "9fa32be4c4af81c2790cb9c59ea682e53601e826",
+      "reason": "Retained fork dictionary reader and ported PR #4396 Niqqud/Harakat stripping and PR #4724 lowerCased Greek/Cyrillic/accented lookup retry."
+    },
+    "src/util/Dictionary.h": {
+      "upstream": "a990652092b834ec779166b6a7c99a1407764801",
+      "reason": "Adopted PR #4724 lowerCased declaration alongside fork dictionary API."
+    },
+    "src/util/HtmlToPlainText.cpp": {
+      "upstream": "8873bcf56a6ca0928452442fb172944f1096d9ea",
+      "reason": "Retained fork 1-arg HtmlToPlainText used by fork DetailsActivity and DictionaryDefinitionActivity. Ported the in-place conversion of PR #3988."
+    },
+    "src/util/HtmlToPlainText.h": {
+      "upstream": "a9a8fd4f3c3c82710a22273e16dea93f2228f594",
+      "reason": "Retained fork 1-arg HtmlToPlainText used by fork DetailsActivity and DictionaryDefinitionActivity. Ported the in-place conversion of PR #3988."
+    },
+    "src/util/PluginHttp.cpp": {
+      "upstream": "ff5c6c3cb8403286cca1045e23090b8c31e5a862",
+      "reason": "Retained fork HttpDownloader-backed PluginHttp and adopted PR #3908 shouldAbort cancellation and atomic Storage.writeFile token save."
+    },
+    "src/util/PluginHttp.h": {
+      "upstream": "4182eb4985557fc18a0db235601fb0755748d5b9",
+      "reason": "Retained fork HttpDownloader-backed PluginHttp (no wolfSSL) and added PR #3908 shouldAbort parameter."
+    },
+    "src/util/ScreenshotUtil.cpp": {
+      "upstream": "7268c7d99df99faf6e02c5297eb24e34759e418c",
+      "reason": "Adopted PR #4457 rotated screenshot writer while keeping fork 4-arg raw overload and noinline header helper."
+    },
+    "src/util/ScreenshotUtil.h": {
+      "upstream": "03759e8edfcef68919b88fd1321f039139956381",
+      "reason": "Adopted PR #4457 rotated 2-arg saveFramebufferAsBmp while retaining fork 4-arg raw framebuffer overload for TrialSnapshot/ScreenCapture."
+    },
+    "src/vocabulary/VocabularyStore.cpp": {
+      "upstream": "4f217aff5b0fe817f84368591404f49f3615ae1c",
+      "reason": "Removed: upstream VocabularyStore (PR #4294) deferred; fork retains its dictionary history flow."
+    },
+    "src/vocabulary/VocabularyStore.h": {
+      "upstream": "59dbb3dfae144a263cde708d72177eeedb8d5108",
+      "reason": "Removed: upstream VocabularyStore (PR #4294) deferred; fork retains its dictionary history flow."
+    }
+  },
   "registry": [
     "hapticIntensity",
     "koHeader1Name",
@@ -189,9 +1338,12 @@
     "koHeader2Value",
     "koServerType",
     "koSyncClippings",
+    "koSyncOnSleep",
     "lineHeight",
     "paragraphIndentSpaces",
+    "publisherFonts",
     "slideSwitchAction",
-    "vibration"
+    "vibration",
+    "vocabularyHistoryEnabled"
   ]
 }

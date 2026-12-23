@@ -1,8 +1,23 @@
 #include <gtest/gtest.h>
 
+#include "pocket_daily/ReadingLog.h"
 #include "pocket_daily/clippings/ClippingStore.h"
 
 namespace {
+TEST(ReadingTime, IgnoresUnsetClockAndLimitsIdlePage) {
+  PocketDaily::ReadingLog::Interval interval;
+  interval.page(10);
+  EXPECT_EQ(interval.until(80), 0U);
+  constexpr uint32_t start = 1800000000;
+  interval.page(start);
+  interval.page(start + 55);
+  EXPECT_FALSE(interval.due(start + 174));
+  EXPECT_TRUE(interval.due(start + 175));
+  EXPECT_EQ(interval.until(start + 3000), start + 175);
+  EXPECT_EQ(interval.until(start + 40), 0U);
+  interval.page(start + 280);
+  EXPECT_TRUE(interval.due(start + 301));
+}
 
 TEST(ClippingStoreTest, RoundTripsUtf8AndEscapedText) {
   ClippingEntry entry;
@@ -39,6 +54,11 @@ TEST(ClippingStoreTest, RoundTripsUtf8AndEscapedText) {
 TEST(ClippingStoreTest, JoinWordsHandlesPunctuationAndTruncation) {
   const std::vector<std::string_view> tokens = {"(", "Hello", ",", "world", "!", ")", "다음", "문장", "."};
   EXPECT_EQ(ClippingStore::joinWords(tokens), "(Hello, world!) 다음 문장.");
+
+  // The reader splits "foo—bar" after the dash; a dash spaced in the book is its own token.
+  EXPECT_EQ(ClippingStore::joinWords({"foo—", "bar", "1914–", "1918"}), "foo—bar 1914–1918");
+  EXPECT_EQ(ClippingStore::joinWords({"foo", "—", "bar", "well-known", "pre-", "and"}),
+            "foo — bar well-known pre- and");
 
   const std::vector<std::string_view> korean = {"가나다라", "마바사아"};
   const std::string truncated = ClippingStore::joinWords(korean, 14);

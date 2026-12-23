@@ -34,6 +34,10 @@ class ChapterHtmlSlimParser {
   int depth = 0;
   int skipUntilDepth = INT_MAX;
   int boldUntilDepth = INT_MAX;
+  // Depth of the open h1-h6, INT_MAX outside one. Blocks started inside it are not
+  // hyphenated: a title split across lines mid-word reads badly.
+  int headingDepth = INT_MAX;
+  bool blockHyphenationEnabled() const { return hyphenationEnabled && headingDepth == INT_MAX; }
   int italicUntilDepth = INT_MAX;
   // buffer for building up words from characters, will auto break if longer than this
   // leave one char at end for null pointer
@@ -73,6 +77,8 @@ class ChapterHtmlSlimParser {
     bool hasItalic = false, italic = false;
     bool hasTextDecoration = false;
     CssTextDecoration textDecoration = CssTextDecoration::None;
+    bool hasTextTransform = false;
+    CssTextTransform textTransform = CssTextTransform::None;
     bool hasDirection = false;
     CssTextDirection direction = CssTextDirection::Ltr;
     bool setsParagraphDirection = false;
@@ -87,6 +93,8 @@ class ChapterHtmlSlimParser {
   bool effectiveBold = false;
   bool effectiveItalic = false;
   CssTextDecoration effectiveTextDecoration = CssTextDecoration::None;
+  CssTextTransform effectiveTextTransform = CssTextTransform::None;
+  bool capitalizePending = true;  // the next letter starts a word (text-transform: capitalize)
   bool effectiveDirectionDefined = false;
   CssTextDirection effectiveDirection = CssTextDirection::Ltr;
   bool effectiveTextAlignDefined = false;
@@ -149,6 +157,10 @@ class ChapterHtmlSlimParser {
   uint32_t textOffset = 0;
   bool sourceChunk = false;     // characterData is reading document text (not synthesized labels)
   uint32_t wordTextOffset = 0;  // where the word in partWordBuffer starts
+  // Codepoint indexes in partWordBuffer before which a U+FEFF was dropped (see ParsedText::addWord).
+  // Offsets after a ninth one in the same word are short by the excess.
+  std::array<uint8_t, 8> partWordDrops{};
+  uint8_t partWordDropCount = 0;
   uint32_t lastPageTextOffset = 0;
 
   // Footnote link tracking

@@ -54,7 +54,7 @@ GUARDS = {
     "library-entry": (MENU, r"items\.push_back\(\{MenuAction::GO_LIBRARY,"),
     "toolbar": (READER + "ReaderToolbarUi.cpp", r"ExitHome\s*\?\s*tr\(STR_GO_HOME_BUTTON\)\s*:\s*tr\(STR_LIBRARY\)"),
     "touch": (EPUB, r"model.showExitButtons\s*=\s*mappedInput.hasTouch\(\)"),
-    "pocket-home": (MANAGER, r"goToDefaultHome\(\)\s*\{[^}]*STARTUP_POCKET_DAILY\s*&&\s*goToPocketDaily\("),
+    "pocket-home": (MANAGER, r"goToDefaultHome\([^)]*\)\s*\{[^}]*STARTUP_POCKET_DAILY\s*&&\s*goToPocketDaily\("),
 }
 
 
@@ -159,7 +159,9 @@ def audit(ref, local_ref, policy):
     result.update(target=ref, product=local_ref or "working tree", head=commit(local_ref or "HEAD"),
                   upstream=base, local=local, counts=dict(Counter(k.split(":")[0] for k in base)),
                   removed=removed, decisions=policy["decisions"],
-                  changed=git("diff", "--no-renames", "--name-only", "--diff-filter=M", ref,
+                  # Builds patch the SDK in place: compare its pinned commit only.
+                  changed=git("diff", "--no-renames", "--name-only", "--diff-filter=M",
+                              "--ignore-submodules=dirty", ref,
                               *([local_ref] if local_ref else []), "--", *ROOTS).splitlines())
     failures = [k for k, v in result["differences"].items() if v == "unreviewed"]
     failures += ["stale decision " + k for k in result["stale"]]
@@ -218,7 +220,12 @@ def main():
         if not any(git("merge-base", parent, pin) == pin for parent in parents):
             errors.append("pinned release missing from product history")
         if subprocess.run(["git", "show-ref", "--verify", "--quiet", "refs/remotes/upstream/master"]).returncode == 0:
-            if git("merge-base", pin, "refs/remotes/upstream/master") != pin:
+            on_master = git("merge-base", pin, "refs/remotes/upstream/master") == pin
+            stable_tag = (
+                git("merge-base", "refs/remotes/upstream/master", pin) == commit("refs/remotes/upstream/master")
+                and any(re.fullmatch(r"\d+\.\d+\.\d+", tag) for tag in git("tag", "--points-at", pin).splitlines())
+            )
+            if not (on_master or stable_tag):
                 errors.append("baseline outside upstream/master")
             for parent in parents:
                 shared = git("merge-base", parent, "refs/remotes/upstream/master")

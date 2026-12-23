@@ -19,7 +19,16 @@
 class Activity;    // forward declaration
 class RenderLock;  // forward declaration
 
-enum class HomeMenuItem { NONE, FILE_BROWSER, LIBRARY, OPDS_BROWSER, FILE_TRANSFER, POCKET_DAILY, SETTINGS_MENU };
+enum class HomeMenuItem {
+  NONE,
+  FILE_BROWSER,
+  LIBRARY,
+  PLUGINS,
+  OPDS_BROWSER,
+  FILE_TRANSFER,
+  POCKET_DAILY,
+  SETTINGS_MENU
+};
 
 /**
  * ActivityManager
@@ -111,7 +120,7 @@ class ActivityManager {
   bool goToArticles();
   void goToLibrary();
   void goToBrowser();
-  void goToPlugins(bool showOpds);
+  void goToPlugins();
   void goToReader(std::string path, bool allowFastInitialRefresh = false);
   // Open a book from a product shell so that leaveReader() returns to it.
   void goToReaderFrom(ReaderReturn origin, std::string path, bool allowFastInitialRefresh = false);
@@ -136,7 +145,7 @@ class ActivityManager {
   void goToBoot();
   void goToFullScreenMessage(std::string message, EpdFontFamily::Style style = EpdFontFamily::REGULAR);
   void goToCrashReport();
-  void goToDefaultHome();
+  void goToDefaultHome(bool cleanInitialRefresh = false);
   void goHome(HomeMenuItem initialMenuItem = HomeMenuItem::NONE, bool cleanInitialRefresh = false);
 
   // This will move current activity to stack instead of deleting it
@@ -161,6 +170,7 @@ class ActivityManager {
   bool allowsExchangeWindow() const;
   bool allowsAppConnection() const;
   bool hasLiveHomeClock() const;
+  uint32_t visit() const { return screenVisit; }
   uint32_t renderCount() const { return completedRenders.load(std::memory_order_acquire); }
   bool skipLoopDelay() const;
   ScreenshotInfo getScreenshotInfo() const;

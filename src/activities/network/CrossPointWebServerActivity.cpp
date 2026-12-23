@@ -15,6 +15,7 @@
 
 #include <cstddef>
 
+#include "CrossPointSettings.h"
 #include "MappedInputManager.h"
 #include "NetworkModeSelectionActivity.h"
 #include "SdCardFontSystem.h"
@@ -92,11 +93,12 @@ void CrossPointWebServerActivity::onEnter() {
   // demand — release them up front instead of aborting in startWebServer()
   // when the heap comes up short (observed on X3 with a Korean SD font).
   if (auto* fcm = renderer.getFontCacheManager()) {
+    RenderLock lock;
     fcm->releaseSdFontCaches();
     LOG_DBG("WEBACT", "Free heap after SD font cache release: %d bytes", ESP.getFreeHeap());
   }
 
-  PocketDaily::Home::prepareLibrarySuggestion();
+  PocketDaily::Home::prepareLibrarySuggestion(true);
   // Reset state
   state = WebServerActivityState::MODE_SELECTION;
   networkMode = NetworkMode::JOIN_NETWORK;
@@ -270,6 +272,10 @@ void CrossPointWebServerActivity::onNetworkModeSelected(const NetworkMode mode) 
     startNearbySync();
     return;
   }
+  if (mode == NetworkMode::POCKET_APP) {
+    activityManager.goToPocketNearbySync();
+    return;
+  }
   if (mode == NetworkMode::CHECK_FOR_UPDATES) {
     startUpdateCheck();
     return;
@@ -279,12 +285,25 @@ void CrossPointWebServerActivity::onNetworkModeSelected(const NetworkMode mode) 
     modeName = "Connect to Calibre";
   } else if (mode == NetworkMode::CREATE_HOTSPOT) {
     modeName = "Create Hotspot";
+  } else if (mode == NetworkMode::OPDS_BROWSER) {
+    modeName = "OPDS Browser";
 #if FREEINK_CAP_USB_MSC
   } else if (mode == NetworkMode::USB_DRIVE) {
     modeName = "USB Drive";
 #endif
   }
   LOG_DBG("WEBACT", "Network mode selected: %s", modeName);
+
+  // The OPDS browser joins Wi-Fi itself. Wi-Fi is still on if the user backed
+  // out of Join Network; turn it off so onExit does not restart to Home.
+  if (mode == NetworkMode::OPDS_BROWSER) {
+    if (WiFi.getMode() != WIFI_MODE_NULL) {
+      WiFi.disconnect(false);
+      WiFi.mode(WIFI_OFF);
+    }
+    activityManager.goToBrowser();
+    return;
+  }
 
 #if FREEINK_CAP_USB_MSC
   if (mode == NetworkMode::USB_DRIVE) {
@@ -938,14 +957,16 @@ void CrossPointWebServerActivity::loop() {
       }
       if (presentation.screen.isHomePreview() && webServer->presentationTransportIdle() &&
           transferDisplay.phase == PocketDaily::Web::TransferPhase::Idle &&
-          presentation.screen.clockRefreshDue(halClock.companionTime(time(nullptr)).epoch / 60)) {
+          presentation.screen.clockRefreshDue(halClock.companionTime(time(nullptr)).epoch / 60,
+                                              SETTINGS.homeHeaderTime != 2)) {
         RenderLock lock;
         presentation.enqueueScreen(PocketDaily::Screen::Surface::Home, presentation.screen.receipt().generation,
                                    renderer);
       }
       if (presentation.preparationPending() && webServer->presentationTransportIdle()) {
         if (presentation.screen.isHomePreview())
-          presentation.screen.clockRefreshDue(halClock.companionTime(time(nullptr)).epoch / 60);
+          presentation.screen.clockRefreshDue(halClock.companionTime(time(nullptr)).epoch / 60,
+                                              SETTINGS.homeHeaderTime != 2);
         RenderLock lock;
         if (presentation.service(renderer, ESP.getFreeHeap(), ESP.getMaxAllocHeap())) requestUpdate();
       }
@@ -1065,14 +1086,6 @@ void CrossPointWebServerActivity::renderTransfer() const {
 void CrossPointWebServerActivity::renderServerRunning() const {
   const auto& metrics = UITheme::getInstance().getMetrics();
   const auto pageWidth = renderer.getScreenWidth();
-
-  GUI.drawHeader(renderer, Rect{0, metrics.topPadding, pageWidth, metrics.headerHeight},
-                 launchMode == WebServerLaunchMode::POCKET_NEARBY_SYNC
-                     ? tr(STR_POCKET_CONNECT_TITLE)
-                     : (isApMode ? tr(STR_HOTSPOT_MODE) : tr(STR_FILE_TRANSFER)),
-                 nullptr);
-  GUI.drawSubHeader(renderer, Rect{0, metrics.topPadding + metrics.headerHeight, pageWidth, metrics.tabBarHeight},
-                    connectedSSID.c_str());
 
   if (!isApMode) {
     renderWifiIndicator(metrics.topPadding + metrics.headerHeight);

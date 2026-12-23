@@ -26,8 +26,11 @@ class EpdFontFamily {
   ~EpdFontFamily() = default;
   void getTextDimensions(const char* string, int* w, int* h, Style style = REGULAR) const;
   const EpdFontData* getData(Style style = REGULAR) const;
-  const EpdGlyph* getGlyph(uint32_t cp, Style style = REGULAR) const;
+  const EpdGlyph* getGlyph(uint32_t cp, EpdGlyph& scratch, Style style = REGULAR, uint32_t* index = nullptr) const;
   /// Like getGlyph() but returns nullptr instead of the U+FFFD glyph.
+  const EpdGlyph* findGlyph(uint32_t cp, EpdGlyph& scratch, Style style = REGULAR, uint32_t* index = nullptr) const;
+  /// Convenience overloads for unpacked fonts (SD/TTF/test fixtures).
+  const EpdGlyph* getGlyph(uint32_t cp, Style style = REGULAR) const;
   const EpdGlyph* findGlyph(uint32_t cp, Style style = REGULAR) const;
   /// Returns true if the resolved style's font can render `cp` directly
   /// (interval coverage only — see EpdFont::hasCodepoint).

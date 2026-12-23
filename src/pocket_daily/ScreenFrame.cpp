@@ -22,6 +22,7 @@
 #include "pocket_daily/home/DailyWord.h"
 #include "pocket_daily/home/GlanceFormat.h"
 #include "pocket_daily/home/HomeCover.h"
+#include "pocket_daily/home/ShelfCover.h"
 #include "util/CjkScript.h"
 
 namespace PocketDaily::Screen {
@@ -161,9 +162,9 @@ static LoadResult loadFrameInputs(const Surface surface, const DailyProfile::Pro
   const time_t now = time(nullptr);
   Home::rollGlanceToToday(frame->glance, now);
   frame->glanceStale = HomeDraw::snapshotIsStale(frame->glance.savedEpoch, now);
-  if (isDeskClock(profile.clockPage()) || profile.shows(DailyProfile::HomeItem::ClockCompact) ||
-      profile.shows(DailyProfile::HomeItem::Calendar) || profile.shows(DailyProfile::HomeItem::ReadingDashboard) ||
-      profile.dailyMessage || includeHiddenWord) {
+  if (SETTINGS.homeHeaderTime != 2 || profile.usesCustomWidgets() || isDeskClock(profile.clockPage()) ||
+      profile.shows(DailyProfile::HomeItem::ClockCompact) || profile.shows(DailyProfile::HomeItem::Calendar) ||
+      profile.shows(DailyProfile::HomeItem::ReadingDashboard) || profile.dailyMessage || includeHiddenWord) {
     const auto clock = halClock.companionTime(now);
     frame->clock = Home::readDeskClock(frame->glance, clock.epoch, clock.offsetMinutes);
   }
@@ -350,12 +351,22 @@ bool drawFrame(GfxRenderer& renderer, const Frame& frame, const int cjkFont, Hea
     }
     if (d.headerDrawn) *d.headerDrawn = true;
   };
-  // Covers are never decoded here: the shared renderer draws the title card.
-  env.drawCover = [](void*, GfxRenderer&, int, int, int, int) { return false; };
+  // Predecoded rows only. Never load EPUB metadata or run JPEGDEC under Wi-Fi.
+  env.drawCover = [](void* self, GfxRenderer& r, int x, int y, int w, int h) {
+    const auto& frame = *static_cast<DrawContext*>(self)->frame;
+    frame.coverSize = Home::drawSyncCover(r, frame.book.pathKey, x, y, w, h, frame.coverStats);
+    return frame.coverSize != 0;
+  };
   env.batteryPercent = std::min<int>(100, powerManager.getBatteryPercentage());
   env.drawRecentCover = [](void* self, GfxRenderer& r, unsigned index, int x, int y, int w, int h) {
     auto& d = *static_cast<DrawContext*>(self);
-    if (index >= d.frame->recentCount || !d.frame->recentCovers[index][0]) return false;
+    if (index >= d.frame->recentCount) return false;
+    const auto size = Home::drawSyncCover(r, d.frame->recentBooks[index].pathKey, x, y, w, h, d.frame->coverStats);
+    if (size) {
+      d.frame->coverSize = size;
+      return true;
+    }
+    if (!d.frame->recentCovers[index][0]) return false;
     const bool drawn = Home::drawCachedCover(r, d.frame->recentCovers[index], x, y, w, h);
     if (!drawn) d.refused = true;
     return drawn;
@@ -394,6 +405,9 @@ bool drawFrame(GfxRenderer& renderer, const Frame& frame, const int cjkFont, Hea
       view.profile = frame.profile;
       view.strings = Home::deviceStrings();
       view.clock = frame.clock;
+      view.face = static_cast<Home::HomeView::Face>(SETTINGS.homeClockStyle);
+      view.headerTime =
+          SETTINGS.homeHeaderTime == 1 || (SETTINGS.homeHeaderTime == 0 && !frame.profile.showsLargeClock());
       Home::renderHome(renderer, view, env);
       break;
     }
@@ -402,6 +416,7 @@ bool drawFrame(GfxRenderer& renderer, const Frame& frame, const int cjkFont, Hea
       // A sleep frame without the wake cue; the status line says it is a
       // preview, never that the reader is powered off while its radio is on.
       view.isSleep = true;
+      view.fullScreenCover = true;
       view.headerMeta = nullptr;
       view.glance = &frame.glance.glance;
       view.reading = {frame.book.valid, frame.book.title, frame.book.author, frame.book.percent};

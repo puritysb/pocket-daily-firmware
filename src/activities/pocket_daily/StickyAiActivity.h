@@ -1,6 +1,9 @@
 #pragma once
 
+#include <BoardConfig.h>
+#if FREEINK_DEVICE_STICKY
 #include <Microphone.h>
+#endif
 
 #include <cstdint>
 #include <string>
@@ -62,10 +65,14 @@ class StickyAiActivity final : public Activity {
   std::string statusNote;
   int answerOffset = 0;
 
+  enum class Choice : uint8_t { Explain, Translate, Context, Latest };
+  Choice choice = Choice::Explain;
+#if FREEINK_DEVICE_STICKY
   Microphone mic;
   int16_t* pcmBuffer = nullptr;  // Allocated via heap_caps_malloc (PSRAM) only while recording.
   size_t pcmSamples = 0;
   unsigned long recordStartedMs = 0;
+#endif
   unsigned long lastPollMs = 0;
 };
 

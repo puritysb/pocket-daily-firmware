@@ -225,6 +225,10 @@ void fields(IO& io, S& s) {
       }
     }
   }
+  if (s.schema >= 6) {
+    io.number(s.homeClockStyle);
+    io.number(s.homeHeaderTime);
+  }
 }
 bool hex(const char* value, size_t length, bool upper) {
   if (strlen(value) != length) return false;
@@ -252,7 +256,7 @@ void clearLayoutInputs(LayoutInputs& out) {
 }
 
 bool validLayoutInputs(const LayoutInputs& s) {
-  if ((s.schema < 1 || s.schema > 5) || s.coverSize > 131072 || (!s.coverSize && (s.coverKey || s.coverCrc)) ||
+  if ((s.schema < 1 || s.schema > 6) || s.coverSize > 131072 || (!s.coverSize && (s.coverKey || s.coverCrc)) ||
       (s.coverSize && !s.coverKey))
     return false;
   if (s.schema >= 3) {
@@ -277,6 +281,7 @@ bool validLayoutInputs(const LayoutInputs& s) {
       if (c.size > 131072 || (!c.size && (c.key || c.crc)) || (c.size && (!c.key || i >= s.recentCount))) return false;
     }
   }
+  if (s.homeClockStyle > 2 || s.homeHeaderTime > 2) return false;
   // Encoding is also our complete bounded-string validator.
   Writer strings{nullptr, MAX_BYTES};
   fields(strings, s);
@@ -332,7 +337,7 @@ size_t encodeLayoutInputs(const LayoutInputs& in, uint8_t* bytes, size_t capacit
 
 bool decodeLayoutInputs(const uint8_t* bytes, size_t size, LayoutInputs& out) {
   clearLayoutInputs(out);
-  if (!bytes || size < 12 || size > MAX_BYTES || memcmp(bytes, "PDLI", 4) != 0 || (bytes[4] < 1 || bytes[4] > 5) ||
+  if (!bytes || size < 12 || size > MAX_BYTES || memcmp(bytes, "PDLI", 4) != 0 || (bytes[4] < 1 || bytes[4] > 6) ||
       bytes[5] || bytes[6] || bytes[7])
     return false;
   Reader checksum{bytes + size - 4, 4};

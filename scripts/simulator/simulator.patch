@@ -1,25 +1,25 @@
 --- a/src/Arduino.h
 +++ b/src/Arduino.h
-@@ -77,0 +78,6 @@
+@@ -77,0 +78,6 @@ inline int digitalRead(int /*pin*/) { return 1; }
 +inline void enableLoopWDT() {}
 +inline void feedLoopWDT() {}
 +#include "esp_random.h"
 +#define CONFIG_LWIP_TCP_MSS 1440
 +
 +inline void disableLoopWDT() {}
-@@ -78,0 +85 @@
+@@ -78,0 +85 @@ struct ESPMock {
 +  uint64_t getEfuseMac() { const char* v = std::getenv("CROSSPOINT_SIM_MAC"); return v ? std::strtoull(v, nullptr, 16) : 0x0000A1B2C3D4ULL; }
 --- a/src/BoardConfig.h
 +++ b/src/BoardConfig.h
-@@ -353 +353 @@
+@@ -360 +360 @@ inline constexpr BoardProfile EEGO_A4 = {Board::EegoA4,
 -                                         {24, 24, 8, 24},
 +                                         {24, 8, 16, 8},
-@@ -358,0 +359,2 @@
+@@ -365,0 +366,2 @@ inline constexpr BoardProfile EEGO_A4 = {Board::EegoA4,
 +                                         40, // bottomCornerRadius
 +                                         6,  // statusBarOffsetY
 --- a/src/HalClock.h
 +++ b/src/HalClock.h
-@@ -16,0 +17,10 @@
+@@ -16,0 +17,10 @@ class HalClock {
 +  bool needsTimeCheck() const { return false; }
 +  void confirmSystemTime() {}
 +  struct CompanionTime { time_t epoch; int16_t offsetMinutes; };
@@ -30,20 +30,28 @@
 +  CompanionTime companion_{0, UNSPECIFIED_OFFSET};
 +  bool setCompanionTime(uint32_t epoch, int16_t offset) { companion_ = {static_cast<time_t>(epoch), offset}; return true; }
 +  CompanionTime companionTime(time_t systemTime) const { return companion_.epoch ? companion_ : CompanionTime{systemTime, UNSPECIFIED_OFFSET}; }
+--- a/src/HalDisplay.cpp
++++ b/src/HalDisplay.cpp
+@@ -528,0 +529,4 @@ void HalDisplay::refreshDisplay(RefreshMode /*mode*/, bool /*turnOffScreen*/) {
++  if (auto* file = std::fopen("frame.tmp", "wb")) {
++    const auto written = std::fwrite(fb, 1, BUFFER_SIZE, file);
++    if (std::fclose(file) == 0 && written == BUFFER_SIZE) std::rename("frame.tmp", "frame.bin");
++  }
 --- a/src/HalDisplay.h
 +++ b/src/HalDisplay.h
-@@ -87,0 +88,3 @@
+@@ -88,0 +89,5 @@ public:
 +  bool releaseFrameBufferForSleep() { return false; }
 +  bool releaseFrameBufferForRemote() { return true; }
 +  bool restoreFrameBufferAfterRemote() { return true; }
++  uint8_t calibrateVcom() { return 0x20; }
++  bool a4RefreshInfo(uint8_t&, uint16_t&, bool&, bool&) const { return false; }
 --- a/src/HalGPIO.cpp
 +++ b/src/HalGPIO.cpp
-@@ -1072 +1072,3 @@
--bool HalGPIO::verifyPowerButtonWakeup() { return true; }
-+bool HalGPIO::verifyPowerButtonWakeup() {
+@@ -1072 +1072,17 @@ void HalGPIO::startDeepSleep() {
+-bool HalGPIO::verifyPowerButtonWakeup(unsigned long) { return true; }
++bool HalGPIO::verifyPowerButtonWakeup(unsigned long) {
 +  return std::getenv("POCKET_SIM_RELEASED_WAKE") == nullptr;
 +}
-@@ -1074,0 +1075,14 @@
 +
 +const char* HalGPIO::deviceModel() const {
 +#if defined(SIMULATOR_DEVICE_X4_PRO)
@@ -60,16 +68,16 @@
 +}
 --- a/src/HalGPIO.h
 +++ b/src/HalGPIO.h
-@@ -62,0 +63,3 @@
+@@ -62,0 +63,3 @@ public:
 +  void attachPowerButtonLatch() {}
 +  bool consumePowerHold(uint32_t ms) { return getPowerButtonHeldTime() >= ms; }
 +  void clearPowerHoldLatch() {}
-@@ -76,0 +80,2 @@
+@@ -76,0 +80,2 @@ public:
 +  bool hasTouchPanel() const { return hasTouch(); }
 +  const char* deviceModel() const;
 --- a/src/HalPowerManager.h
 +++ b/src/HalPowerManager.h
-@@ -34,0 +35,7 @@
+@@ -34,0 +35,7 @@ public:
 +  void setBleClockRequired(bool) {}
 +  bool armRecoveryTimer(uint32_t) const { return false; }
 +  bool bleStandbySupported() const { return false; }
@@ -77,11 +85,11 @@
 +  bool endBleStandby() { return true; }
 +  uint32_t bleStandbySleepCount() const { return 0; }
 +  uint32_t bleStandbySleepMillis() const { return 0; }
-@@ -74,0 +82 @@
+@@ -74,0 +82 @@ public:
 +    void release() {}
 --- a/src/HalStorage.cpp
 +++ b/src/HalStorage.cpp
-@@ -609,0 +610,5 @@
+@@ -609,0 +610,5 @@ bool HalStorage::sdUsedBytes(uint64_t& usedBytes) {
 +
 +HalFile::DirectoryRead HalFile::openNextEntry(HalFile& entry) {
 +  entry = openNextFile();
@@ -89,12 +97,12 @@
 +}
 --- a/src/HalStorage.h
 +++ b/src/HalStorage.h
-@@ -31,0 +32,4 @@
+@@ -31,0 +32,4 @@ public:
 +  enum class FilesystemFormat { Unavailable, Fat, ExFat };
 +  FilesystemFormat filesystemFormat() const { return FilesystemFormat::Fat; }
 +  struct SpaceChunk { uint64_t totalBytes = 0, freeBytes = 0; uint32_t nextCluster = 0; bool supported = false; };
 +  bool spaceChunk(uint32_t, SpaceChunk& r, void (*)()) { r = {32ULL << 30, 16ULL << 30, 0, true}; return true; }
-@@ -118,0 +123,5 @@
+@@ -118,0 +123,5 @@ public:
 +  void setWriteBuffer(uint8_t*, size_t) {}
 +  bool preAllocate(size_t) { return true; }
 +  enum class DirectoryRead { Record, End, Error };
@@ -102,7 +110,7 @@
 +  DirectoryRead readDirectoryRecord(uint8_t (&)[32]) { return DirectoryRead::Error; }
 --- a/src/HalSystem.h
 +++ b/src/HalSystem.h
-@@ -19,0 +20,6 @@
+@@ -19,0 +20,6 @@ void clearPanic();
 +inline void feedWatchdogIfRegistered() {}
 +inline void setCrashBreadcrumb(const char*) {}
 +inline const char* getPreviousBootBreadcrumb() { return ""; }
@@ -111,11 +119,11 @@
 +inline bool isSoftwareRestart() { return false; }
 --- a/src/HardwareSerial.h
 +++ b/src/HardwareSerial.h
-@@ -20,0 +21 @@
+@@ -20,0 +21 @@ public:
 +  int availableForWrite() { return 4096; }
 --- a/src/NetworkClient.cpp
 +++ b/src/NetworkClient.cpp
-@@ -115 +115,19 @@
+@@ -115 +115,19 @@ void NetworkClient::stop() {
 -uint8_t NetworkClient::connected() { return (impl_ && simSocketValid(impl_->fd)) ? 1 : 0; }
 +#include <sys/ioctl.h>
 +int NetworkClient::fd() const { return impl_ ? impl_->fd : -1; }
@@ -138,7 +146,7 @@
 +}
 --- a/src/NetworkClient.h
 +++ b/src/NetworkClient.h
-@@ -39,2 +39,10 @@
+@@ -39,2 +39,10 @@ public:
 -  virtual int available() { return 0; }
 -  virtual int read() { return -1; }
 +  virtual int available();
@@ -151,7 +159,7 @@
 +  int setNoDelay(bool) { return 1; }
 +  struct Ip { String toString() const { return String("127.0.0.1"); } };
 +  Ip remoteIP() const { return {}; }
---- /dev/null
+--- a/src/NetworkServer.h
 +++ b/src/NetworkServer.h
 @@ -0,0 +1,32 @@
 +#pragma once
@@ -195,30 +203,30 @@
 +#define PNG_DECODE_WINDOW_BYTES 32768
 +#define PNG_DECODE_ROWS_ALIGNMENT 16
 +struct inflate_state { uint64_t unused; };
-@@ -59,0 +66,2 @@
+@@ -59,0 +66,2 @@ public:
 +  bool setDecodeWorkspace(void*, size_t, uint8_t*, size_t, uint8_t*, size_t) { return true; }
 +
 --- a/src/SimulatorNetworkPorts.h
 +++ b/src/SimulatorNetworkPorts.h
-@@ -31,0 +32,2 @@
+@@ -31,0 +32,2 @@ inline int mapFirmwarePort(int firmwarePort) {
 +  if (firmwarePort == 82)
 +    return httpPort() + 2;
 --- a/src/WebServer.cpp
 +++ b/src/WebServer.cpp
-@@ -937 +937 @@
+@@ -937 +937 @@ String WebServer::urlDecode(const String &str) {
 -NetworkClient WebServer::client() { return _currentClient; }
 +NetworkClient &WebServer::client() { return _currentClient; }
 --- a/src/WebServer.h
 +++ b/src/WebServer.h
-@@ -143 +143,2 @@
+@@ -143 +143,2 @@ public:
 -  NetworkClient client();
 +  NetworkClient &client();
 +  String version() const { return String("HTTP/1.1"); }
 --- a/src/WiFi.h
 +++ b/src/WiFi.h
-@@ -70,0 +71 @@
+@@ -70,0 +71 @@ public:
 +struct wifi_ap_record_t { uint8_t ssid[33]; int8_t rssi; int authmode; uint8_t primary; uint8_t bssid[6]; };
-@@ -272,0 +274,9 @@
+@@ -272,0 +274,9 @@ public:
 +  void *getScanInfoByIndex(int i) {
 +    static wifi_ap_record_t record;
 +    const auto &networks = configuredNetworks();
@@ -228,7 +236,7 @@
 +    record.rssi = networks[i].rssi; record.authmode = networks[i].auth;
 +    return &record;
 +  }
---- /dev/null
+--- a/src/esp_attr.h
 +++ b/src/esp_attr.h
 @@ -0,0 +1,5 @@
 +#pragma once
@@ -238,21 +246,21 @@
 +#define DRAM_ATTR
 --- a/src/esp_err.h
 +++ b/src/esp_err.h
-@@ -8 +8 @@
+@@ -8 +8 @@ typedef int esp_err_t;
 -#define ESP_ERR_NO_MEM -1
 +#define ESP_ERR_NO_MEM 0x101
 --- a/src/esp_http_client.h
 +++ b/src/esp_http_client.h
-@@ -20,0 +21,2 @@
+@@ -20,0 +21,2 @@ enum esp_http_client_method_t {
 +  HTTP_METHOD_HEAD,
 +  HTTP_METHOD_MAX = 24,
-@@ -56,0 +59 @@
+@@ -56,0 +59 @@ struct esp_http_client_config_t {
 +  bool disable_auto_redirect = false;
-@@ -223,0 +227 @@
+@@ -223,0 +227 @@ inline esp_err_t esp_http_client_close(esp_http_client_handle_t handle) {
 +inline int esp_http_client_write(esp_http_client_handle_t, const char*, int) { return -1; }
 --- a/src/esp_ota_ops.h
 +++ b/src/esp_ota_ops.h
-@@ -7 +7,7 @@
+@@ -7 +7,7 @@ inline const esp_partition_t *esp_ota_get_next_update_partition(const esp_partit
 -  return nullptr;
 +  static const esp_partition_t app1{0, 0x11, 0x650000, 0x640000, "app1"};
 +  return &app1;
@@ -261,7 +269,7 @@
 +inline const esp_partition_t *esp_ota_get_running_partition() {
 +  static const esp_partition_t app0{0, 0x10, 0x10000, 0x640000, "app0"};
 +  return &app0;
---- /dev/null
+--- a/src/esp_sleep.h
 +++ b/src/esp_sleep.h
 @@ -0,0 +1,5 @@
 +#pragma once
@@ -279,7 +287,7 @@
 @@ -8,0 +9,2 @@
 +#define pdPASS 1
 +#define pdFAIL 0
-@@ -25,0 +28 @@
+@@ -25,0 +28 @@ using BaseType_t = int;
 +using UBaseType_t = unsigned int;
 --- a/src/mbedtls/sha256.h
 +++ b/src/mbedtls/sha256.h
@@ -330,7 +338,7 @@
 +inline int mbedtls_sha256_starts(mbedtls_sha256_context *x, int) { CC_SHA256_Init(&x->c); return 0; }
 +inline int mbedtls_sha256_update(mbedtls_sha256_context *x, const unsigned char *p, size_t n) { CC_SHA256_Update(&x->c, p, static_cast<CC_LONG>(n)); return 0; }
 +inline int mbedtls_sha256_finish(mbedtls_sha256_context *x, unsigned char *out) { CC_SHA256_Final(out, &x->c); return 0; }
-@@ -44,12 +11 @@
+@@ -44,12 +11 @@ inline void mbedtls_sha256_free(mbedtls_sha256_context *) {}
 -
 -// One-shot digest (firmware BookmarkUtil::syncId). Uses the host's real
 -// SHA-256 so sync IDs match the ones a device computes for the same input.
@@ -344,10 +352,3 @@
 -  return 0;
 -}
 +inline int mbedtls_sha256(const unsigned char *p, size_t n, unsigned char *out, int) { CC_SHA256(p, static_cast<CC_LONG>(n), out); return 0; }
---- a/src/HalDisplay.cpp
-+++ b/src/HalDisplay.cpp
-@@ -523,0 +524,4 @@
-+  if (auto* file = std::fopen("frame.tmp", "wb")) {
-+    const auto written = std::fwrite(fb, 1, BUFFER_SIZE, file);
-+    if (std::fclose(file) == 0 && written == BUFFER_SIZE) std::rename("frame.tmp", "frame.bin");
-+  }

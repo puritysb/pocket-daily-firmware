@@ -279,9 +279,10 @@ bool Xtc::generateCoverBmp() const {
 std::string Xtc::getThumbBmpPath() const { return cachePath + "/thumb_[HEIGHT].bmp"; }
 std::string Xtc::getThumbBmpPath(int height) const { return cachePath + "/thumb_" + std::to_string(height) + ".bmp"; }
 
-bool Xtc::generateThumbBmp(int height) const {
+bool Xtc::generateThumbBmp(int height, int fitWidth, const char* destination, Print* graySource) const {
+  const auto output = destination ? std::string(destination) : getThumbBmpPath(height);
   // Already generated
-  if (Storage.exists(getThumbBmpPath(height).c_str())) {
+  if (!destination && Storage.exists(output.c_str())) {
     return true;
   }
 
@@ -309,22 +310,23 @@ bool Xtc::generateThumbBmp(int height) const {
   const uint8_t bitDepth = parser->getBitDepth();
 
   // Calculate target dimensions for thumbnail (fit within 240x400 Continue Reading card)
-  int THUMB_TARGET_WIDTH = height * 0.6;
+  if (!pageInfo.width || !pageInfo.height) return false;
+  const int THUMB_TARGET_WIDTH = destination ? fitWidth : static_cast<int>(height * 0.6);
   int THUMB_TARGET_HEIGHT = height;
 
   // Calculate scale factor
   float scaleX = static_cast<float>(THUMB_TARGET_WIDTH) / pageInfo.width;
   float scaleY = static_cast<float>(THUMB_TARGET_HEIGHT) / pageInfo.height;
-  float scale = (scaleX > scaleY) ? scaleX : scaleY;  // for cropping
+  float scale = destination ? std::min(scaleX, scaleY) : std::max(scaleX, scaleY);
 
-  // Only scale down, never up
-  if (scale >= 1.0f) {
+  // Preserve the legacy thumbnail copy path. A fitted cover samples the page directly.
+  if (!destination && scale >= 1.0f) {
     // Page is already small enough, just use cover.bmp
     // Copy cover.bmp to thumb.bmp
     if (generateCoverBmp()) {
       HalFile src, dst;
       if (Storage.openFileForRead("XTC", getCoverBmpPath(), src)) {
-        if (Storage.openFileForWrite("XTC", getThumbBmpPath(height), dst)) {
+        if (Storage.openFileForWrite("XTC", output, dst)) {
           uint8_t buffer[512];
           while (src.available()) {
             size_t bytesRead = src.read(buffer, sizeof(buffer));
@@ -333,7 +335,7 @@ bool Xtc::generateThumbBmp(int height) const {
         }
       }
       LOG_DBG("XTC", "Copied cover to thumb (no scaling needed)");
-      return Storage.exists(getThumbBmpPath(height).c_str());
+      return Storage.exists(output.c_str());
     }
     return false;
   }
@@ -341,6 +343,7 @@ bool Xtc::generateThumbBmp(int height) const {
   uint16_t thumbWidth = static_cast<uint16_t>(pageInfo.width * scale);
   uint16_t thumbHeight = static_cast<uint16_t>(pageInfo.height * scale);
 
+  if (!thumbWidth || !thumbHeight) return false;
   LOG_DBG("XTC", "Generating thumb BMP: %dx%d -> %dx%d (scale: %.3f)", pageInfo.width, pageInfo.height, thumbWidth,
           thumbHeight, scale);
 
@@ -352,7 +355,7 @@ bool Xtc::generateThumbBmp(int height) const {
     bitmapSize = ((pageInfo.width + 7) / 8) * pageInfo.height;
   }
   const uint32_t rowSize = (thumbWidth + 31) / 32 * 4;
-  auto thumbScratch = makeUniqueNoThrow<uint8_t[]>(bitmapSize + rowSize);
+  auto thumbScratch = makeUniqueNoThrow<uint8_t[]>(bitmapSize + rowSize + (graySource ? thumbWidth : 0));
   if (!thumbScratch) {
     LOG_ERR("XTC", "Failed to allocate thumb buffers (%lu bytes)", static_cast<unsigned long>(bitmapSize + rowSize));
     return false;
@@ -362,14 +365,14 @@ bool Xtc::generateThumbBmp(int height) const {
 
   // Load first page (cover)
   size_t bytesRead = const_cast<xtc::XtcParser*>(parser.get())->loadPage(0, pageBuffer, bitmapSize);
-  if (bytesRead == 0) {
+  if (bytesRead != bitmapSize) {
     LOG_ERR("XTC", "Failed to load cover page for thumb");
     return false;
   }
 
   // Create thumbnail BMP file - use 1-bit format for fast home screen rendering (no gray passes)
   HalFile thumbBmp;
-  if (!Storage.openFileForWrite("XTC", getThumbBmpPath(height), thumbBmp)) {
+  if (!Storage.openFileForWrite("XTC", output, thumbBmp)) {
     LOG_DBG("XTC", "Failed to create thumb BMP file");
     return false;
   }
@@ -390,6 +393,10 @@ bool Xtc::generateThumbBmp(int height) const {
   const size_t srcRowBytes = (bitDepth == 1) ? ((pageInfo.width + 7) / 8) : 0;
   uint8_t rowsSinceYield = 0;
 
+  if (graySource) {
+    const uint16_t dimensions[] = {thumbWidth, thumbHeight};
+    graySource->write(reinterpret_cast<const uint8_t*>(dimensions), sizeof(dimensions));
+  }
   for (uint16_t dstY = 0; dstY < thumbHeight; dstY++) {
     memset(rowBuffer, 0xFF, rowSize);  // Start with all white (bit 1)
 
@@ -457,6 +464,7 @@ bool Xtc::generateThumbBmp(int height) const {
       // Calculate average grayscale and quantize to 1-bit with noise dithering
       uint8_t avgGray = (totalCount > 0) ? static_cast<uint8_t>(graySum / totalCount) : 255;
 
+      if (graySource) rowBuffer[rowSize + dstX] = avgGray;
       // Hash-based noise dithering for 1-bit output
       uint32_t hash = static_cast<uint32_t>(dstX) * 374761393u + static_cast<uint32_t>(dstY) * 668265263u;
       hash = (hash ^ (hash >> 13)) * 1274126177u;
@@ -480,10 +488,11 @@ bool Xtc::generateThumbBmp(int height) const {
     }
 
     // Write row (already padded to 4-byte boundary by rowSize)
+    if (graySource) graySource->write(rowBuffer + rowSize, thumbWidth);
     thumbBmp.write(rowBuffer, rowSize);
     yieldDuringThumbnail(rowsSinceYield);
   }
-  LOG_DBG("XTC", "Generated thumb BMP (%dx%d): %s", thumbWidth, thumbHeight, getThumbBmpPath(height).c_str());
+  LOG_DBG("XTC", "Generated thumb BMP (%dx%d): %s", thumbWidth, thumbHeight, output.c_str());
   return true;
 }
 
@@ -520,15 +529,6 @@ size_t Xtc::loadPage(uint32_t pageIndex, uint8_t* buffer, size_t bufferSize) con
     return 0;
   }
   return const_cast<xtc::XtcParser*>(parser.get())->loadPage(pageIndex, buffer, bufferSize);
-}
-
-xtc::XtcError Xtc::loadPageStreaming(uint32_t pageIndex,
-                                     std::function<void(const uint8_t* data, size_t size, size_t offset)> callback,
-                                     size_t chunkSize) const {
-  if (!loaded || !parser) {
-    return xtc::XtcError::FILE_NOT_FOUND;
-  }
-  return const_cast<xtc::XtcParser*>(parser.get())->loadPageStreaming(pageIndex, callback, chunkSize);
 }
 
 uint8_t Xtc::calculateProgress(uint32_t currentPage) const {

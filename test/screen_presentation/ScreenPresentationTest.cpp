@@ -233,6 +233,13 @@ TEST_F(ScreenPresentationTest, OnlyRefreshVisibleClockAtMinuteBoundary) {
   EXPECT_TRUE(screen.clockRefreshDue(124));
   ScreenFake::profile.homeCount = 1;
   EXPECT_FALSE(screen.clockRefreshDue(124));
+  EXPECT_TRUE(screen.clockRefreshDue(124, true));
+  ScreenFake::profile.homeWidgetCount = 1;
+  ScreenFake::profile.homeWidgets[0] = PocketDaily::DailyProfile::HomeWidget::Clock;
+  EXPECT_TRUE(screen.clockRefreshDue(124));
+  ScreenFake::profile.homeWidgets[0] = PocketDaily::DailyProfile::HomeWidget::Book;
+  EXPECT_FALSE(screen.clockRefreshDue(124));
+  ScreenFake::profile.homeWidgetCount = 0;
   ScreenFake::profile.homeItems[0] = HomeItem::ReadingDashboard;
   EXPECT_TRUE(screen.clockRefreshDue(124));
   ++ScreenFake::generation;

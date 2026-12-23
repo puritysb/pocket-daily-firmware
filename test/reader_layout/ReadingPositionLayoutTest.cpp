@@ -478,7 +478,7 @@ TEST_F(ReadingPositionLayout, SectionFilesMatchTheLayoutGolden) {
         ASSERT_TRUE(in) << path;
         std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
         ASSERT_FALSE(bytes.empty());
-        ASSERT_EQ(static_cast<uint8_t>(bytes[0]), 141);
+        ASSERT_EQ(static_cast<uint8_t>(bytes[0]), 143);
         // Normalize only the semantic version byte to retain the independent
         // v135 layout golden; any other serialized byte change still fails.
         bytes[0] = static_cast<char>(135);
@@ -493,7 +493,9 @@ TEST_F(ReadingPositionLayout, SectionFilesMatchTheLayoutGolden) {
   // v137 drops the bilingual header byte: each file is one byte shorter (6,771,584 →
   // 6,771,455 bytes over 129 sections) and its absolute offsets move with it; page
   // records are unchanged.
-  EXPECT_EQ(digest, 0x78e919b17b70b5e3ULL);
+  // v143 splits words after dashes and counts dropped U+FEFF characters in token offsets;
+  // with both turned off the digest is still v142's 0x78e919b17b70b5e3.
+  EXPECT_EQ(digest, 0x3d2c4916b5da9f19ULL);
 }
 
 // While a section is still building, a character past the pages laid out so far needs more

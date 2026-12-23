@@ -15,6 +15,7 @@ inline constexpr size_t kMaxLineBytes = 2048;
 // Appends a clipping to `/clippings/highlights.jsonl`. If an entry with the same
 // ID already exists, returns true without duplicating it.
 bool append(const ClippingEntry& entry);
+std::string latestText();
 
 // Loads up to `maxEntries` valid clippings from disk.
 bool loadAll(std::vector<ClippingEntry>& out, size_t maxEntries = 256);

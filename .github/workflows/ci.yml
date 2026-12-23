@@ -242,7 +242,8 @@ jobs:
 
       - name: Check integration boundaries and sync safety
         run: |
-          git fetch --no-tags https://github.com/crosspoint-reader/crosspoint-reader.git refs/heads/master:refs/remotes/upstream/master
+          # Release tags too: CrossPoint can tag a release that master does not contain yet.
+          git fetch --no-tags https://github.com/crosspoint-reader/crosspoint-reader.git refs/heads/master:refs/remotes/upstream/master 'refs/tags/2.*:refs/tags/2.*'
           python3 scripts/check_crosspoint.py
           python3 -m unittest discover -s scripts -p test_check_crosspoint.py
           python3 scripts/check_seam.py

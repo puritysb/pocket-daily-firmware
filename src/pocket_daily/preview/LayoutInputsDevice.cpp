@@ -46,6 +46,8 @@ bool captureLayoutInputs(const GfxRenderer& renderer, LayoutInputs& out) {
   out.glanceStale = frame->glanceStale;
   out.word = frame->word;
   out.clock = frame->clock;
+  out.homeClockStyle = SETTINGS.homeClockStyle;
+  out.homeHeaderTime = SETTINGS.homeHeaderTime;
   snprintf(out.fontFamily, sizeof(out.fontFamily), "PocketSansWorld");
   // Registry lookup only. Do not load a font, trigger a scan or change the
   // renderer's font state merely to inspect a proposed profile.

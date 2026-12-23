@@ -69,7 +69,7 @@ bool ScreenPresentation::enqueue(const Surface surface, const uint32_t generatio
   return true;
 }
 
-bool ScreenPresentation::clockRefreshDue(const uint32_t minute) {
+bool ScreenPresentation::clockRefreshDue(const uint32_t minute, const bool headerEnabled) {
   if (!isHomePreview()) return false;
   if (preparationPending_) {
     clockMinute_ = minute;
@@ -79,6 +79,12 @@ bool ScreenPresentation::clockRefreshDue(const uint32_t minute) {
       busy() || DailyProfile::generation() != requested_.generation)
     return false;
   const auto& profile = DailyProfile::current();
+  if (headerEnabled) return true;
+  if (profile.usesCustomWidgets()) {
+    for (unsigned i = 0; i < profile.homeWidgetCount && i < DailyProfile::HOME_WIDGET_CAP; ++i)
+      if (profile.homeWidgets[i] == DailyProfile::HomeWidget::Clock) return true;
+    return false;
+  }
   using DailyProfile::HomeItem;
   for (unsigned i = 0; i < profile.homeCount && i < DailyProfile::HOME_ITEM_CAP; ++i) {
     const auto item = profile.homeItems[i];
@@ -181,6 +187,10 @@ bool ScreenPresentation::render(GfxRenderer& renderer) {
     return true;
   }
   displaySceneTransition(renderer, sceneChanged_);
+  coverSize_.store(frame_->coverSize);
+  sourceBytes_.store(frame_->coverStats.sourceBytes);
+  maskBytes_.store(frame_->coverStats.maskBytes);
+  cacheHit_.store(frame_->coverStats.hit);
   books_ = frame_->targets.books;
   // Release glyph memory and the paint inputs before admitting the next
   // transfer. E-ink keeps the frame.
@@ -205,6 +215,10 @@ Receipt ScreenPresentation::receipt() const {
   Receipt receipt = requested_;
   receipt.phase = phase_.load(std::memory_order_acquire);
   receipt.failure = failure_.load(std::memory_order_acquire);
+  if (receipt.phase == PresentationPhase::Rendered) {
+    receipt.coverSize = coverSize_.load();
+    receipt.coverStats = {sourceBytes_.load(), maskBytes_.load(), cacheHit_.load()};
+  }
 #ifdef POCKET_READER_LAB
   if (receipt.phase == PresentationPhase::Rendered) receipt.sampledMinute = sampledMinute_.load();
 #endif

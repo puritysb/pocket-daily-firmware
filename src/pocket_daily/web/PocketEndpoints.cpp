@@ -44,6 +44,7 @@ extern uint8_t _rtc_probe_start[], _rtc_probe_end[], _rtc_force_slow_end[];
 #include "pocket_daily/PocketProfileStore.h"
 #include "pocket_daily/PublicationReceipt.h"
 #include "pocket_daily/ReadingExchange.h"
+#include "pocket_daily/ReadingLog.h"
 #include "pocket_daily/ReadingProgress.h"
 #include "pocket_daily/StagedFirmwareStore.h"
 #include "pocket_daily/ai/AiStore.h"
@@ -213,7 +214,71 @@ void handleDeleteClipping(WebServer& server, const RouteDeps& d) {
   server.send(removed ? 200 : 404, "application/json", removed ? "{\"deleted\":true}" : "{\"deleted\":false}");
 }
 
-#if FREEINK_DEVICE_STICKY
+void handleReadingLog(WebServer& server, const RouteDeps& d) {
+  char id[9];
+  if (!admitContentOperation(server, d, id)) return;
+  server.sendHeader("Cache-Control", "no-store");
+  if (!Storage.exists(ReadingLog::path)) {
+    server.send(204);
+    return;
+  }
+  auto file = Storage.open(ReadingLog::path);
+  if (!file || file.size() > ReadingLog::maxSize) {
+    server.send(503);
+    return;
+  }
+  server.setContentLength(file.size());
+  server.send(200, "text/tab-separated-values", "");
+  char chunk[160];
+  while (true) {
+    const int n = file.read(reinterpret_cast<uint8_t*>(chunk), sizeof(chunk));
+    if (n <= 0) break;
+    server.sendContent(chunk, static_cast<size_t>(n));
+    HalSystem::feedWatchdogIfRegistered();
+  }
+}
+
+void handleDictionary(WebServer& server, const RouteDeps& d) {
+  char id[9];
+  if (!admitContentOperation(server, d, id)) return;
+  const String name = server.arg("name");
+  if (name.length() < 4 || name.length() >= sizeof(SETTINGS.dictionaryName) || !name.startsWith("PD-") ||
+      strspn(name.c_str(), "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-") != name.length()) {
+    server.send(400);
+    return;
+  }
+  char path[80];
+  snprintf(path, sizeof(path), "/dictionaries/%s", name.c_str());
+  if (server.arg("action") == "prepare") {
+    if ((!Storage.exists("/dictionaries") && !Storage.mkdir("/dictionaries")) || Storage.exists(path) ||
+        !Storage.mkdir(path)) {
+      server.send(409);
+      return;
+    }
+  } else if (server.arg("action") == "select") {
+    for (const auto ext : {"dict", "idx", "ifo"}) {
+      snprintf(path, sizeof(path), "/dictionaries/%s/book.%s", name.c_str(), ext);
+      auto f = Storage.open(path);
+      if (!f || f.isDirectory() || !f.size()) {
+        server.send(409);
+        return;
+      }
+    }
+    char previous[sizeof(SETTINGS.dictionaryName)];
+    memcpy(previous, SETTINGS.dictionaryName, sizeof(previous));
+    snprintf(SETTINGS.dictionaryName, sizeof(SETTINGS.dictionaryName), "%s", name.c_str());
+    if (!SETTINGS.saveToFile()) {
+      memcpy(SETTINGS.dictionaryName, previous, sizeof(previous));
+      server.send(503);
+      return;
+    }
+  } else {
+    server.send(400);
+    return;
+  }
+  server.send(200, "application/json", "{}");
+}
+
 void handleGetAiPending(WebServer& server, const RouteDeps& d) {
   char deviceId[9];
   if (!admitContentOperation(server, d, deviceId)) return;
@@ -227,6 +292,7 @@ void handleGetAiPending(WebServer& server, const RouteDeps& d) {
   server.send(200, "application/json; charset=utf-8", body.c_str());
 }
 
+#if FREEINK_DEVICE_STICKY
 void handleGetAiAudio(WebServer& server, const RouteDeps& d) {
   char deviceId[9];
   if (!admitContentOperation(server, d, deviceId)) return;
@@ -251,6 +317,7 @@ void handleGetAiAudio(WebServer& server, const RouteDeps& d) {
   }
 }
 
+#endif
 void handlePostAiAnswer(WebServer& server, const RouteDeps& d) {
   char deviceId[9];
   if (!admitContentOperation(server, d, deviceId)) return;
@@ -264,6 +331,11 @@ void handlePostAiAnswer(WebServer& server, const RouteDeps& d) {
     server.send(400, "text/plain", "Malformed AI answer JSON");
     return;
   }
+  Ai::AiRequest pending;
+  if (!AiStore::loadPending(pending) || pending.id != ans.id) {
+    server.send(409, "text/plain", "Question changed");
+    return;
+  }
   if (!AiStore::saveAnswer(ans)) {
     server.send(503, "text/plain", "Could not persist AI answer");
     return;
@@ -273,7 +345,6 @@ void handlePostAiAnswer(WebServer& server, const RouteDeps& d) {
   server.send(200, "application/json", "{\"saved\":true}");
 }
 
-#endif
 #endif
 
 bool contentRevisionArgument(WebServer& server, const String& revision) {
@@ -448,7 +519,8 @@ void handleLayoutInputs(WebServer& server, const RouteDeps& d) {
   // Keep the default response readable by older companions.
   if (server.arg("schema") == "3") inputs->schema = 3;
   if (server.arg("schema") == "4") inputs->schema = 4;
-  if (server.arg("schema") == "5") inputs->schema = 5;
+  // Readers before schema 6 ignore maxSchema and answer with schema 5.
+  if (server.arg("schema") == "5") inputs->schema = server.arg("maxSchema") == "6" ? 6 : 5;
   const size_t count = Preview::encodeLayoutInputs(*inputs, nullptr, Preview::MAX_BYTES);
   if (!count) {
     server.send(503, "text/plain", "Reader layout inputs cannot be encoded");
@@ -479,7 +551,7 @@ void handleLayoutInputs(WebServer& server, const RouteDeps& d) {
 // Pocket Daily profile (docs/pocket-profile-v1.md). Identity/heap gated like
 // content operations; POST validates the whole document before persisting.
 bool sendProfile(WebServer& server, const char* deviceId) {
-  static constexpr size_t kCap = 1024;
+  static constexpr size_t kCap = 1536;  // Widget capabilities plus all 80 sleep artwork IDs.
   auto json = makeUniqueNoThrow<char[]>(kCap);
   if (!json) {
     server.send(503, "text/plain", "Reader memory is too low for the profile");
@@ -836,19 +908,22 @@ const char* surfaceName(const Screen::Surface surface) {
 }
 
 void sendScreenPresentation(WebServer& server, const char* deviceId, const Screen::Receipt& receipt) {
-  char body[224];
+  char body[352];
   const int written = snprintf(
       body, sizeof(body),
       "{\"schema\":1,\"deviceID\":\"%s\",\"surface\":\"%s\",\"generation\":%lu,\"phase\":\"%s\",\"failure\":"
-      "\"%s\",\"heap\":%lu,\"block\":%lu"
+      "\"%s\",\"heap\":%lu,\"block\":%lu,\"coverWidth\":%u,\"coverHeight\":%u,\"coverSourceBytes\":%u,"
+      "\"coverMaskBytes\":%u,\"coverCacheHit\":%s"
 #ifdef POCKET_READER_LAB
       ",\"sampledMinute\":%d"
 #endif
       "}",
       deviceId, surfaceName(receipt.surface), static_cast<unsigned long>(receipt.generation), phaseName(receipt.phase),
-      failureName(receipt.failure), static_cast<unsigned long>(receipt.heap), static_cast<unsigned long>(receipt.block)
+      failureName(receipt.failure), static_cast<unsigned long>(receipt.heap), static_cast<unsigned long>(receipt.block),
+      unsigned(receipt.coverSize >> 16), unsigned(receipt.coverSize & 65535), unsigned(receipt.coverStats.sourceBytes),
+      unsigned(receipt.coverStats.maskBytes), receipt.coverStats.hit ? "true" : "false"
 #ifdef POCKET_READER_LAB
-                                                                                  ,
+      ,
       static_cast<int>(receipt.sampledMinute)
 #endif
   );
@@ -2771,20 +2846,28 @@ void configurePocketRoutes(Routes& routes, WebServer& server, const RouteDeps& d
         note(*deps);
         handleDeleteClipping(*server, *deps);
       });
-#if FREEINK_DEVICE_STICKY
+      routes.on("/api/pocket/v1/reading-log", HTTP_GET, [server = &server, deps = &d] {
+        note(*deps);
+        handleReadingLog(*server, *deps);
+      });
+      routes.on("/api/pocket/v1/dictionary", HTTP_POST, [server = &server, deps = &d] {
+        note(*deps);
+        handleDictionary(*server, *deps);
+      });
       routes.on("/api/pocket/v1/ai/pending", HTTP_GET, [server = &server, deps = &d] {
         note(*deps);
         handleGetAiPending(*server, *deps);
       });
+#if FREEINK_DEVICE_STICKY
       routes.on("/api/pocket/v1/ai/audio", HTTP_GET, [server = &server, deps = &d] {
         note(*deps);
         handleGetAiAudio(*server, *deps);
       });
+#endif
       routes.on("/api/pocket/v1/ai/answer", HTTP_POST, [server = &server, deps = &d] {
         note(*deps);
         handlePostAiAnswer(*server, *deps);
       });
-#endif
     }
 #endif
   }

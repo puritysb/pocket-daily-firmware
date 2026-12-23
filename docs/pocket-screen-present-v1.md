@@ -44,6 +44,13 @@ the routes. Both routes check `deviceID` first (409 on mismatch), accept only
   with `phase` one of `queued`, `rendered`, `failed` and `failure` one of
   `none`, `memory`, `preparation`, `display`; `heap` and `block` are the
   deferred admission sample (0 before it).
+  Optional `coverWidth` and `coverHeight` give the pixel dimensions of
+  the last Sync cover in the rendered frame. `coverSourceBytes` reports
+  its compressed grayscale file size and `coverMaskBytes` reports only
+  the matching mask file size (zero if unsaved). Both include headers.
+  `coverCacheHit` is true when Sync reused a verified mask. Before rendering
+  or without a Sync cover, numbers are zero and the flag is false. Clients
+  can ignore these fields and must tolerate their absence.
 
 ## Drawing
 
@@ -71,11 +78,12 @@ the routes. Both routes check `deviceID` first (409 on mismatch), accept only
     open, the pack header (shape and checksum, not the whole-pack SHA) and
     one record, freed before fonts load; the built-in list only when the pack
     is missing or unreadable, as on the device.
-- Covers are never decoded. Home always reserves its cover column and the
-  Daily Brief keeps its cover layout when `pocketDailySleepCover` is on, so
-  both draw the device's own placeholder cover art (frame, spine and lines;
-  pure drawing, no SD). This is the one intended difference from the frame
-  the reader shows after Sync.
+- Sync prepares [grayscale rows](file-formats.md#fitted-covers) before
+  starting Wi-Fi. Home and Daily Brief fit those rows to the requested
+  rectangle, then apply Atkinson dithering on the final pixel grid.
+  The renderer reads each row once and keeps only row-sized buffers.
+  When the source is unavailable, a shelf entry can use its existing BMP
+  and the open book can use the title card.
 - Fonts: text without Hangul, Kana or Han uses the built-in flash fonts. When
   any drawn string needs CJK, the `BoundedUI` PocketSansWorld family is loaded
   once and every drawn string, the header title and "…" are checked in regular
@@ -83,7 +91,8 @@ the routes. Both routes check `deviceID` first (409 on mismatch), accept only
   `preparation` failure. The `Cached` UiCjkFont path is never used here.
 - The frame is `PocketDaily::Home::renderHome` or `renderBrief` from
   `src/pocket_daily/home/`, with rows from the shared `homeRowSources`, so it
-  matches the companion's host preview. It is painted in portrait (the
+  uses the same layout engine as the companion's host preview. The device
+  applies its own clock style and header time settings. It is painted in portrait (the
   orientation Pocket Daily uses) and the previous orientation is restored.
   The Daily Brief is drawn as a sleep frame without the wake cue; its bottom
   status line says it is a sleep-screen preview and that Back returns to Sync,
@@ -133,7 +142,7 @@ minute change and repaints when the server is idle. The companion can read
 the receipt without submitting a new presentation. An enrolled QA build
 advertises `readerLab: 1` in status and includes `sampledMinute` on a rendered
 receipt. Values 0–1439 are minutes since midnight decoded from the four
-portrait clock digits in the framebuffer. A missing clock gives −1 and
+portrait Flip digits in the framebuffer. Select Flip for that QA check. A missing clock gives −1 and
 unrecognizable digits give −2. This check cannot detect panel ghosting.
 Clients must accept receipts without that field.
 
