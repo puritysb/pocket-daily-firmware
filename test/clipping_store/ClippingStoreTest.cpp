@@ -55,6 +55,11 @@ TEST(ClippingStoreTest, JoinWordsHandlesPunctuationAndTruncation) {
   const std::vector<std::string_view> tokens = {"(", "Hello", ",", "world", "!", ")", "다음", "문장", "."};
   EXPECT_EQ(ClippingStore::joinWords(tokens), "(Hello, world!) 다음 문장.");
 
+  // The reader splits "foo—bar" after the dash; a dash spaced in the book is its own token.
+  EXPECT_EQ(ClippingStore::joinWords({"foo—", "bar", "1914–", "1918"}), "foo—bar 1914–1918");
+  EXPECT_EQ(ClippingStore::joinWords({"foo", "—", "bar", "well-known", "pre-", "and"}),
+            "foo — bar well-known pre- and");
+
   const std::vector<std::string_view> korean = {"가나다라", "마바사아"};
   const std::string truncated = ClippingStore::joinWords(korean, 14);
   EXPECT_LE(truncated.size(), 14u);

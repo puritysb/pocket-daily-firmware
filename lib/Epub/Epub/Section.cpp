@@ -47,7 +47,8 @@ namespace {
 // v142: bytes unchanged. Headings are not hyphenated, closing punctuation stays attached
 // after dashes and guillemets, TrueType advances truncate instead of rounding twice, and
 // the bottom margin adds the status bar instead of taking the larger of the two.
-constexpr uint8_t SECTION_FILE_VERSION = 142;
+// v143: bytes unchanged. Words are split after dashes and stored after CSS text-transform.
+constexpr uint8_t SECTION_FILE_VERSION = 143;
 
 // Written into the version field while a build is in progress and replaced only after
 // every table has been committed. A crash-interrupted .part file is therefore rejected.

@@ -67,3 +67,12 @@ TEST(Utf8Cluster, JoinersOutsideEmojiAreOnlyInvisible) {
   // A stray skin tone and a trailing ZWJ at the end of the string.
   EXPECT_EQ(renderedBases("\U0001F3FDx\U0001F469‍"), U"x\U0001F469");
 }
+
+TEST(Utf8CaseMapping, NeverNeedsMoreBytes) {
+  // text-transform rewrites a word in place, so a mapped letter must fit in the original's bytes.
+  const auto length = [](const uint32_t cp) { return cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4; };
+  for (uint32_t cp = 1; cp <= 0x10FFFF; ++cp) {
+    ASSERT_LE(length(utf8SmallCapsUpper(cp)), length(cp)) << std::hex << cp;
+    ASSERT_LE(length(utf8ToLower(cp)), length(cp)) << std::hex << cp;
+  }
+}

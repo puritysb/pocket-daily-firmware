@@ -50,7 +50,8 @@ class CssParser {
   };
 
   // Bump when CSS cache format or rules change; section caches are invalidated when this changes
-  static constexpr uint8_t CSS_CACHE_VERSION = 12;
+  // Fork-private from 128 (text-transform byte): upstream numbers its own layouts 13 and up.
+  static constexpr uint8_t CSS_CACHE_VERSION = 128;
 
   explicit CssParser(std::string cachePath) : cachePath(std::move(cachePath)) {}
   ~CssParser() = default;

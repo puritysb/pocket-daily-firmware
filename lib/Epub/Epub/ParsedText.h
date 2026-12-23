@@ -5,6 +5,7 @@
 #include <deque>
 #include <functional>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -116,8 +117,11 @@ class ParsedText {
         hasRtlWord(false) {}
   ~ParsedText() = default;
 
+  // droppedBefore lists, in order, the codepoint indexes of `word` before which the parser dropped
+  // an undrawn source character (U+FEFF), so tokens split from the word keep exact offsets.
   void addWord(std::string word, EpdFontFamily::Style fontStyle, bool underline = false, bool attachToPrevious = false,
-               uint32_t visibleTextOffset = 0, uint8_t linkId = 0, uint32_t sourceTextOffset = 0);
+               uint32_t visibleTextOffset = 0, uint8_t linkId = 0, uint32_t sourceTextOffset = 0,
+               std::span<const uint8_t> droppedBefore = {});
   uint32_t currentLineTextOffset() const { return lineSourceOffset; }
   uint8_t addLinkTarget(const char* href);
   bool linkTargetMatches(uint8_t linkId, const char* href) const;

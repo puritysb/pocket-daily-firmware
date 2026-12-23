@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cstdint>
 #include <cstring>
 #include <iterator>
@@ -193,10 +194,15 @@ EpdFontFamily::Style ChapterHtmlSlimParser::fontStyleForTextDecoration(const Css
   return style;
 }
 
+// Text decoration and text-transform.
 void ChapterHtmlSlimParser::applyTextDecorationToEntry(StyleStackEntry& entry, const CssStyle& css) {
   if (css.hasTextDecoration()) {
     entry.hasTextDecoration = true;
     entry.textDecoration = css.textDecoration;
+  }
+  if (css.hasTextTransform()) {
+    entry.hasTextTransform = true;
+    entry.textTransform = css.textTransform;
   }
 }
 
@@ -213,7 +219,7 @@ void ChapterHtmlSlimParser::applyVerticalAlignToEntry(StyleStackEntry& entry, co
 
 void ChapterHtmlSlimParser::pushTableTextStyleEntry(const CssStyle& cssStyle) {
   if (!cssStyle.hasFontWeight() && !cssStyle.hasFontStyle() && !cssStyle.hasTextDecoration() &&
-      !cssStyle.hasDirection() && !cssStyle.hasTextAlign()) {
+      !cssStyle.hasTextTransform() && !cssStyle.hasDirection() && !cssStyle.hasTextAlign()) {
     return;
   }
 
@@ -242,6 +248,7 @@ void ChapterHtmlSlimParser::pushDecorationStyleEntry(const CssTextDecoration def
                                                      const CssStyle& cssStyle) {
   StyleStackEntry entry;
   entry.depth = depth;
+  applyTextDecorationToEntry(entry, cssStyle);
   entry.hasTextDecoration = true;
   entry.textDecoration = cssStyle.hasTextDecoration() ? cssStyle.textDecoration : defaultDecoration;
   if (cssStyle.hasFontWeight()) {
@@ -264,6 +271,7 @@ void ChapterHtmlSlimParser::updateEffectiveInlineStyle() {
   effectiveItalic = currentCssStyle.hasFontStyle() && currentCssStyle.fontStyle == CssFontStyle::Italic;
   effectiveTextDecoration =
       currentCssStyle.hasTextDecoration() ? currentCssStyle.textDecoration : CssTextDecoration::None;
+  effectiveTextTransform = currentCssStyle.hasTextTransform() ? currentCssStyle.textTransform : CssTextTransform::None;
   bool paragraphDirectionDefined = false;
   bool paragraphIsRtl = false;
   if (!blockStyleStack.empty()) {
@@ -291,6 +299,7 @@ void ChapterHtmlSlimParser::updateEffectiveInlineStyle() {
     if (entry.hasTextDecoration) {
       effectiveTextDecoration = effectiveTextDecoration | entry.textDecoration;
     }
+    if (entry.hasTextTransform) effectiveTextTransform = entry.textTransform;
     if (entry.hasDirection) {
       effectiveDirectionDefined = true;
       effectiveDirection = entry.direction;
@@ -355,11 +364,50 @@ void ChapterHtmlSlimParser::setCurrentPageVisibleOffset(const uint32_t offset) {
 }
 
 // flush the contents of partWordBuffer to currentTextBlock
+namespace {
+bool isWordPunctuation(const uint32_t cp) {
+  if (cp < 0x80) return !isalnum(static_cast<int>(cp));
+  return cp == 0xA1 || cp == 0xAB || cp == 0xBB || cp == 0xBF || (cp >= 0x2010 && cp <= 0x205E) ||
+         (cp >= 0x3008 && cp <= 0x3011);
+}
+
+// text-transform on a NUL-terminated word, in place; returns its new length. Every mapped
+// letter has the same UTF-8 length or a shorter one, and the codepoint count never changes,
+// so visible offsets stay valid. capitalizePending is set at whitespace and block starts and
+// carries across the styled pieces of one word; leading punctuation does not end it.
+int applyTextTransform(char* word, const CssTextTransform transform, bool& capitalizePending) {
+  const auto* in = reinterpret_cast<const unsigned char*>(word);
+  char* out = word;
+  while (*in) {
+    const auto* const begin = in;
+    const uint32_t cp = utf8NextCodepoint(&in);
+    uint32_t mapped = cp;
+    if (transform == CssTextTransform::Uppercase || (transform == CssTextTransform::Capitalize && capitalizePending)) {
+      mapped = utf8SmallCapsUpper(cp);
+    } else if (transform == CssTextTransform::Lowercase) {
+      mapped = utf8ToLower(cp);
+    }
+    if (!isWordPunctuation(cp) && !utf8IsCombiningMark(cp)) capitalizePending = false;
+    if (mapped != cp) {
+      out = utf8AppendCodepoint(out, mapped);
+    } else {
+      // Unmapped bytes are kept as they are, so a malformed sequence cannot grow.
+      const size_t length = static_cast<size_t>(in - begin);
+      memmove(out, begin, length);
+      out += length;
+    }
+  }
+  *out = '\0';
+  return static_cast<int>(out - word);
+}
+}  // namespace
+
 void ChapterHtmlSlimParser::flushPartWordBuffer() {
   // Block creation failed (OOM): drop the buffered text; parseStep() is about
   // to fail the build via layoutOom.
   if (!currentTextBlock) {
     partWordBufferIndex = 0;
+    partWordDropCount = 0;
     nextWordContinues = false;
     return;
   }
@@ -385,6 +433,9 @@ void ChapterHtmlSlimParser::flushPartWordBuffer() {
 
   // flush the buffer
   partWordBuffer[partWordBufferIndex] = '\0';
+  if (effectiveTextTransform != CssTextTransform::None || capitalizePending) {
+    partWordBufferIndex = applyTextTransform(partWordBuffer, effectiveTextTransform, capitalizePending);
+  }
   const size_t wordBytes = static_cast<size_t>(partWordBufferIndex);
   if (insideTableCell && !tableRowStacked && tableCellTextBytes + wordBytes > MAX_GRID_TABLE_CELL_BYTES) {
     fallbackTableRowToStacked();
@@ -398,7 +449,7 @@ void ChapterHtmlSlimParser::flushPartWordBuffer() {
     linkId = currentFootnoteLinkId;
   }
   currentTextBlock->addWord(partWordBuffer, fontStyle, false, nextWordContinues, partWordVisibleOffset, linkId,
-                            wordTextOffset);
+                            wordTextOffset, {partWordDrops.data(), partWordDropCount});
   if (insideTableCell && !tableRowStacked) {
     tableCellTextBytes += wordBytes;
     if (currentTextBlock->size() > MAX_GRID_TABLE_CELL_WORDS) {
@@ -406,6 +457,7 @@ void ChapterHtmlSlimParser::flushPartWordBuffer() {
     }
   }
   partWordBufferIndex = 0;
+  partWordDropCount = 0;
   nextWordContinues = false;
   listItemBulletOnly = false;
 }
@@ -413,6 +465,7 @@ void ChapterHtmlSlimParser::flushPartWordBuffer() {
 // start a new text block if needed
 void ChapterHtmlSlimParser::startNewTextBlock(const BlockStyle& blockStyle) {
   nextWordContinues = false;  // New block = new paragraph, no continuation
+  capitalizePending = true;
   if (currentTextBlock) {
     // already have a text block running and it is empty - just reuse it
     if (currentTextBlock->isEmpty()) {
@@ -953,6 +1006,7 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
       return;
     }
     self->insideTableCell = true;
+    self->capitalizePending = true;
     self->tableCellTextBytes = 0;
     self->wordsExtractedInBlock = 0;
     self->flushPendingAnchor();
@@ -1605,7 +1659,8 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
     // Handle span and other inline elements for CSS styling.
     const bool inheritedTableTextAlign = self->tableDepth >= 1 && cssStyle.hasTextAlign();
     if (cssStyle.hasFontWeight() || cssStyle.hasFontStyle() || cssStyle.hasTextDecoration() ||
-        cssStyle.hasDirection() || cssStyle.hasVerticalAlign() || inheritedTableTextAlign) {
+        cssStyle.hasTextTransform() || cssStyle.hasDirection() || cssStyle.hasVerticalAlign() ||
+        inheritedTableTextAlign) {
       // Flush buffer before style change so preceding text gets current style
       if (self->partWordBufferIndex > 0) {
         self->flushPartWordBuffer();
@@ -1748,6 +1803,7 @@ void XMLCALL ChapterHtmlSlimParser::characterData(void* userData, const XML_Char
       }
       // Whitespace is a real word boundary — reset continuation state
       self->nextWordContinues = false;
+      self->capitalizePending = true;
       // Skip the whitespace char
       continue;
     }
@@ -1784,6 +1840,7 @@ void XMLCALL ChapterHtmlSlimParser::characterData(void* userData, const XML_Char
       self->flushPartWordBuffer();
 
       self->nextWordContinues = true;  // Next real word attaches to this space (no break).
+      self->capitalizePending = true;
 
       i++;  // Skip the second byte (0xA0)
       continue;
@@ -1805,6 +1862,7 @@ void XMLCALL ChapterHtmlSlimParser::characterData(void* userData, const XML_Char
       self->flushPartWordBuffer();
 
       self->nextWordContinues = true;
+      self->capitalizePending = true;
 
       i += 2;  // Skip the remaining two bytes (0x80 0xAF)
       continue;
@@ -1819,6 +1877,10 @@ void XMLCALL ChapterHtmlSlimParser::characterData(void* userData, const XML_Char
       // Check if the next two bytes complete the 3-byte sequence
       if ((i + 2 < len) && (s[i + 1] == FEFF_BYTE_2) && (s[i + 2] == FEFF_BYTE_3)) {
         // Sequence 0xEF 0xBB 0xBF found!
+        if (self->partWordBufferIndex > 0 && self->partWordDropCount < self->partWordDrops.size()) {
+          self->partWordDrops[self->partWordDropCount++] =
+              static_cast<uint8_t>(codepointCount(self->partWordBuffer, self->partWordBufferIndex));
+        }
         i += 2;    // Skip the next two bytes
         continue;  // Move to the next iteration
       }

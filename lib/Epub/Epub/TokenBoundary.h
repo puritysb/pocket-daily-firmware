@@ -26,4 +26,9 @@ inline bool allowsBreakAfterExplicitHyphen(const uint32_t cp) {
   return isExplicitHyphen(cp) && !isSoftHyphen(cp) && cp != NON_BREAKING_HYPHEN_CP;
 }
 
+// Dashes that join two words without spaces. A token is split after them, so the line can
+// break there with hyphenation off. Hyphens are left out: splitting "well-known" would make
+// dictionary lookups and highlights see two words.
+constexpr bool isDash(const uint32_t cp) { return (cp >= 0x2012 && cp <= 0x2015) || cp == 0x2E3A || cp == 0x2E3B; }
+
 }  // namespace TokenBoundary

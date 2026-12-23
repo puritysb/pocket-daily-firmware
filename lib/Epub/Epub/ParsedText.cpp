@@ -167,6 +167,9 @@ uint32_t countCodepoints(const std::string_view text) {
 }
 
 bool cjkBoundaryAllowsBreak(const uint32_t leftCp, const uint32_t rightCp) {
+  // A dash stays with the text before it; the line breaks after it.
+  if (TokenBoundary::isDash(rightCp)) return false;
+  if (TokenBoundary::isDash(leftCp)) return !isNoBreakBeforeCjkPunctuation(rightCp);
   if (!utf8IsCjkBreakable(leftCp) && !utf8IsCjkBreakable(rightCp)) return false;
   if (isNoBreakAfterCjkPunctuation(leftCp) || isNoBreakBeforeCjkPunctuation(rightCp)) return false;
   if (utf8IsCombiningMark(rightCp)) return false;
@@ -179,6 +182,7 @@ bool cjkBoundaryAllowsBreak(const uint32_t leftCp, const uint32_t rightCp) {
 // Korean separates words with spaces, so a boundary touching Hangul is not a gap-less break inside
 // a line. hangulLineEndBreaks() still lets a Hangul word split there at a line end.
 bool hasCjkBreakOpportunityBetween(const uint32_t leftCp, const uint32_t rightCp) {
+  if (TokenBoundary::isDash(leftCp)) return cjkBoundaryAllowsBreak(leftCp, rightCp);
   if (utf8IsHangul(leftCp) || utf8IsHangul(rightCp)) return false;
   return cjkBoundaryAllowsBreak(leftCp, rightCp);
 }
@@ -302,6 +306,13 @@ uint16_t measureWordWidth(const GfxRenderer& renderer, const int fontId, const s
 bool endsWithBreakableHyphen(const std::string_view token) {
   if (token.empty()) return false;
   return TokenBoundary::allowsBreakAfterExplicitHyphen(lastCodepoint(token));
+}
+
+bool startsWithOnlyDashes(const unsigned char* begin, const unsigned char* const end) {
+  while (begin < end) {
+    if (!TokenBoundary::isDash(utf8NextCodepoint(&begin))) return false;
+  }
+  return true;
 }
 
 // True when a glued boundary after a hyphen/dash allows a line break before `nextToken`.
@@ -473,7 +484,7 @@ bool ParsedText::storeWord(const std::string_view text, WordStore::StoredWord& o
 
 void ParsedText::addWord(std::string word, const EpdFontFamily::Style fontStyle, const bool underline,
                          const bool attachToPrevious, const uint32_t visibleTextOffset, const uint8_t linkId,
-                         const uint32_t sourceTextOffset) {
+                         const uint32_t sourceTextOffset, const std::span<const uint8_t> droppedBefore) {
   if (word.empty()) return;
 
   // The device fonts carry no combining-mark positioning, so EPUB text stored in NFD
@@ -482,7 +493,22 @@ void ParsedText::addWord(std::string word, const EpdFontFamily::Style fontStyle,
   // misplaced. Compose to NFC here, the single funnel every word passes through, so a
   // precomposed glyph is used instead. This runs once per word at layout time (the
   // result is cached in the section file) and is a cheap no-op for mark-free text.
-  word = utf8ComposeNfc(word);
+  //
+  // Composition absorbs source characters, so their positions are kept: a token split from the
+  // word must still report its exact source offset. A word past the cap reports short offsets.
+  struct AbsorbedPositions {
+    uint8_t at[64];
+    uint8_t count = 0;
+  } absorbed;
+  word = utf8ComposeNfc(
+      word,
+      [](const uint32_t position, void* context) {
+        auto& list = *static_cast<AbsorbedPositions*>(context);
+        if (list.count < sizeof(list.at) && position <= UINT8_MAX)
+          list.at[list.count++] = static_cast<uint8_t>(position);
+        return true;
+      },
+      &absorbed);
 
   EpdFontFamily::Style baseStyle = fontStyle;
   if (underline) {
@@ -505,8 +531,13 @@ void ParsedText::addWord(std::string word, const EpdFontFamily::Style fontStyle,
     wordNoSpaceBefore.push_back(noSpaceBefore);
     wordFocusBoundary.push_back(focusBoundary);
     wordLinkIds.push_back(linkId);
-    pushVisibleOffset(tokenOffset);
-    wordSourceOffsets.push_back(sourceTextOffset + tokenOffset - visibleTextOffset);
+    uint32_t fromWordStart = tokenOffset - visibleTextOffset;
+    for (uint8_t i = 0; i < absorbed.count && absorbed.at[i] <= fromWordStart; ++i) ++fromWordStart;
+    fromWordStart += static_cast<uint32_t>(
+        std::count_if(droppedBefore.begin(), droppedBefore.end(),
+                      [fromWordStart](const uint8_t position) { return position <= fromWordStart; }));
+    pushVisibleOffset(visibleTextOffset + fromWordStart);
+    wordSourceOffsets.push_back(sourceTextOffset + fromWordStart);
     if (padRuby && !rubyTexts.empty()) {
       rubyTexts.push_back("");
     }
@@ -523,8 +554,11 @@ void ParsedText::addWord(std::string word, const EpdFontFamily::Style fontStyle,
   // previous one in the source) may be turned into a gap-less break opportunity. When real
   // whitespace separated the two words, that space is content and must be rendered: Korean
   // is a space-delimited script written in Hangul, which utf8IsCjkBreakable() covers.
-  if (attachToPrevious && !words.empty() &&
-      hasCjkBreakOpportunityBetween(lastCodepoint(wordStore.view(words.back())), firstCodepoint(word))) {
+  if (attachToPrevious && !words.empty() && TokenBoundary::isDash(lastCodepoint(wordStore.view(words.back())))) {
+    // Text after a dash in another inline element may start a line but takes no justification space.
+    effectiveNoSpaceBefore = allowsBreakAfterPreviousHyphen(wordStore.view(words.back()), word);
+  } else if (attachToPrevious && !words.empty() &&
+             hasCjkBreakOpportunityBetween(lastCodepoint(wordStore.view(words.back())), firstCodepoint(word))) {
     effectiveAttachToPrevious = false;
     effectiveNoSpaceBefore = true;
   }
@@ -560,17 +594,20 @@ void ParsedText::addWord(std::string word, const EpdFontFamily::Style fontStyle,
     bool firstToken = true;
     size_t tokenStart = 0;
     uint32_t tokenVisibleOffset = visibleTextOffset;
+    const auto afterDash = [&] {
+      return !words.empty() && TokenBoundary::isDash(lastCodepoint(wordStore.view(words.back())));
+    };
     for (const size_t breakOffset : breakOffsets) {
       if (breakOffset <= tokenStart || breakOffset > word.size()) continue;
       const std::string_view token(word.data() + tokenStart, breakOffset - tokenStart);
-      pushToken(token, firstToken ? effectiveAttachToPrevious : false, firstToken ? effectiveNoSpaceBefore : true,
+      pushToken(token, firstToken ? effectiveAttachToPrevious : afterDash(), firstToken ? effectiveNoSpaceBefore : true,
                 /*focusBoundary=*/0, tokenVisibleOffset);
       tokenVisibleOffset += countCodepoints(token);
       firstToken = false;
       tokenStart = breakOffset;
     }
     if (tokenStart < word.size()) {
-      pushToken(std::string_view(word).substr(tokenStart), firstToken ? effectiveAttachToPrevious : false,
+      pushToken(std::string_view(word).substr(tokenStart), firstToken ? effectiveAttachToPrevious : afterDash(),
                 firstToken ? effectiveNoSpaceBefore : true, /*focusBoundary=*/0, tokenVisibleOffset);
     }
     if (wordStartsRtl) {
@@ -579,7 +616,44 @@ void ParsedText::addWord(std::string word, const EpdFontFamily::Style fontStyle,
     return;
   }
 
-  if (containsCjkBreakableCodepoint(word)) {
+  // "foo—bar" becomes "foo—" and "bar" with a breakable attachment between them. Focus
+  // Reading segments its words below and records the same boundary there.
+  const bool hasCjk = containsCjkBreakableCodepoint(word);
+  if (hasCjk || !this->focusReadingEnabled || (baseStyle & EpdFontFamily::BOLD) != 0) {
+    const auto* const begin = reinterpret_cast<const unsigned char*>(word.c_str());
+    const auto* const end = begin + word.size();
+    const auto* tokenBegin = begin;
+    const auto* ptr = begin;
+    uint32_t offset = visibleTextOffset;
+    uint32_t tokenOffset = visibleTextOffset;
+    uint32_t previous = 0;
+    bool firstToken = true;
+    while (ptr < end) {
+      const auto* const cpBegin = ptr;
+      const uint32_t cp = utf8NextCodepoint(&ptr);
+      // Not after a leading dash (dialogue), inside a run of dashes, or before closing punctuation.
+      const bool onlyDashes = firstToken && !effectiveAttachToPrevious && startsWithOnlyDashes(tokenBegin, cpBegin);
+      if (TokenBoundary::isDash(previous) && !TokenBoundary::allowsBreakAfterExplicitHyphen(cp) &&
+          !isNoBreakBeforeCjkPunctuation(cp) && !onlyDashes) {
+        pushToken({reinterpret_cast<const char*>(tokenBegin), static_cast<size_t>(cpBegin - tokenBegin)},
+                  firstToken ? effectiveAttachToPrevious : true, firstToken ? effectiveNoSpaceBefore : true,
+                  /*focusBoundary=*/0, tokenOffset);
+        firstToken = false;
+        tokenBegin = cpBegin;
+        tokenOffset = offset;
+      }
+      previous = cp;
+      offset++;
+    }
+    if (!firstToken) {
+      pushToken({reinterpret_cast<const char*>(tokenBegin), static_cast<size_t>(end - tokenBegin)}, true, true,
+                /*focusBoundary=*/0, tokenOffset);
+      if (wordStartsRtl) hasRtlWord = true;
+      return;
+    }
+  }
+
+  if (hasCjk) {
     pushToken(word, effectiveAttachToPrevious, effectiveNoSpaceBefore, /*focusBoundary=*/0, visibleTextOffset);
     if (wordStartsRtl) {
       hasRtlWord = true;
