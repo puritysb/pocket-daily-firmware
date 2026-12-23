@@ -207,6 +207,27 @@ TEST_F(ChapterHtmlSlimParserTest, ComposedAccentsKeepSplitTokenOffsets) {
   parser.abortParse();
 }
 
+TEST_F(ChapterHtmlSlimParserTest, DroppedByteOrderMarkBeforeBufferSplitKeepsOffsets) {
+  const XML_Char* none[] = {nullptr};
+  parser.beginParse();
+  ChapterHtmlSlimParser::startElement(&parser, "p", none);
+  parser.sourceChunk = true;
+  // 66 three-byte characters leave two free bytes, so the dash is split and carried to the next word.
+  std::string text;
+  for (int i = 0; i < 66; ++i) text += "\u5c71";
+  text += "\uFEFF\u2014now";
+  const uint32_t start = parser.textOffset;
+  ChapterHtmlSlimParser::characterData(&parser, text.c_str(), static_cast<int>(text.size()));
+  parser.flushPartWordBuffer();
+  const auto& block = *parser.currentTextBlock;
+  ASSERT_EQ(block.size(), 68u);
+  EXPECT_EQ(block.wordAt(66), "\u2014");
+  EXPECT_EQ(block.wordSourceOffsets[66], start + 67);
+  EXPECT_EQ(block.visibleOffsetAt(66) - block.visibleOffsetAt(0), 67u);
+  EXPECT_EQ(block.visibleOffsetAt(67) - block.visibleOffsetAt(0), 68u);
+  parser.abortParse();
+}
+
 TEST_F(ChapterHtmlSlimParserTest, TextTransformAppliesToWords) {
   const auto wordsFor = [&](const char* css, const char* before, const char* inner, const char* after) {
     const XML_Char* none[] = {nullptr};
