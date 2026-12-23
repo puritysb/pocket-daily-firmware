@@ -283,15 +283,15 @@
     },
     "lib/EpdFont/SdCardFontRegistry.cpp": {
       "upstream": "3e49347bc064bae5324f943c64fb00e9dfb06009",
-      "reason": "Retained fork reader/font engine per 2.0.0/2.1.0 boundary; upstream engine rewrites and PSRAM-only optimizations deferred."
+      "reason": "Retained fork reader/font engine per 2.0.0/2.1.0 boundary; upstream engine rewrites and PSRAM-only optimizations deferred. Ported PR #4325 style selection; an unreadable file keeps its filename role."
     },
     "lib/EpdFont/SdCardFontRegistry.h": {
       "upstream": "303d178a09e0149d8029fb3308cd5da78e2cea99",
-      "reason": "Retained fork reader/font engine per 2.0.0/2.1.0 boundary; upstream engine rewrites and PSRAM-only optimizations deferred."
+      "reason": "Retained fork reader/font engine per 2.0.0/2.1.0 boundary; upstream engine rewrites and PSRAM-only optimizations deferred. Ported PR #4325 style selection; an unreadable file keeps its filename role."
     },
     "lib/EpdFont/TtfEpdFont.cpp": {
       "upstream": "abc689f31f8eceedb9e276b265184753ea3b7798",
-      "reason": "Fork reader engine. Ported PR #4431 advance truncation and PR #4284 face-init retry and per-style prewarm. Not ported: PR #4284 release callback (no TTF variant cache here), PR #4308, #4433, #4583, #4661."
+      "reason": "Fork reader engine. Ported PR #4431 advance truncation and PR #4284 face-init retry and per-style prewarm. Not ported: PR #4284 release callback (no TTF variant cache here), PR #4308 and #4433 (face sharing; needs PSRAM device measurements). PR #4583 and #4661 are ported in src."
     },
     "lib/EpdFont/TtfEpdFont.h": {
       "upstream": "e1a858ed0453d06d95a6645378729936d53b55db",
@@ -475,7 +475,7 @@
     },
     "lib/Epub/Epub/ParsedText.cpp": {
       "upstream": "1fc2a6e8456b7a4f8aaa3c2cb3e83a5e813f201e",
-      "reason": "Fork reader engine. Ported PR #4732 closing punctuation after dashes and guillemets and PR #4472 ruby allocation. Not ported: PR #3883 dash breaks without hyphenation (2.0.0), PR #4712 text-transform, PR #4738 small caps."
+      "reason": "Fork reader engine. Ported PR #4732 closing punctuation after dashes and guillemets and PR #4472 ruby allocation. Ported PR #3883 for dashes only (hyphenated compounds stay one token for dictionary lookup) and the NFC source offsets of PR #3589. Not ported: PR #4738 small caps."
     },
     "lib/Epub/Epub/ParsedText.h": {
       "upstream": "5837d0379fdd184816dba35497d51ec93290b5e7",
@@ -487,7 +487,7 @@
     },
     "lib/Epub/Epub/Section.cpp": {
       "upstream": "01aca4f172886c4e371d5609e31ca00ef791d481",
-      "reason": "Fork reader engine. Fork v142 covers the layout changes of PR #4431, #4442, #4444 and #4732."
+      "reason": "Fork reader engine. Fork v142 covers the layout changes of PR #4431, #4442, #4444 and #4732; v143 covers PR #3883 and #4712."
     },
     "lib/Epub/Epub/blocks/Block.h": {
       "upstream": "262ed0d62d79f876f8d1f7d1ede2799e1106808a",
@@ -543,15 +543,15 @@
     },
     "lib/Epub/Epub/css/CssParser.cpp": {
       "upstream": "1ccde36e8dcf9dc59540b1a0f362d1cfd9a0de31",
-      "reason": "Retained fork reader/font engine per 2.0.0/2.1.0 boundary; upstream engine rewrites and PSRAM-only optimizations deferred."
+      "reason": "Retained fork reader/font engine per 2.0.0/2.1.0 boundary; upstream engine rewrites and PSRAM-only optimizations deferred. Ported PR #4712 text-transform."
     },
     "lib/Epub/Epub/css/CssParser.h": {
       "upstream": "9eb862cf9845659159d57c756453cb28ef933b7a",
-      "reason": "Retained fork reader/font engine per 2.0.0/2.1.0 boundary; upstream engine rewrites and PSRAM-only optimizations deferred."
+      "reason": "Retained fork reader/font engine per 2.0.0/2.1.0 boundary; upstream engine rewrites and PSRAM-only optimizations deferred. Ported PR #4712 text-transform."
     },
     "lib/Epub/Epub/css/CssStyle.h": {
       "upstream": "30b223052723da53502ec0a045fa7bf4403a8e0d",
-      "reason": "Retained fork reader/font engine per 2.0.0/2.1.0 boundary; upstream engine rewrites and PSRAM-only optimizations deferred."
+      "reason": "Retained fork reader/font engine per 2.0.0/2.1.0 boundary; upstream engine rewrites and PSRAM-only optimizations deferred. Ported PR #4712 text-transform."
     },
     "lib/Epub/Epub/hyphenation/Hyphenator.cpp": {
       "upstream": "0d1fec9c88feeac80bc0d2fcc75f18bdf0eb8c0d",
@@ -559,7 +559,7 @@
     },
     "lib/Epub/Epub/parsers/ChapterHtmlSlimParser.cpp": {
       "upstream": "0024d1d3f3929c20a19c060f63c0987c140cd1c2",
-      "reason": "Fork reader engine. Ported PR #4442 unhyphenated headings and PR #4472 image OOM build failure. Not ported: PR #4712, PR #4738, PR #3934 embedded fonts."
+      "reason": "Fork reader engine. Ported PR #4442 unhyphenated headings and PR #4472 image OOM build failure, and PR #4712 text-transform. Not ported: PR #4738, PR #3934 embedded fonts."
     },
     "lib/Epub/Epub/parsers/ChapterHtmlSlimParser.h": {
       "upstream": "74e31825c0c1de9f395b7068c2fb51a48a8812d9",
@@ -915,7 +915,7 @@
     },
     "src/SdCardFontSystem.cpp": {
       "upstream": "25197114f7c73d6c686ccfb0a18ed3cac09f6228",
-      "reason": "Retained fork BoundedUI and world-fallback SD font system; deferred PR #4563 custom UI font and PR #4325 vector-only changes."
+      "reason": "Retained fork BoundedUI and world-fallback SD font system; deferred PR #4563 custom UI font. Ported PR #4583 TrueType prefix size (lib/EpdFont/SfntPrefix.h)."
     },
     "src/SdCardFontSystem.h": {
       "upstream": "7b7b0842dcbd697ecde35f80bc82078f79eaa050",
@@ -1035,7 +1035,7 @@
     },
     "src/activities/reader/EpubReaderActivity.cpp": {
       "upstream": "40d2a2aea3636bbcab0e3783d5c390fda5eee54e",
-      "reason": "Retained fork reader activity and companion raw-offset contract; ported PR #4444 bottom margin, PR #4472 saved-position, anchor and status-title fixes, PR #4524 A4 image tone and idle, PR #4584 overlay race. Excluded SyncEngine."
+      "reason": "Retained fork reader activity and companion raw-offset contract; ported PR #4444 bottom margin, PR #4472 saved-position, anchor and status-title fixes, PR #4524 A4 image tone and idle, PR #4584 overlay race, PR #4661 prewarm direction. Excluded SyncEngine."
     },
     "src/activities/reader/EpubReaderActivity.h": {
       "upstream": "eaa406505f9a184bb8fd0701bfacbd4f82d7d9ac",
@@ -1299,11 +1299,11 @@
     },
     "src/util/HtmlToPlainText.cpp": {
       "upstream": "8873bcf56a6ca0928452442fb172944f1096d9ea",
-      "reason": "Retained fork 1-arg HtmlToPlainText used by fork DetailsActivity and DictionaryDefinitionActivity."
+      "reason": "Retained fork 1-arg HtmlToPlainText used by fork DetailsActivity and DictionaryDefinitionActivity. Ported the in-place conversion of PR #3988."
     },
     "src/util/HtmlToPlainText.h": {
       "upstream": "a9a8fd4f3c3c82710a22273e16dea93f2228f594",
-      "reason": "Retained fork 1-arg HtmlToPlainText used by fork DetailsActivity and DictionaryDefinitionActivity."
+      "reason": "Retained fork 1-arg HtmlToPlainText used by fork DetailsActivity and DictionaryDefinitionActivity. Ported the in-place conversion of PR #3988."
     },
     "src/util/PluginHttp.cpp": {
       "upstream": "ff5c6c3cb8403286cca1045e23090b8c31e5a862",

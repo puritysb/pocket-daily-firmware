@@ -117,16 +117,41 @@ names the PRs file by file.
 | #4431, #4284 | TrueType advances are not rounded twice; a failed face load is retried |
 | #4683 | Serial test hooks in the development environments only |
 
-`SECTION_FILE_VERSION` is 142: chapters are laid out again once when opened. Saved
-positions and `book.bin` are unchanged.
+A second review the same day asked of every item left out whether it was a decision or an
+oversight. These were oversights and are ported too:
+
+| PR | Change |
+| --- | --- |
+| #3883 (2.0.0) | A line can break after a dash with hyphenation off. Needed since #4442 turned hyphenation off in headings. Dashes only: splitting "well-known" would make dictionary lookup and highlights see two words |
+| #4712 | CSS `text-transform` (uppercase, lowercase, capitalize), including inline styles and tables |
+| #4325 | TrueType styles follow the file name when the font's own metadata is wrong. Unlike upstream, a file that cannot be read for a moment keeps its role, so the saved font choice survives |
+| #4583 | The TrueType cache in PSRAM is sized from the font's table directory instead of always 1 MB |
+| #4661 | Idle prewarm follows the reading direction |
+| #3988 | HTML to plain text converts in place, without a second copy of the definition |
+| #4097 (2.0.0) | The file browser asks with the translated question instead of "Delete" plus "? "; Korean gains both confirmation texts |
+| #3589 (part) | Tokens split from a word keep exact source offsets when accents were composed (NFC). The fork applies the same rule to a dropped U+FEFF, which upstream does not |
+
+`SECTION_FILE_VERSION` is 143 and `CSS_CACHE_VERSION` is 128: chapters are laid out again
+once when opened. Saved positions and `book.bin` are unchanged. The CSS cache number is
+fork-private from now on, because upstream uses 13 and up for its own layouts.
 
 Not ported, with reasons:
 
 - #4652: superseded by the fork's exact line culling in `ReaderPageRenderer`.
-- #3883 (2.0.0): line breaks after dashes when hyphenation is off.
+- #4659 (soft hyphens in the contents list): the fork already draws no invisible characters.
+- #4713, #4428, #4379: they fix upstream code the fork replaced (`ManualTurnQueue.h`, its own
+  link highlight and status area).
+- #4176 (icons instead of labels in the quick settings panel): the fork keeps its text labels.
+  `test/test_side_button_orientation.py` expects the icon panel, so it fails here; CI does not run it.
 - #4284 release callback: the fork has no TTF variant cache to release.
-- TrueType and typography features outside this backport: #4308, #4325, #4433, #4583,
-  #4661, #4712, #4738, the SD font catalogue (#4358, #4405, #4662, #4663, #4664, #4674)
-  and TXT decoding (#4643).
+- #4308, #4433 (sharing and speeding up TrueType faces): large; needs heap and timing
+  measurements on a PSRAM reader first.
+- #4587, #4738 (shaded boxes, small caps): they build on 2.0.0 typography the fork does not have.
+- SD font catalogue (#4358, #4405, #4662, #4663, #4664, #4674): needs no firmware change. The
+  reader downloads the list from upstream's font release, so new fonts already appear.
+- #4643 (TXT decoding): it guards upstream's TXT-to-XHTML conversion, which the fork lacks.
+- #4766, #4789 (cache identity by size and date): **open defect in the fork.** Replacing a book
+  under the same name with a card reader keeps the old cache. The app computes the same cache
+  paths, so a fix has to change both repositories.
 - `TxtReaderActivity` still takes the larger of margin and status bar. TXT progress is a
   bare page number, so changing its page height would move saved positions.

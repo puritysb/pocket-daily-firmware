@@ -63,7 +63,7 @@ defer the base (`displayGrayscaleBase`) and mark book pages
   `src/vocabulary/*`, `BookFontSystem`, and out-of-scope boards (`onepage`,
   `ws397`). Reconciled WebDAV backport #4263. `docs/upstream-integration-2.1.0.md`.
   Hardware acceptance pending on X3/X4.
-  Dropped 2.1.0 fixes were ported later in fork-owned files (section cache v142,
+  Dropped 2.1.0 fixes were ported later in fork-owned files (section cache v143,
   PR list in that document). The CrossPoint gate only checks that a reason exists,
   so write the PR numbers into `scripts/crosspoint.json`, not a general reason.
 - Previous base (merged 2026-11-06, PRs #29/#31/#32): CrossPoint 2.0.0
@@ -88,9 +88,8 @@ defer the base (`displayGrayscaleBase`) and mark book pages
 - Upstream PR rules live in the `fork-sync` skill. Lessons from #3813/#3814
   (2026-10-01): never argue heap safety without an allocation measurement,
   state "not verified on hardware" when true, and keep the AI-usage line
-  accurate. PR #3813 later merged. On 2026-10-05 #3814 was a draft at `236cde79`
-  (32-entry `int16_t` gap window); the reviewer's X3 run covered the earlier
-  64-entry revision, so the final revision still needs device acceptance.
+  accurate. #3813 merged; we closed #3814 on 2026-10-30 because `develop` rewrote
+  the gap rules. The next candidates (U-EPUB-7, U-ZIP-1) are in the register.
 - A book returns to the shell that opened it. CrossPoint Home, Library and
   File Browser host no BLE window. The CrossPoint launcher retains its
   Pocket Daily entry. [Model defaults](pocket-profile-v1.md#reading-interfaces-and-explicit-views-2026-11-13)
