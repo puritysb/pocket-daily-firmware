@@ -57,7 +57,7 @@ void DetailsActivity::layoutDescription() {
       pages.empty()) {
     LOG_INF("DETAILS", "Styled description unavailable; using plain text");
     pages.clear();
-    spec.description = htmlToPlainText(spec.description);
+    spec.description = htmlToPlainText(std::move(spec.description));
     // The UI text target wraps only at spaces; a newline would draw as a box.
     std::replace(spec.description.begin(), spec.description.end(), '\n', ' ');
     // The same target cannot style a label line, so the heading marker goes too.

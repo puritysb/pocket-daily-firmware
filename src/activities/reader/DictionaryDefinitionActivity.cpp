@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <utility>
 
 #include "CrossPointSettings.h"
 #include "DictionaryWordSelectActivity.h"
@@ -46,7 +47,7 @@ void DictionaryDefinitionActivity::layoutEntry() {
   // C-string font APIs below both see the whole definition.
   std::replace(definition.begin(), definition.end(), '\0', '\n');
   if (!(htmlDefinition && definition.size() <= MAX_STYLED_HTML_BYTES && layoutHtmlPages())) {
-    definition = htmlToPlainText(definition);
+    definition = htmlToPlainText(std::move(definition));
     wrapText();
   }
   requestUpdate();

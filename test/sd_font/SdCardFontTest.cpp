@@ -1,6 +1,7 @@
 #include <HalStorage.h>
 #include <Memory.h>
 #include <SdCardFont.h>
+#include <SfntPrefix.h>
 #include <gtest/gtest.h>
 
 #include <cstring>
@@ -359,3 +360,65 @@ TEST_F(SdFont, BoundedReaderFailureReleasesHandlesAndAllowsRetry) {
 }
 
 }  // namespace
+
+namespace {
+struct SfntFile {
+  std::vector<uint8_t> bytes;
+  size_t position = 0;
+  bool seek(const size_t to) {
+    position = to;
+    return to <= bytes.size();
+  }
+  int read(void* out, const size_t count) {
+    const size_t got = std::min(count, bytes.size() - position);
+    memcpy(out, bytes.data() + position, got);
+    position += got;
+    return static_cast<int>(got);
+  }
+};
+
+struct SfntTable {
+  const char* tag;
+  uint32_t offset, length;
+};
+
+SfntFile sfntDirectory(const uint32_t version, const std::vector<SfntTable>& tables) {
+  SfntFile file;
+  const auto put32 = [&file](const uint32_t value) {
+    for (int shift = 24; shift >= 0; shift -= 8) file.bytes.push_back(static_cast<uint8_t>(value >> shift));
+  };
+  put32(version);
+  put32(static_cast<uint32_t>(tables.size()) << 16);
+  put32(0);
+  for (const auto& table : tables) {
+    file.bytes.insert(file.bytes.end(), table.tag, table.tag + 4);
+    put32(0);
+    put32(table.offset);
+    put32(table.length);
+  }
+  return file;
+}
+}  // namespace
+
+TEST(SfntPrefix, KeepsOnlyTheLookupTables) {
+  constexpr size_t FILE = 5000000, CAP = 1024 * 1024;
+  auto font = sfntDirectory(0x00010000, {{"cmap", 400, 60000}, {"glyf", 70000, 4000000}, {"hmtx", 60400, 8000}});
+  EXPECT_EQ(sfntPrefix::computeTtfPrefixBytes(font, FILE, CAP), 68400u);
+  // More tables than one 16-record read.
+  std::vector<SfntTable> many(20, {"glyf", 70000, 4000000});
+  many.push_back({"loca", 500, 90000});
+  font = sfntDirectory(0x00010000, many);
+  EXPECT_EQ(sfntPrefix::computeTtfPrefixBytes(font, FILE, CAP), 90500u);
+}
+
+TEST(SfntPrefix, FallsBackToTheCap) {
+  constexpr size_t FILE = 5000000, CAP = 1024 * 1024;
+  auto collection = sfntDirectory(0x74746366, {{"cmap", 400, 60000}});
+  EXPECT_EQ(sfntPrefix::computeTtfPrefixBytes(collection, FILE, CAP), CAP);
+  auto straddling = sfntDirectory(0x00010000, {{"hmtx", 400, 8000}, {"cmap", 1000000, 200000}});
+  EXPECT_EQ(sfntPrefix::computeTtfPrefixBytes(straddling, FILE, CAP), CAP);
+  auto truncated = sfntDirectory(0x00010000, {{"cmap", 400, 60000}});
+  truncated.bytes.resize(20);
+  EXPECT_EQ(sfntPrefix::computeTtfPrefixBytes(truncated, FILE, CAP), CAP);
+  EXPECT_EQ(sfntPrefix::computeTtfPrefixBytes(collection, 300, CAP), 300u);
+}

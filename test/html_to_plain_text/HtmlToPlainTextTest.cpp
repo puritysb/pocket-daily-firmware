@@ -61,3 +61,11 @@ TEST(HtmlToPlainText, SurvivesMalformedMarkup) {
 }
 
 }  // namespace
+
+TEST(HtmlToPlainText, ReusesTheInputBuffer) {
+  std::string html = "<p>first &amp; second</p><h2>head</h2><br>&#x1F600;&ne;tail" + std::string(4096, 'x');
+  const char* const buffer = html.data();
+  const std::string text = htmlToPlainText(std::move(html));
+  EXPECT_EQ(static_cast<const void*>(text.data()), static_cast<const void*>(buffer));
+  EXPECT_EQ(text, "first & second\n\nhead\n\n\xF0\x9F\x98\x80\xE2\x89\xA0tail" + std::string(4096, 'x'));
+}

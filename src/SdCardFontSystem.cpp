@@ -5,6 +5,7 @@
 #include <HalStorage.h>
 #include <Logging.h>
 #include <Memory.h>
+#include <SfntPrefix.h>
 #include <TtfEpdFont.h>
 #include <esp_heap_caps.h>
 
@@ -342,12 +343,12 @@ bool SdCardFontSystem::openTtfSource(const uint8_t style, const std::string& pat
   } else {
     s.file = std::move(f);  // kept open; prefixRead() reads it on demand
     s.streamed = true;
-    // Cache the file's head in PSRAM: an sfnt's per-glyph-fault tables (cmap,
-    // loca, hmtx) sit before the multi-MB glyf table, so serving the first
-    // 1 MB from RAM turns each glyph fault's 4-6 scattered SD seeks into one
-    // glyf read. Gated per source so a small-PSRAM board takes what fits.
+    // Cache the font's lookup and metric tables (cmap, loca, hmtx) in PSRAM so a
+    // glyph fault needs fewer scattered SD seeks. The table directory gives the
+    // size to keep, capped at 1 MB; most fonts need far less.
+    // Gated per source so a small-PSRAM board takes what fits.
     static constexpr size_t kStreamPrefix = 1024 * 1024;
-    const size_t prefix = len < kStreamPrefix ? len : kStreamPrefix;
+    const size_t prefix = sfntPrefix::computeTtfPrefixBytes(s.file, len, kStreamPrefix);
     if (heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM) > prefix + 256 * 1024) {
       s.bytes.resize(prefix);
       if (s.file.seek(0) && static_cast<size_t>(s.file.read(s.bytes.data(), prefix)) == prefix) {

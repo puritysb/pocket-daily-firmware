@@ -55,7 +55,7 @@ struct DictionaryEntry {{
 namespace DictionaryRegistry {{
 {max_name_bytes}
 }}
-enum class StrId {{ STR_DICTIONARY, STR_NONE_OPT, STR_CAT_READER }};
+enum class StrId {{ STR_DICTIONARY, STR_NONE_OPT, STR_INSTALL_DICT, STR_CAT_READER }};
 enum class SettingType {{ ENUM }};
 struct SettingInfo {{
   StrId nameId;

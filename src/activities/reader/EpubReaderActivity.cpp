@@ -669,10 +669,14 @@ void EpubReaderActivity::loop() {
         lastRenderCompleteMs != 0 && millis() - lastRenderCompleteMs > IDLE_PREWARM_DEBOUNCE_MS &&
         ESP.getFreeHeap() > RENDER_MIN_FREE_HEAP && ESP.getMaxAllocHeap() > BACKGROUND_BUILD_MIN_MAX_ALLOC &&
         (idlePrewarmSpine != currentSpineIndex || idlePrewarmPage != section->currentPage)) {
+      // Look ahead in the direction the reader last moved; page 0 (a chapter jump) reads forward.
+      const bool backward = section->currentPage > 0 &&
+                            (currentSpineIndex < idlePrewarmSpine ||
+                             (currentSpineIndex == idlePrewarmSpine && section->currentPage < idlePrewarmPage));
       idlePrewarmSpine = currentSpineIndex;
       idlePrewarmPage = section->currentPage;
-      const int nextPage = section->currentPage + 1;
-      if (nextPage < static_cast<int>(section->pageCount)) {
+      const int nextPage = backward ? section->currentPage - 1 : section->currentPage + 1;
+      if (nextPage >= 0 && nextPage < static_cast<int>(section->pageCount)) {
         if (const auto p = section->loadPage(nextPage)) {
           if (auto* fcm = renderer.getFontCacheManager()) {
             const auto t0 = millis();
