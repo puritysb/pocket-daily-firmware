@@ -421,12 +421,14 @@ changing their cached word-style flags and page layout.
 
 ### Version 44
 
-> Pocket Daily writes finalized sections as fork-private **v141**, incorporating
+> Pocket Daily writes finalized sections as fork-private **v142**, incorporating
 > CrossPoint 1.6.5 (upstream v44) with these additions (v137 removed the former
 > `bilingualViewMode` byte that sat before `pageCount`; v138 keeps v137's bytes
 > and invalidates layouts made while built-in bold-italic faces existed — the
 > CrossPoint 2.0.0 base renders bold-italic with the bold face). v139 rebuilt layouts
 > after reader-font eviction. v141 rebuilds complex-script line breaks and advances.
+> v142 rebuilds layouts for unhyphenated headings, closing punctuation after dashes and
+> guillemets, truncated TrueType advances and the corrected bottom margin; bytes unchanged.
 > - Five header LUT pointers cover pages, anchors, paragraphs, list items and visible text offsets.
 > - Every page record retains the `u32 textOffset` prefix used by the app's raw DOM coordinates.
 > - Packed text blocks and page links use the upstream layout; visible offsets count rendered text

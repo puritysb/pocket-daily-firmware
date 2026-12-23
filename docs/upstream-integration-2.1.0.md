@@ -30,7 +30,7 @@ Follows the 2.0.0 integration boundary (`docs/upstream-integration-2.0.0.md`):
 | I18n | Merged all 36 translation YAMLs (keeping every Pocket Daily key and adopting 2.1.0 updates/keys). |
 | Excluded / deferred | `src/sync/*` (PR #4531/#4768 Sync on sleep: links wolfSSL `SecureHttpClient`, joins Wi-Fi on sleep, couples to removed `ClippingSync`; `KOReaderSettingsActivity` keeps Sync on Sleep hidden), `src/vocabulary/*` (PR #4294: fork keeps its dictionary history flow), `src/BookFontSystem.*` (PR #3934 embedded `@font-face`), PR #4563 custom UI font, PR #4654 `RowWindow` (8 KB heap), PR #4766 size+mtime EPUB cache dirs (preserves `/.crosspoint/epub_<hash>/progress.bin`), PR #4681 variable-weight font sources, PR #4428 `QueuedTurns`, S3-only `PortraitImage*`/`ImagePacked*`/`ScaledGlyph`, out-of-scope boards (`onepage`, `ws397`), and previously removed features in `scripts/crosspoint.json`. |
 
-Persisted formats unchanged: `SECTION_FILE_VERSION = 141`, `BOOK_CACHE_VERSION = 128`,
+Persisted formats unchanged by the merge: `SECTION_FILE_VERSION = 141`, `BOOK_CACHE_VERSION = 128`,
 EPUB cache path `/.crosspoint/epub_<hash>`, settings JSON backward-compatible.
 
 ## Flash and RAM measurements (ESP32-C3, 6,553,600 B OTA slot)
@@ -96,3 +96,37 @@ reported BUSY and 550 ms refreshes. The user accepted its screens. Sleep covers
 were washed out: the A4 used the legacy gray table. Dithering to the levels its
 driver reports (we97d497b) fixed them, also accepted by the user. X3 and X4 have
 not run this version, so their hardware rows for a release remain open.
+
+## Fixes ported after the merge (2026-12-23)
+
+An audit of the merged tree against the 2.1.0 tag found upstream fixes that had been
+dropped in fork-owned files under a general "retained fork" reason. The gate only checks
+that a reason exists, so it passed. These are now ported; `scripts/crosspoint.json`
+names the PRs file by file.
+
+| PR | Change |
+| --- | --- |
+| #4472 | Exact link path beats an earlier same-name file; image out-of-memory fails the build; bottom-up BMP past the screen edge; `drawImage` one-pixel offset; no ruby allocation without ruby; a saved position in the first spine item is kept; anchor and chapter-title lookups no longer reread the card; OPDS list separator |
+| #4584 | Reader menu opened during a page render is painted once |
+| #4732 | Closing punctuation stays attached after dashes and guillemets |
+| #4442 | Headings are not hyphenated |
+| #4444 | Bottom margin is the screen margin plus the status bar |
+| #4363, #4512, #4633 | Dictionary uses the reader's touch zones, page buttons and line spacing |
+| #4619, #4634 | EPUB archive stays open while indexing; Home progress reads single records |
+| #4524 | EEGO A4: full gray levels for images, panel idle during long builds |
+| #4431, #4284 | TrueType advances are not rounded twice; a failed face load is retried |
+| #4683 | Serial test hooks in the development environments only |
+
+`SECTION_FILE_VERSION` is 142: chapters are laid out again once when opened. Saved
+positions and `book.bin` are unchanged.
+
+Not ported, with reasons:
+
+- #4652: superseded by the fork's exact line culling in `ReaderPageRenderer`.
+- #3883 (2.0.0): line breaks after dashes when hyphenation is off.
+- #4284 release callback: the fork has no TTF variant cache to release.
+- TrueType and typography features outside this backport: #4308, #4325, #4433, #4583,
+  #4661, #4712, #4738, the SD font catalogue (#4358, #4405, #4662, #4663, #4664, #4674)
+  and TXT decoding (#4643).
+- `TxtReaderActivity` still takes the larger of margin and status bar. TXT progress is a
+  bare page number, so changing its page height would move saved positions.

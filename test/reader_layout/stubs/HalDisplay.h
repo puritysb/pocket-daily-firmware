@@ -72,7 +72,11 @@ class HalDisplay {
   }
   void displayWindow(uint16_t, uint16_t, uint16_t, uint16_t, bool = false) { displayBuffer(FAST_REFRESH); }
   void refreshDisplay(RefreshMode = FAST_REFRESH, bool = false) {}
-  void drawImage(const uint8_t*, uint16_t, uint16_t, uint16_t, uint16_t, bool = false) const {}
+  void drawImage(const uint8_t*, uint16_t x, uint16_t y, uint16_t, uint16_t, bool = false) const {
+    imageX = x;
+    imageY = y;
+  }
+  mutable int imageX = -1, imageY = -1;  // physical origin of the last drawImage
   void drawImageTransparent(const uint8_t*, uint16_t, uint16_t, uint16_t, uint16_t, bool = false) const {}
   void displayGrayscaleBase(RefreshMode mode = HALF_REFRESH, bool = false) {
     if (mode == FAST_REFRESH)

@@ -195,3 +195,26 @@ TEST(LineBreakCost, CachedGapsMatchDirectMeasurement) {
   }
   GfxRenderer::pairDependentGaps = false;
 }
+
+TEST(CjkLineBreaking, SingleGuillemetsStayWithTheTextTheyEnclose) {
+  // Three 8 px glyphs fit in 24 px; the guillemet may neither start nor end a line.
+  EXPECT_EQ(wordsOf(layout({"中中中›"}, false, 24)), (std::vector<std::vector<std::string>>{{"中", "中"}, {"中›"}}));
+  EXPECT_EQ(wordsOf(layout({"中中‹中"}, false, 24)), (std::vector<std::vector<std::string>>{{"中", "中"}, {"‹中"}}));
+}
+
+TEST(FocusReadingLineBreaking, ClosingQuoteAfterEmDashDoesNotStartALine) {
+  // "hola" (32 px) + space (4 px) + "foo—" (32 px) fits in 70 px, the closing quote does not.
+  GfxRenderer renderer;
+  BlockStyle style;
+  style.alignment = CssTextAlign::Justify;
+  style.textIndentDefined = true;
+  ParsedText text(false, /*hyphenationEnabled=*/false, /*focusReadingEnabled=*/true, style);
+  text.addWord("hola", EpdFontFamily::REGULAR);
+  text.addWord("foo—’", EpdFontFamily::REGULAR);
+  std::vector<std::string> lines;
+  text.layoutAndExtractLines(renderer, 0, 70, [&](std::unique_ptr<TextBlock> block, auto) {
+    auto& line = lines.emplace_back();
+    for (uint16_t i = 0; i < block->wordCount(); ++i) line += block->wordText(i);
+  });
+  EXPECT_EQ(lines, (std::vector<std::string>{"hola", "foo—’"}));
+}

@@ -43,7 +43,11 @@ namespace {
 // bold-italic runs measure with the bold face and cached layouts must be rebuilt.
 // v139 rebuilt sections after reader-font eviction during title drawing.
 // v140 changes Hangul word positions in justified lines. No record fields changed.
-constexpr uint8_t SECTION_FILE_VERSION = 141;
+// v141 rebuilt complex-script line breaks and advances. No record fields changed.
+// v142: bytes unchanged. Headings are not hyphenated, closing punctuation stays attached
+// after dashes and guillemets, TrueType advances truncate instead of rounding twice, and
+// the bottom margin adds the status bar instead of taking the larger of the two.
+constexpr uint8_t SECTION_FILE_VERSION = 142;
 
 // Written into the version field while a build is in progress and replaced only after
 // every table has been committed. A crash-interrupted .part file is therefore rejected.

@@ -91,7 +91,11 @@ class EpubReaderActivity final : public ReaderActivity {
   // over the page instead of pushing the full-screen list menu. Select opens the
   // Toolbar; its tools open the Contents/Text/More bottom-sheet panels.
   enum class Overlay { None, Toolbar, Contents, Text, More };
-  Overlay overlay = Overlay::None;
+  // Opened by the loop task and read by the render task.
+  std::atomic<Overlay> overlay{Overlay::None};
+  // Bumped each time a page render paints the open overlay, so openOverlay() can
+  // tell that a render in flight already drew it.
+  std::atomic<uint32_t> overlayPaintsAfterRender{0};
   int focusedTool = 0;  // toolbar tool focus: 0=Contents, 1=Text, 2=More
   int panelIndex = 0;   // selected row within the active panel
   // Panel list navigation: a tap steps one row, a hold jumps PANEL_HOLD_STEP rows in one go

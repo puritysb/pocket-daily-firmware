@@ -90,6 +90,7 @@ bool isNoBreakBeforeCjkPunctuation(const uint32_t cp) {
     case 0x00BB:  // »
     case 0x2019:  // ’
     case 0x201D:  // ”
+    case 0x203A:  // ›
     case 0x3001:  // 、
     case 0x3002:  // 。
     case 0x3009:  // 〉
@@ -124,6 +125,7 @@ bool isNoBreakAfterCjkPunctuation(const uint32_t cp) {
     case 0x00AB:  // «
     case 0x2018:  // ‘
     case 0x201C:  // “
+    case 0x2039:  // ‹
     case 0x3008:  // 〈
     case 0x300A:  // 《
     case 0x300C:  // 「
@@ -300,6 +302,13 @@ uint16_t measureWordWidth(const GfxRenderer& renderer, const int fontId, const s
 bool endsWithBreakableHyphen(const std::string_view token) {
   if (token.empty()) return false;
   return TokenBoundary::allowsBreakAfterExplicitHyphen(lastCodepoint(token));
+}
+
+// True when a glued boundary after a hyphen/dash allows a line break before `nextToken`.
+// Closing punctuation (e.g. a closing quote after an em dash) must stay attached to the dash.
+bool allowsBreakAfterPreviousHyphen(const std::string_view prevToken, const std::string_view nextToken) {
+  return endsWithBreakableHyphen(prevToken) && !nextToken.empty() &&
+         !isNoBreakBeforeCjkPunctuation(firstCodepoint(nextToken));
 }
 
 // Focus Reading renders the first `focusBoundary` bytes of a token bold and the rest at the
@@ -665,7 +674,7 @@ void ParsedText::addWord(std::string word, const EpdFontFamily::Style fontStyle,
       // character, continues=true + noSpaceBefore=true records a breakable attachment: it may wrap,
       // but when it stays on the line it receives kerning only, never a space or justification.
       const bool breakAfterPrev =
-          !isFirstSegment && !words.empty() && endsWithBreakableHyphen(wordStore.view(words.back()));
+          !isFirstSegment && !words.empty() && allowsBreakAfterPreviousHyphen(wordStore.view(words.back()), segment);
       processSegment(segment, inWordSegment, isFirstSegment ? effectiveAttachToPrevious : true,
                      isFirstSegment ? effectiveNoSpaceBefore : breakAfterPrev);
 
@@ -680,7 +689,7 @@ void ParsedText::addWord(std::string word, const EpdFontFamily::Style fontStyle,
   size_t segmentLen = end - segmentStart;
   std::string_view segment(reinterpret_cast<const char*>(segmentStart), segmentLen);
   const bool breakAfterPrev =
-      !isFirstSegment && !words.empty() && endsWithBreakableHyphen(wordStore.view(words.back()));
+      !isFirstSegment && !words.empty() && allowsBreakAfterPreviousHyphen(wordStore.view(words.back()), segment);
   processSegment(segment, inWordSegment, isFirstSegment ? effectiveAttachToPrevious : true,
                  isFirstSegment ? effectiveNoSpaceBefore : breakAfterPrev);
   if (wordStartsRtl) {
@@ -1440,8 +1449,10 @@ void ParsedText::extractLine(const size_t breakIndex, const int pageWidth, const
 
   const int firstLineIndent = resolveFirstLineIndent(breakIndex == 0, renderer, fontId);
 
-  std::vector<std::string> lineRubyTexts(lineWordCount);
+  // Stays empty (no allocation) for the common line without ruby.
+  std::vector<std::string> lineRubyTexts;
   if (!rubyTexts.empty() && lastBreakAt < rubyTexts.size()) {
+    lineRubyTexts.resize(lineWordCount);
     const size_t copyCount = std::min(lineBreak, rubyTexts.size()) - lastBreakAt;
     std::copy(rubyTexts.begin() + lastBreakAt, rubyTexts.begin() + lastBreakAt + copyCount, lineRubyTexts.begin());
   }

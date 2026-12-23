@@ -243,7 +243,7 @@
     },
     "lib/EpdFont/EpdFontData.h": {
       "upstream": "2766d8c5d210e64489e3c8329e43deb3df441b4f",
-      "reason": "Retained fork BoundedUI/shaping fields and ported PR #4609 EpdBuiltinGlyph, glyphAt and withBuiltinGlyphs."
+      "reason": "Retained fork BoundedUI/shaping fields; ported PR #4609 EpdBuiltinGlyph, glyphAt and withBuiltinGlyphs, and PR #4431 truncate26_6_to_4."
     },
     "lib/EpdFont/EpdFontFamily.cpp": {
       "upstream": "975ae7ec84adc3f11f36d2a4ce1e7280bfb6d5a6",
@@ -291,11 +291,11 @@
     },
     "lib/EpdFont/TtfEpdFont.cpp": {
       "upstream": "abc689f31f8eceedb9e276b265184753ea3b7798",
-      "reason": "Retained fork reader/font engine per 2.0.0/2.1.0 boundary; upstream engine rewrites and PSRAM-only optimizations deferred."
+      "reason": "Fork reader engine. Ported PR #4431 advance truncation and PR #4284 face-init retry and per-style prewarm. Not ported: PR #4284 release callback (no TTF variant cache here), PR #4308, #4433, #4583, #4661."
     },
     "lib/EpdFont/TtfEpdFont.h": {
       "upstream": "e1a858ed0453d06d95a6645378729936d53b55db",
-      "reason": "Retained fork reader/font engine per 2.0.0/2.1.0 boundary; upstream engine rewrites and PSRAM-only optimizations deferred."
+      "reason": "Fork reader engine. Ported PR #4284 per-style build/addCoverage and bounded init retries."
     },
     "lib/EpdFont/builtinFonts/README.md": {
       "upstream": "8e763a4175408d68ca7ad42ca182df70aa3c36dc",
@@ -447,19 +447,19 @@
     },
     "lib/Epub/Epub.cpp": {
       "upstream": "5563865e6b115dd52c5016e519d4d9d36c59e78d",
-      "reason": "Retained fork path-only cache key; ported PR #4774 panelGrayLevelsTag cover naming and PR #4600 coverless 0-byte thumb marker."
+      "reason": "Retained fork path-only cache key; ported PR #4774 cover naming, PR #4600 coverless marker, PR #4619 shared archive and PR #4472 exact-path link resolution."
     },
     "lib/Epub/Epub.h": {
       "upstream": "e64526b6ec0be83b962f6d10f802442d3c598267",
-      "reason": "Retained fork path-only cache key for Pocket Daily progress contract; ported PR #4600 noCoverPathFound parameter."
+      "reason": "Retained fork path-only cache key; ported PR #4600 noCoverPathFound and PR #4619 shared-archive parameters."
     },
     "lib/Epub/Epub/BookMetadataCache.cpp": {
       "upstream": "a15faec33ecd8ef3cf6a4dee0c133523f5d7912e",
-      "reason": "Retained fork v128 BookMetadataCache with progression metadata."
+      "reason": "Retained fork v128 cache with progression metadata; ported PR #4634 readProgressSizes, extended to skip the progression byte."
     },
     "lib/Epub/Epub/BookMetadataCache.h": {
       "upstream": "32b916f7b5d5e938c011ac2a2b76dece0ef48d33",
-      "reason": "Retained fork v128 BookMetadataCache header."
+      "reason": "Retained fork v128 cache header; ported PR #4634 readProgressSizes."
     },
     "lib/Epub/Epub/CjkBreaks.cpp": {
       "upstream": "0cb2a6c647f57c149f6d37ed608febc8d33866b2",
@@ -475,11 +475,11 @@
     },
     "lib/Epub/Epub/ParsedText.cpp": {
       "upstream": "1fc2a6e8456b7a4f8aaa3c2cb3e83a5e813f201e",
-      "reason": "Retained fork reader/font engine per 2.0.0/2.1.0 boundary; upstream engine rewrites and PSRAM-only optimizations deferred."
+      "reason": "Fork reader engine. Ported PR #4732 closing punctuation after dashes and guillemets and PR #4472 ruby allocation. Not ported: PR #3883 dash breaks without hyphenation (2.0.0), PR #4712 text-transform, PR #4738 small caps."
     },
     "lib/Epub/Epub/ParsedText.h": {
       "upstream": "5837d0379fdd184816dba35497d51ec93290b5e7",
-      "reason": "Retained fork reader/font engine per 2.0.0/2.1.0 boundary; upstream engine rewrites and PSRAM-only optimizations deferred."
+      "reason": "Fork reader engine. Ported PR #4442 per-block hyphenation switch."
     },
     "lib/Epub/Epub/ReaderRenderSpec.h": {
       "upstream": "da92b588ed7635fa4530e82a1b9ea01280cde949",
@@ -487,7 +487,7 @@
     },
     "lib/Epub/Epub/Section.cpp": {
       "upstream": "01aca4f172886c4e371d5609e31ca00ef791d481",
-      "reason": "Retained fork reader/font engine per 2.0.0/2.1.0 boundary; upstream engine rewrites and PSRAM-only optimizations deferred."
+      "reason": "Fork reader engine. Fork v142 covers the layout changes of PR #4431, #4442, #4444 and #4732."
     },
     "lib/Epub/Epub/blocks/Block.h": {
       "upstream": "262ed0d62d79f876f8d1f7d1ede2799e1106808a",
@@ -507,7 +507,7 @@
     },
     "lib/Epub/Epub/blocks/TextBlock.cpp": {
       "upstream": "6b33388ac43707732aac79fbd1c499a6c836518f",
-      "reason": "Retained fork reader/font engine per 2.0.0/2.1.0 boundary; upstream engine rewrites and PSRAM-only optimizations deferred."
+      "reason": "Fork reader engine. PR #4652 strip culling is superseded: ReaderPageRenderer already skips lines by their recorded ink rows, and glyphIntersectsStrip records ink here."
     },
     "lib/Epub/Epub/blocks/TextBlock.h": {
       "upstream": "50b8d102e1598eef56b86d2734c4cef51b18de7d",
@@ -559,11 +559,11 @@
     },
     "lib/Epub/Epub/parsers/ChapterHtmlSlimParser.cpp": {
       "upstream": "0024d1d3f3929c20a19c060f63c0987c140cd1c2",
-      "reason": "Retained fork reader/font engine per 2.0.0/2.1.0 boundary; upstream engine rewrites and PSRAM-only optimizations deferred."
+      "reason": "Fork reader engine. Ported PR #4442 unhyphenated headings and PR #4472 image OOM build failure. Not ported: PR #4712, PR #4738, PR #3934 embedded fonts."
     },
     "lib/Epub/Epub/parsers/ChapterHtmlSlimParser.h": {
       "upstream": "74e31825c0c1de9f395b7068c2fb51a48a8812d9",
-      "reason": "Retained fork reader/font engine per 2.0.0/2.1.0 boundary; upstream engine rewrites and PSRAM-only optimizations deferred."
+      "reason": "Fork reader engine. Ported PR #4442 heading depth."
     },
     "lib/GfxRenderer/Bitmap.cpp": {
       "upstream": "b2d3f7687778a71419a35608ec734080da4d61fa",
@@ -575,7 +575,7 @@
     },
     "lib/GfxRenderer/FontCacheManager.cpp": {
       "upstream": "686eaabe0f1e3b8307af18e559a748fd9a70ad74",
-      "reason": "Retained fork reader/font engine per 2.0.0/2.1.0 boundary; upstream engine rewrites and PSRAM-only optimizations deferred."
+      "reason": "Fork reader engine. Ported PR #4284 per-style TTF prewarm; its release callback has no user here."
     },
     "lib/GfxRenderer/FontCacheManager.h": {
       "upstream": "61bb64d5241442770fdcd532a3eadaa926674cc1",
@@ -587,7 +587,7 @@
     },
     "lib/GfxRenderer/GfxRenderer.cpp": {
       "upstream": "194d4310c099431ee9c644f1eb8916aa84fce236",
-      "reason": "Retained fork renderer and ported PR #4799 displayWindow and PR #4609 packed built-in glyph rendering."
+      "reason": "Retained fork renderer; ported PR #4799 displayWindow, PR #4609 packed built-in glyphs and PR #4472 drawImage origin and bottom-up BMP clipping."
     },
     "lib/GfxRenderer/GfxRenderer.h": {
       "upstream": "93790d5e4761bfdf3fbd5f8bf064ab0fcea8be51",
@@ -883,7 +883,7 @@
     },
     "platformio.ini": {
       "upstream": "41c17f31d7bb3a9a486c1ac914e0e2c87e2f07a8",
-      "reason": "Retained fork environments, flags and patch scripts; adopted PR #4288 WEBSOCKETS_SERVER_CLIENT_MAX=2, PR #4562 patch_arduino_dns.py, and PR #4609 share_builtin_tables.py."
+      "reason": "Retained fork environments, flags and patch scripts; adopted PR #4288 WEBSOCKETS_SERVER_CLIENT_MAX=2, PR #4562 patch_arduino_dns.py, PR #4609 share_builtin_tables.py and PR #4683 serial test hooks in development environments."
     },
     "src/BookFontSystem.cpp": {
       "upstream": "63cbe9fb861103100553fd8e4a68d778986fe149",
@@ -1019,7 +1019,7 @@
     },
     "src/activities/reader/DictionaryDefinitionActivity.cpp": {
       "upstream": "aabc1fd769878a9262aca06a543d13e70d6f4f9a",
-      "reason": "Retained fork reader activities and companion raw-offset contract; adopted compatible reader toolbar/percent-keypad/bookmark fixes and excluded SyncEngine/VocabularyStore."
+      "reason": "Retained fork dictionary history flow; ported PR #4363 reader touch zones, PR #4512 reader page buttons and PR #4633 line spacing. Excluded VocabularyStore."
     },
     "src/activities/reader/DictionaryDefinitionActivity.h": {
       "upstream": "d0bd90d2fabbe9788f367e98964fdec3d8005837",
@@ -1035,11 +1035,11 @@
     },
     "src/activities/reader/EpubReaderActivity.cpp": {
       "upstream": "40d2a2aea3636bbcab0e3783d5c390fda5eee54e",
-      "reason": "Retained fork reader activities and companion raw-offset contract; adopted compatible reader toolbar/percent-keypad/bookmark fixes and excluded SyncEngine/VocabularyStore."
+      "reason": "Retained fork reader activity and companion raw-offset contract; ported PR #4444 bottom margin, PR #4472 saved-position, anchor and status-title fixes, PR #4524 A4 image tone and idle, PR #4584 overlay race. Excluded SyncEngine."
     },
     "src/activities/reader/EpubReaderActivity.h": {
       "upstream": "eaa406505f9a184bb8fd0701bfacbd4f82d7d9ac",
-      "reason": "Retained fork reader activities and companion raw-offset contract; adopted compatible reader toolbar/percent-keypad/bookmark fixes and excluded SyncEngine/VocabularyStore."
+      "reason": "Retained fork reader activity; ported PR #4584 atomic overlay state."
     },
     "src/activities/reader/EpubReaderBookmarksActivity.cpp": {
       "upstream": "958aaa4cfe96fa1806e55fff7734770c8d135b5f",
@@ -1195,7 +1195,7 @@
     },
     "src/network/CrossPointWebServer.cpp": {
       "upstream": "6ac59850bbb3fd860d84f3ef8d101e1d3acc9be0",
-      "reason": "Retained fork web server, WebDAV, HTML UI and ESP-IDF HttpDownloader; merged compatible 2.1.0 fixes (OpdsHttpTransport, WebDAV, HttpDownloader abort/range fixes, SettingsPage/FilesPage)."
+      "reason": "Retained fork web server, WebDAV, HTML UI and ESP-IDF HttpDownloader; merged compatible 2.1.0 fixes (OpdsHttpTransport, WebDAV, HttpDownloader abort/range fixes, SettingsPage/FilesPage). Ported PR #4472 OPDS list separator."
     },
     "src/network/CrossPointWebServer.h": {
       "upstream": "53e13a5e6f2bcac29d85ffe76e8475a1802362f0",
@@ -1287,7 +1287,7 @@
     },
     "src/util/BookProgress.cpp": {
       "upstream": "1362f0f5725564034c5448c301935d69f601c769",
-      "reason": "Kept fork EPUB/TXT progress calculation and adopted upstream XTC progress fast path."
+      "reason": "Kept fork TXT progress; ported PR #4634 EPUB size lookup without loading metadata; adopted the XTC fast path."
     },
     "src/util/Dictionary.cpp": {
       "upstream": "9fa32be4c4af81c2790cb9c59ea682e53601e826",

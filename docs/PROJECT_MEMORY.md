@@ -4,7 +4,7 @@
 
 2026-12-15. [Reading tools](reader-tools-v1.md) extends private Sync to EPUB time logs, StarDict installation and passage questions. All seven models and the companion edit [Home widgets](pocket-profile-v1.md#home-widgets) through one profile. Two independent photo files survive a template reset. C3 uses shared RISC-V prologues to fit the unchanged OTA slot. Hardware acceptance pending.
 
-2026-12-13. [Script fonts](reader-fonts-v1.md#script-fonts) use CrossPoint develop e204e686 OtShaper for Indic SD bitmaps, existing MiniBidi for Arabic and Thai mark placement. `scriptFonts: 1` gates app delivery. Section v141 reflows old pages.
+2026-12-13. [Script fonts](reader-fonts-v1.md#script-fonts) use CrossPoint develop e204e686 OtShaper for Indic SD bitmaps, existing MiniBidi for Arabic and Thai mark placement. `scriptFonts: 1` gates app delivery. Section v141 reflowed old pages.
 
 2026-12-13. Follow EPUB spine progression before script and language for touch page turns. Fork metadata cache v128 rebuilds older entries. See [multilingual checks](reader-fonts-v1.md#multilingual-checks).
 
@@ -63,6 +63,9 @@ defer the base (`displayGrayscaleBase`) and mark book pages
   `src/vocabulary/*`, `BookFontSystem`, and out-of-scope boards (`onepage`,
   `ws397`). Reconciled WebDAV backport #4263. `docs/upstream-integration-2.1.0.md`.
   Hardware acceptance pending on X3/X4.
+  Dropped 2.1.0 fixes were ported later in fork-owned files (section cache v142,
+  PR list in that document). The CrossPoint gate only checks that a reason exists,
+  so write the PR numbers into `scripts/crosspoint.json`, not a general reason.
 - Previous base (merged 2026-11-06, PRs #29/#31/#32): CrossPoint 2.0.0
   `42d58daa`, FreeInk SDK `5e94fe74`. Established the fork engine/settings/web
   boundary, default-off `pluginsEnabled` migration, origin-bound OPDS 2.0,
