@@ -38,6 +38,9 @@ bool validOffset(int16_t offset) { return offset >= -720 && offset <= 840; }
 #endif
 
 void HalClock::begin() {
+  // The first clock read allocates ESP-IDF's time locks and never frees them. Do it here, before
+  // the heap fills up, not in the first XML parse of a book.
+  (void)time(nullptr);
 #if CONFIG_IDF_TARGET_ESP32C3 || CONFIG_IDF_TARGET_ESP32S3
   // Software return from Sync and deep sleep keep the hardware counter.
   // Power loss and other reset causes must not reuse a stale anchor.

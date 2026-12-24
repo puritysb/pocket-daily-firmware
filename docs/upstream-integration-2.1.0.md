@@ -135,6 +135,15 @@ oversight. These were oversights and are ported too:
 once when opened. Saved positions and `book.bin` are unchanged. The CSS cache number is
 fork-private from now on, because upstream uses 13 and up for its own layouts.
 
+Fixes merged upstream after that review, ported on 2026-12-25:
+
+| PR | Change |
+| --- | --- |
+| #4822 | Enlarging a JPEG no longer reads outside the decoded block. `test/jpeg_scaling` fails without it |
+| #4949 | A catalogue download takes the render lock before it frees the SD font caches |
+| #4954 (part) | Indexing lists are released once a book is open; the first clock read happens at boot; the page percentage is formatted without a float. The book font and clipping changes concern code the fork does not have |
+| #4934 | Night Mode dithers book images on panels that skip the gray pass while inverted |
+
 Not ported, with reasons:
 
 - #4652: superseded by the fork's exact line culling in `ReaderPageRenderer`.

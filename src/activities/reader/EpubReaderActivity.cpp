@@ -2440,7 +2440,10 @@ bool EpubReaderActivity::renderContents(std::unique_ptr<Page> page, const int or
   options.marginTop = orientedMarginTop;
   options.marginLeft = orientedMarginLeft;
   options.textAntiAliasing = SETTINGS.textAntiAliasing;
-  options.ditherImages = SETTINGS.imageRendering == CrossPointSettings::IMAGES_DISPLAY_BW;
+  // Night Mode dithers images on panels that skip the gray pass after an inverted page: an image
+  // would keep only its B/W base, where both grays are black.
+  const bool nightWithoutGray = display.isInverted() && !renderer.grayscaleCapabilities().supported();
+  options.ditherImages = SETTINGS.imageRendering == CrossPointSettings::IMAGES_DISPLAY_BW || nightWithoutGray;
   options.refreshFrequency = SETTINGS.getRefreshFrequency();
   options.drawStatusBar = [](void* context) { static_cast<EpubReaderActivity*>(context)->renderStatusBar(); };
   options.context = this;
