@@ -116,6 +116,23 @@ TEST(UploadStreamProtocol, FlowControlRequiresNegotiatedWindowAndResumeHandshake
   EXPECT_EQ(formatAckReply(reply, 4, 131077), 0U);
 }
 
+TEST(UploadStreamProtocol, LargerWindowsNeedAReaderThatAdvertisesThem) {
+  Request request;
+  const auto with = [&](const char* window, const uint32_t limit) {
+    const std::string header =
+        std::string("POCKET-PUT/1\nPath: /.pocket-a.part\nSize: 6000000\nResume: 1\nWindow: ") + window + "\n\n";
+    return parseHeader(header.data(), header.size(), request, limit);
+  };
+  ASSERT_TRUE(with("32768", 32768));
+  EXPECT_EQ(request.window, 32768U);
+  ASSERT_TRUE(with("4096", 32768));
+  EXPECT_EQ(request.window, 4096U);
+  EXPECT_FALSE(with("32768", 4096));
+  EXPECT_FALSE(with("36864", 32768));
+  EXPECT_FALSE(with("6000", 32768));  // must end on an SD batch
+  EXPECT_FALSE(with("0", 32768));
+}
+
 TEST(UploadStreamProtocol, ParsesResumeAndIgnoresUnknownKeys) {
   Request request;
   ASSERT_TRUE(parse("POCKET-PUT/1\nPath: /pocket-daily/learning/.pocket-x.part\nSize: 12\nClient: test\nResume: 1\n\n",

@@ -259,6 +259,9 @@ defer the base (`displayGrayscaleBase`) and mark book pages
   Run the app's `scripts/verify_simulated_readers.py` against `scripts/simulator/build.py`.
   The simulator mirrors A4's 40px lower corner radius and 6px status offset.
   The wake separator ends at width minus one. Both were caught by lifecycle checks.
+  Since 2026-12-24 simulators also pack the built-in fonts, as reader images do.
+  Before that they missed `EpdFontFamily::getGlyph(cp, style)` failing on packed fonts,
+  which drew the header digits one pixel low on a real X4. It now matches upstream.
 - Developer-update return: the origin marker routes a reboot back to Sync or the
   matching chooser (`docs/dev-update-return.md`).
 
@@ -366,6 +369,9 @@ defer the base (`displayGrayscaleBase`) and mark book pages
   orphan/staging cleanup remain open (`docs/content-storage-admission.md`).
   Full-FAT free-cluster scans are unbounded; never put one on a radio path.
 - Reader HTTPS OTA on X3 is memory-blocked (see Hardware constraints).
+- Deferred 2026-12-24: `█`, `■` and `ʻ` can show as an empty box in books. Port them from
+  CrossPoint `7394e40f` (#3882) and `0305aaa6` (#3891) as a separate commit in the next PR
+  that changes book pages, before the next release. The port bumps `SECTION_FILE_VERSION`.
 
 ## Toolchain and host notes
 

@@ -105,6 +105,31 @@ bool parsePreferences(const char* json, const size_t length, const PreferenceLim
     error = "Invalid sleepScreen";
     return false;
   }
+  if (limits.frontlight) {
+    if (!readToggle(doc["frontlightOn"], parsed.hasFrontlightOn, parsed.frontlightOn)) {
+      error = "Invalid frontlightOn";
+      return false;
+    }
+    if (!readRange(doc["frontlightBrightness"], 0, 100, parsed.hasFrontlightBrightness, parsed.frontlightBrightness)) {
+      error = "Invalid frontlightBrightness";
+      return false;
+    }
+    if (!readToggle(doc["frontlightRestoreOnWake"], parsed.hasFrontlightRestoreOnWake,
+                    parsed.frontlightRestoreOnWake)) {
+      error = "Invalid frontlightRestoreOnWake";
+      return false;
+    }
+  }
+  if (limits.frontlight && limits.frontlightWarmth &&
+      !readRange(doc["frontlightWarmth"], 0, 100, parsed.hasFrontlightWarmth, parsed.frontlightWarmth)) {
+    error = "Invalid frontlightWarmth";
+    return false;
+  }
+  // 0 off, 1 normal, 2 inverted (CrossPointTiltPageTurn).
+  if (limits.tilt && !readRange(doc["tiltPageTurn"], 0, 2, parsed.hasTiltPageTurn, parsed.tiltPageTurn)) {
+    error = "Invalid tiltPageTurn";
+    return false;
+  }
   out = parsed;
   return true;
 }

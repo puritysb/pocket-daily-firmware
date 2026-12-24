@@ -354,6 +354,7 @@ bool UploadStreamServer::beginFromHeader() {
   batchFill_ = 0;
   batch_ = firmware_flash::sharedStagingBuffer();
   flowControl_ = request.flowControl;
+  window_ = request.window;
 
   bool resumed = false;
   if (request.resume && resume_.valid() && resume_.path == normalized && resume_.expected == request.size) {
@@ -611,7 +612,7 @@ void UploadStreamServer::service() {
       return;
     }
     finish();
-  } else if (flowControl_ && received_ + batchFill_ - acknowledged_ >= PocketDaily::UploadStream::FLOW_WINDOW_BYTES) {
+  } else if (flowControl_ && received_ + batchFill_ - acknowledged_ >= window_) {
     if (!flushBatch()) {
       fail("SD write failed");
       return;

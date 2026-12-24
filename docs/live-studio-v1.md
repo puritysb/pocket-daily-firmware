@@ -88,7 +88,9 @@ and send at most 4096 payload bytes. After writing a non-final block to SD and
 updating the CRC, the reader replies `ACK <absolute offset>`; that reply grants
 the next block. The final (possibly short) block gets the existing
 `OK <size> <crc32>` instead. The receiver uses its existing borrowed staging
-buffer; no new payload buffer is allocated. ACK describes an accepted SD write,
+buffer; no new payload buffer is allocated. A reader that advertises
+`uploadStreamMaxWindow` accepts a larger `Window` (any multiple of 4096 up to it)
+and ACKs once per window; it still writes 4 KiB blocks. ACK describes an accepted SD write,
 not a power-loss-durable journal. Resume state is RAM-only and resets on
 reboot. A completed prefix is retained too, so a lost final OK can be retried
 with `RESUME <size>` while the staging file still exists.

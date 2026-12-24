@@ -34,8 +34,11 @@ const EpdGlyph* EpdFontFamily::findGlyph(const uint32_t cp, EpdGlyph& scratch, c
   return getFont(style)->findGlyph(cp, scratch, index);
 }
 
-const EpdGlyph* EpdFontFamily::getGlyph(const uint32_t cp, const Style style) const {
-  return getFont(style)->getGlyph(cp);
+std::optional<EpdGlyph> EpdFontFamily::getGlyph(const uint32_t cp, const Style style) const {
+  EpdGlyph scratch;
+  const EpdGlyph* glyph = getFont(style)->getGlyph(cp, scratch);
+  if (!glyph) return std::nullopt;
+  return *glyph;
 }
 
 const EpdGlyph* EpdFontFamily::findGlyph(const uint32_t cp, const Style style) const {

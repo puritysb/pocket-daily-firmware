@@ -18,6 +18,10 @@ struct PreferenceLimits {
   uint8_t maxScreenMargin = 40;
   // Stock SLEEP_SCREEN_MODE count; 0 keeps the key unsupported (ignored).
   uint8_t sleepScreenCount = 0;
+  // Hardware on this unit. A key for absent hardware stays unsupported (ignored).
+  bool frontlight = false;
+  bool frontlightWarmth = false;
+  bool tilt = false;
 };
 
 struct PreferencesUpdate {
@@ -48,6 +52,16 @@ struct PreferencesUpdate {
   uint8_t frontButtonFollowOrientation = 0;
   bool hasSleepScreen = false;
   uint8_t sleepScreen = 0;
+  bool hasFrontlightOn = false;
+  uint8_t frontlightOn = 0;
+  bool hasFrontlightBrightness = false;
+  uint8_t frontlightBrightness = 0;
+  bool hasFrontlightWarmth = false;
+  uint8_t frontlightWarmth = 0;
+  bool hasFrontlightRestoreOnWake = false;
+  uint8_t frontlightRestoreOnWake = 0;
+  bool hasTiltPageTurn = false;
+  uint8_t tiltPageTurn = 0;
 };
 
 // Integers must be JSON integers (a string is not 0). pocketDailySleepCover and

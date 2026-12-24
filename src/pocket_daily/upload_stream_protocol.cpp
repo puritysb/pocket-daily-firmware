@@ -64,7 +64,7 @@ bool isStagingPath(const char* path) {
   return strcmp(name + nameLength - strlen(SUFFIX), SUFFIX) == 0;
 }
 
-bool parseHeader(const char* header, const size_t length, Request& out) {
+bool parseHeader(const char* header, const size_t length, Request& out, const uint32_t maxWindow) {
   if (!header || length < 2 || length > MAX_HEADER_BYTES) return false;
   if (headerStatus(header, length, length + 1) != HeaderStatus::Complete) return false;
 
@@ -111,7 +111,9 @@ bool parseHeader(const char* header, const size_t length, Request& out) {
       sawResume = true;
     } else if (keyMatches(line, lineLength, "Window", value, valueLength)) {
       uint32_t window = 0;
-      if (sawWindow || !parseUint32(value, valueLength, window) || window != FLOW_WINDOW_BYTES) return false;
+      if (sawWindow || !parseUint32(value, valueLength, window)) return false;
+      if (window == 0 || window > maxWindow || window % FLOW_WINDOW_BYTES != 0) return false;
+      request.window = window;
       sawWindow = true;
       request.flowControl = true;
     } else if (memchr(line, ':', lineLength) == nullptr) {
