@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstring>
 #include <memory>
@@ -1335,6 +1336,46 @@ TEST(SleepCover, X4ReplacesTheDashboardFrame) {
   ASSERT_NE(snapshot(), cleanCover);
   Home::renderBrief(renderer, sleep, env);
   EXPECT_EQ(snapshot(), cleanCover);
+  EXPECT_TRUE(panel.guardsIntact());
+}
+
+TEST(SleepCover, PanelFittedArtworkIsDrawnWholeAndOtherArtworkFillsThePanel) {
+  using namespace PocketDaily;
+  HalDisplay panel(800, 480);
+  GfxRenderer renderer(panel);
+  renderer.begin();
+  renderer.setOrientation(GfxRenderer::Portrait);
+  auto draw = [&](int width, int height, auto painter) {
+    // Solid black, top-down, 1-bit, as the reader's cover converter writes it.
+    const uint32_t stride = (width + 31) / 32 * 4, bytes = 62 + stride * height;
+    std::vector<uint8_t> file(bytes);
+    auto number = [&](size_t at, uint32_t value) {
+      for (int i = 0; i < 4; ++i) file[at + i] = value >> (8 * i);
+    };
+    file[0] = 'B';
+    file[1] = 'M';
+    number(2, bytes);
+    number(10, 62);
+    number(14, 40);
+    number(18, width);
+    number(22, 0u - uint32_t(height));
+    number(26, 0x10001);
+    number(34, stride * height);
+    number(46, 2);
+    number(58, 0xffffff);
+    HalFile source(std::span<const uint8_t>{file});
+    Bitmap bitmap(source);
+    EXPECT_EQ(bitmap.parseHeaders(), BmpReaderError::Ok);
+    renderer.clearScreen();
+    EXPECT_TRUE(painter(renderer, bitmap, 480, 800));
+    int ink = 0;
+    for (size_t i = 0; i < panel.getBufferSize(); ++i) ink += 8 - std::popcount(panel.getFrameBuffer()[i]);
+    return ink;
+  };
+  EXPECT_EQ(draw(480, 720, Home::drawPanelCover), 480 * 720);  // margins above and below
+  EXPECT_EQ(draw(479, 700, Home::drawPanelCover), 479 * 700);  // rounded one pixel short
+  EXPECT_EQ(draw(480, 720, Home::drawFullCover), 480 * 800);   // readers before revision 3 crop
+  EXPECT_EQ(draw(240, 360, Home::drawPanelCover), 480 * 800);  // a small thumbnail still fills
   EXPECT_TRUE(panel.guardsIntact());
 }
 

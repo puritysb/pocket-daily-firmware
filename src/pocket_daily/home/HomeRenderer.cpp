@@ -1601,6 +1601,14 @@ bool drawFullCover(const GfxRenderer& renderer, const Bitmap& bitmap, int width,
                              true, false, true);
 }
 
+bool drawPanelCover(const GfxRenderer& renderer, const Bitmap& bitmap, int width, int height) {
+  const int w = bitmap.getWidth(), h = bitmap.getHeight();
+  // The same test as the fitted cover cache: one axis reaches the panel, give or take a rounded pixel.
+  const bool fitted = w > 0 && h > 0 && w <= width && h <= height && (w + 1 >= width || h + 1 >= height);
+  if (!fitted) return drawFullCover(renderer, bitmap, width, height);
+  return renderer.drawBitmap(bitmap, (width - w) / 2, (height - h) / 2, w, h);
+}
+
 void drawBatteryBadge(const GfxRenderer& renderer, int batteryPercent, int right, int top) {
   if (batteryPercent < 0 || batteryPercent > 100) return;
   char label[5];

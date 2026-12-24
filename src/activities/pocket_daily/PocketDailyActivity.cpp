@@ -983,11 +983,7 @@ PocketDaily::Home::Env PocketDailyActivity::homeEnv() const {
     if (!file) return false;
     Bitmap bitmap(file);
     if (bitmap.parseHeaders() != BmpReaderError::Ok) return false;
-    // Panel-fit artwork has already been quantized at display resolution.
-    if (strstr(path, "/fit2_") && bitmap.getWidth() <= width && bitmap.getHeight() <= height)
-      return r.drawBitmap(bitmap, (width - bitmap.getWidth()) / 2, (height - bitmap.getHeight()) / 2, bitmap.getWidth(),
-                          bitmap.getHeight());
-    return PocketDaily::Home::drawFullCover(r, bitmap, width, height);
+    return PocketDaily::Home::drawPanelCover(r, bitmap, width, height);
   };
   env.batteryPercent = std::min<int>(100, powerManager.getBatteryPercentage());
   env.drawRecentCover = [](void* self, GfxRenderer& r, unsigned index, int x, int y, int w, int h) {

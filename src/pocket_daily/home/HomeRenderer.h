@@ -249,4 +249,7 @@ struct BriefView {
 // the caller adds the wake cue or button hints and presents the frame.
 void renderBrief(GfxRenderer& renderer, const BriefView& view, const Env& env);
 bool drawFullCover(const GfxRenderer& renderer, const Bitmap& bitmap, int width, int height);
+// Artwork already fitted to the panel is drawn whole at its own size, centered.
+// Anything else falls back to the centered crop of drawFullCover.
+bool drawPanelCover(const GfxRenderer& renderer, const Bitmap& bitmap, int width, int height);
 }  // namespace PocketDaily::Home

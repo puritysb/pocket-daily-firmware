@@ -502,8 +502,9 @@ int32_t renderReaderLayout(pdui_context* context, const pdui_profile* profile, c
   if (!profile || !toProfile(*profile, parsed) || !PocketDaily::Preview::decodeLayoutInputs(bytes, size, in) ||
       !revision || strnlen(revision, 65) > 64 || strcmp(revision, in.contentRevision) != 0 ||
       context->cards.size() != in.cardCount ||
-      (options & ~(actual ? (PDUI_SLEEP_ALL | PDUI_SLEEP_FULL_SCREEN_COVER | PDUI_COVER_FILL_AND_BATTERY)
-                          : PDUI_SLEEP_BOOK_COVER)) ||
+      (options &
+       ~(actual ? (PDUI_SLEEP_ALL | PDUI_SLEEP_FULL_SCREEN_COVER | PDUI_COVER_FILL_AND_BATTERY | PDUI_COVER_WHOLE)
+                : PDUI_SLEEP_BOOK_COVER)) ||
       context->renderer.getOrientation() != GfxRenderer::Orientation::Portrait ||
       context->panel.getDisplayWidth() != in.physicalWidth || context->panel.getDisplayHeight() != in.physicalHeight ||
       (brief && parsed.sleepMode != PocketDaily::DailyProfile::SleepMode::Brief))
@@ -544,8 +545,9 @@ int32_t renderReaderLayout(pdui_context* context, const pdui_profile* profile, c
   if (!PocketUIHost::renderReaderLayout(
           context->renderer, in, parsed, context->cards, brief, (options & PDUI_SLEEP_BOOK_COVER) != 0, actual,
           (options & PDUI_SLEEP_WAKE_INDICATOR) != 0, cover, coverSize, (options & PDUI_SLEEP_FULL_SCREEN_COVER) != 0,
-          (options & PDUI_COVER_FILL_AND_BATTERY) != 0, &recent, context->selectedHomeRow,
-          context->selectedCalendarDate, context->interfaceRevision, context->classicKeys, context->moreKey) ||
+          (options & PDUI_COVER_FILL_AND_BATTERY) != 0, (options & PDUI_COVER_WHOLE) != 0, &recent,
+          context->selectedHomeRow, context->selectedCalendarDate, context->interfaceRevision, context->classicKeys,
+          context->moreKey) ||
       context->font.boundedReadFailed() || !context->panel.guardsIntact())
     return PDUI_RENDER_FAILED;
   context->frameValid = true;

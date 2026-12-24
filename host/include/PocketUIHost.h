@@ -103,7 +103,9 @@ enum {
   PDUI_SLEEP_BOOK_COVER = 2u,
   PDUI_SLEEP_ALL = 3u,
   PDUI_SLEEP_FULL_SCREEN_COVER = 4u,
-  PDUI_COVER_FILL_AND_BATTERY = 8u
+  PDUI_COVER_FILL_AND_BATTERY = 8u,
+  // Readers advertising fullScreenSleepCover 3 draw panel-fitted artwork whole. Add to the flag above.
+  PDUI_COVER_WHOLE = 16u
 };
 int32_t pdui_render_sleep_brief(pdui_context* context, const pdui_profile* profile, uint32_t samples,
                                 uint32_t options) PDUI_NOEXCEPT;

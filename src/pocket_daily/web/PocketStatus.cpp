@@ -87,7 +87,7 @@ String buildStatusJson(const StatusInputs& in) {
     doc["homeNavigation"] = 1;
     doc["agenda"] = 1;
     doc["readingShelf"] = 1;
-    doc["fullScreenSleepCover"] = 2;
+    doc["fullScreenSleepCover"] = 3;
   }
   // Pocket Daily profile endpoints (docs/pocket-profile-v1.md) exist on Sync.
   if (isSyncProfile(in.profile)) {

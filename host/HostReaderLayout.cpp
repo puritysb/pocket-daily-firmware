@@ -20,6 +20,7 @@ struct DrawContext {
   const uint8_t* cover = nullptr;
   size_t coverSize = 0;
   const RecentCovers* recent = nullptr;
+  bool wholeCover = false;
 };
 
 bool fitCover(void* value, GfxRenderer& r, int x, int y, int w, int h) {
@@ -48,12 +49,12 @@ bool renderReaderLayout(GfxRenderer& renderer, const PocketDaily::Preview::Layou
                         const PocketDaily::DailyProfile::Profile& profile, const UserCards& cards, const bool brief,
                         const bool sleepCover, const bool actual, const bool wakeIndicator, const uint8_t* cover,
                         const size_t coverSize, const bool fullScreenCover, const bool coverFillAndBattery,
-                        const RecentCovers* recent, const uint32_t selected, const uint32_t date,
+                        const bool wholeCover, const RecentCovers* recent, const uint32_t selected, const uint32_t date,
                         const uint32_t interfaceRevision, const bool classicKeys, const bool moreKey) {
   using namespace PocketDaily;
   const auto wakeCue =
       PowerWakeCue::previewPlacement(in.isX3, in.physicalWidth, in.physicalHeight, classicKeys, interfaceRevision >= 8);
-  DrawContext context{in, hostEnv(renderer, cards), false, cover, coverSize, recent};
+  DrawContext context{in, hostEnv(renderer, cards), false, cover, coverSize, recent, wholeCover};
   Home::Env env;
   env.context = &context;
   env.metrics = in.metrics;
@@ -86,7 +87,9 @@ bool renderReaderLayout(GfxRenderer& renderer, const PocketDaily::Preview::Layou
       if (!d.coverSize) return false;
       HalFile file({d.cover, d.coverSize});
       Bitmap bitmap(file);
-      return bitmap.parseHeaders() == BmpReaderError::Ok && Home::drawFullCover(r, bitmap, width, height);
+      if (bitmap.parseHeaders() != BmpReaderError::Ok) return false;
+      return d.wholeCover ? Home::drawPanelCover(r, bitmap, width, height)
+                          : Home::drawFullCover(r, bitmap, width, height);
     };
   }
   // Readers that fit the Sleep cover inside the panel still used all of it; only

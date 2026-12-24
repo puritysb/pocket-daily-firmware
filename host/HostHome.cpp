@@ -84,9 +84,8 @@ bool drawSampleCover(void*, GfxRenderer& r, unsigned index, int x, int y, int wi
 void attachSampleCovers(PocketDaily::Home::Env& env) {
   env.drawRecentCover = drawSampleCover;
   env.drawFullCover = [](void*, GfxRenderer& r, int w, int h) {
-    const int coverHeight = std::max(h, (w * 3 + 1) / 2);
-    const int coverWidth = coverHeight * 2 / 3;
-    return drawSampleCover(nullptr, r, 0, (w - coverWidth) / 2, (h - coverHeight) / 2, coverWidth, coverHeight);
+    // Whole and centered, like a cover the reader fitted to its panel.
+    return drawSampleCover(nullptr, r, 0, 0, std::max(0, (h - w * 3 / 2) / 2), w, h);
   };
   env.drawCover = [](void* c, GfxRenderer& r, int x, int y, int w, int h) {
     return drawSampleCover(c, r, 0, x, y, w, h);
