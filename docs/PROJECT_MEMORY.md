@@ -369,6 +369,9 @@ defer the base (`displayGrayscaleBase`) and mark book pages
   orphan/staging cleanup remain open (`docs/content-storage-admission.md`).
   Full-FAT free-cluster scans are unbounded; never put one on a radio path.
 - Reader HTTPS OTA on X3 is memory-blocked (see Hardware constraints).
+- Deferred 2026-12-24: `█`, `■` and `ʻ` can show as an empty box in books. Port them from
+  CrossPoint `7394e40f` (#3882) and `0305aaa6` (#3891) as a separate commit in the next PR
+  that changes book pages, before the next release. The port bumps `SECTION_FILE_VERSION`.
 
 ## Toolchain and host notes
 
