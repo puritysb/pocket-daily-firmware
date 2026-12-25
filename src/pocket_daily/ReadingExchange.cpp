@@ -12,6 +12,7 @@
 #include "FsHelpers.h"
 #include "RecentBooksStore.h"
 #include "dev/ScreenCapture.h"
+#include "util/BookCacheIdentity.h"
 
 namespace PocketDaily::ReadingProgress {
 namespace {
@@ -31,11 +32,13 @@ bool loadExchangeBook(const RecentBook& recent, ExchangeWork& work, ExchangeBook
     size = file.size();
   }
   book.cachePath = Epub(recent.path, "/.crosspoint").getCachePath();
-  book.hasRecord = loadRecord(book.cachePath.c_str(), work.record, work.scratch);
+  // A different book copied over this name must not report the old book's position.
+  const bool replaced = BookCacheIdentity::isReplaced(recent.path, book.cachePath);
+  book.hasRecord = !replaced && loadRecord(book.cachePath.c_str(), work.record, work.scratch);
   // progress.bin: spine u16, page u16, page count u16, book percent u8 (EpubReaderUtils::saveProgress).
   uint8_t saved[7] = {};
   int savedBytes = 0;
-  {
+  if (!replaced) {
     HalFile progress = Storage.open((book.cachePath + "/progress.bin").c_str(), O_RDONLY);
     if (progress) savedBytes = progress.read(saved, sizeof(saved));
   }
@@ -122,6 +125,8 @@ static OfferStoreResult storeBookOffer(const RecentBook& recent, const OfferRequ
   if (request.offer.readerSeq != 0 && (!book.current || request.offer.readerSeq != work.record.seq)) {
     return OfferStoreResult::STALE_POSITION;
   }
+  // Drop a replaced book's cache now; opening the book would delete this offer with it.
+  BookCacheIdentity::refresh(recent.path, book.cachePath);
   if (!saveOffer(book.cachePath.c_str(), request.offer, work.scratch)) return OfferStoreResult::FAILED;
   return OfferStoreResult::STORED;
 }

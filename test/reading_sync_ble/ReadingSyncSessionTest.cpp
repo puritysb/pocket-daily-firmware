@@ -23,6 +23,7 @@
 #include "pocket_daily/nearby_sync/NearbySyncService.h"
 #include "pocket_daily/nearby_sync/ReadingSyncProtocol.h"
 #include "pocket_daily/nearby_sync/ReadingSyncSession.h"
+#include "util/BookCacheIdentity.h"
 
 namespace Reading = PocketDaily::ReadingProgress;
 using namespace Pocket::NearbySync;
@@ -197,6 +198,29 @@ TEST(ReadingSyncSession, ListIsTheHttpBodyWithoutPaths) {
   EXPECT_NEAR(ble["books"][1]["percentage"].as<double>(), 0.40, 1e-5);
   EXPECT_FALSE(link.session.busy());
   EXPECT_EQ(link.session.listsSent(), 1u);
+}
+
+TEST(ReadingSyncSession, AReplacedBookDoesNotReportTheOldPositionAndKeepsItsOffer) {
+  seedLibrary();
+  BookCacheIdentity::refresh(BOOK_A, cacheOf(BOOK_A));
+  // A different book was copied over the same name while the card was out.
+  FakeSD::files[BOOK_A] = std::vector<uint8_t>(3000, 'z');
+  FakeSD::modified[BOOK_A] = 1;
+  ReadingSyncTestHost::contentDigests[BOOK_A] = "99999999999999999999999999999999";
+  JsonDocument list;
+  ASSERT_FALSE(deserializeJson(list, listBody(false)));
+  EXPECT_STREQ(list["books"][0]["document"], "99999999999999999999999999999999");
+  EXPECT_TRUE(list["books"][0]["progress"].isNull());
+  EXPECT_LT(list["books"][0]["percentage"].as<double>(), 0.01);
+
+  Link link;
+  const std::string body = appOfferBody("99999999999999999999999999999999");
+  ASSERT_EQ(offer(link, "0000001C", body, 60, crcOf(body)), std::vector<std::string>{"OK 0000001C"});
+  BookCacheIdentity::refresh(BOOK_A, cacheOf(BOOK_A));  // what opening the book does
+  Reading::Offer stored;
+  Reading::Scratch scratch;
+  EXPECT_TRUE(Reading::loadOffer(cacheOf(BOOK_A).c_str(), stored, scratch));
+  EXPECT_EQ(FakeSD::files.count(cacheOf(BOOK_A) + "/progress.bin"), 0u);
 }
 
 TEST(ReadingSyncSession, NotificationsTheStackRefusesAreRetried) {

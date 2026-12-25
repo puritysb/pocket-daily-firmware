@@ -151,6 +151,7 @@ class GfxRenderer {
     const EpdFontData* data = nullptr;
     uint32_t glyphIndex = 0;
     bool primary = false;
+    bool solid = false;  // no bitmap: draw the glyph box as a filled rectangle
   };
 
  private:
@@ -162,7 +163,7 @@ class GfxRenderer {
                      int maxWidth, size_t* fittedBytes) const;
   GlyphRef resolveGlyph(const EpdFontFamily& font, uint32_t cp, EpdFontFamily::Style style, bool allowFallback,
                         EpdGlyph& scratch) const;
-  int32_t fallbackAdvanceFP(uint32_t cp, EpdFontFamily::Style style, bool allowFallback,
+  int32_t fallbackAdvanceFP(const EpdFontFamily& font, uint32_t cp, EpdFontFamily::Style style, bool allowFallback,
                             const EpdFontData* primaryData) const;
   int prepareFallbackAdvances(int fontId, const std::vector<std::string>* words, const char* text,
                               const std::vector<EpdFontFamily::Style>* wordStyles) const;

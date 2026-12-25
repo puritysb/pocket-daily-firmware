@@ -159,8 +159,8 @@ Not ported, with reasons:
 - SD font catalogue (#4358, #4405, #4662, #4663, #4664, #4674): needs no firmware change. The
   reader downloads the list from upstream's font release, so new fonts already appear.
 - #4643 (TXT decoding): it guards upstream's TXT-to-XHTML conversion, which the fork lacks.
-- #4766, #4789 (cache identity by size and date): **open defect in the fork.** Replacing a book
-  under the same name with a card reader keeps the old cache. The app computes the same cache
-  paths, so a fix has to change both repositories.
+- #4766, #4789 (cache identity by size and date): solved differently. The fork keeps the
+  path-only folder name and records the book in `source.bin` inside it
+  (`src/util/BookCacheIdentity.cpp`), so a book copied again unchanged keeps its position.
 - `TxtReaderActivity` still takes the larger of margin and status bar. TXT progress is a
   bare page number, so changing its page height would move saved positions.

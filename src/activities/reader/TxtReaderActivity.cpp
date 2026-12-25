@@ -15,16 +15,13 @@
 #include "ReaderUtils.h"
 #include "RecentBooksStore.h"
 #include "SdCardFontSystem.h"
+#include "TxtPageIndex.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "util/BookCacheIdentity.h"
 
 namespace {
 constexpr size_t CHUNK_SIZE = 8 * 1024;  // 8KB chunk for reading
-// Cache file magic and version
-constexpr uint32_t CACHE_MAGIC = 0x54585449;  // "TXTI"
-constexpr uint8_t CACHE_VERSION = 4;          // Increment when cache format changes
-// v4: font field holds cachedFontId ^ GfxRenderer::glyphLayoutKey(); invisible codepoints
-// and uncovered glyphs measure differently (glyph fallback, missing-glyph mark).
 }  // namespace
 
 bool TxtReaderActivity::loadBook() {
@@ -33,6 +30,7 @@ bool TxtReaderActivity::loadBook() {
     LOG_ERR("TRS", "Failed to allocate TXT object");
     return false;
   }
+  BookCacheIdentity::refresh(bookPath, txt->getCachePath());
   if (!txt->load()) {
     LOG_ERR("TRS", "Failed to load TXT");
     return false;
@@ -432,15 +430,15 @@ bool TxtReaderActivity::loadPageIndexCache() {
 
   uint32_t magic;
   serialization::readPod(f, magic);
-  if (magic != CACHE_MAGIC) {
+  if (magic != TxtPageIndex::MAGIC) {
     LOG_DBG("TRS", "Cache magic mismatch, rebuilding");
     return false;
   }
 
   uint8_t version;
   serialization::readPod(f, version);
-  if (version != CACHE_VERSION) {
-    LOG_DBG("TRS", "Cache version mismatch (%d != %d), rebuilding", version, CACHE_VERSION);
+  if (version != TxtPageIndex::VERSION) {
+    LOG_DBG("TRS", "Cache version mismatch (%d != %d), rebuilding", version, TxtPageIndex::VERSION);
     return false;
   }
 
@@ -512,8 +510,8 @@ void TxtReaderActivity::savePageIndexCache() const {
     return;
   }
 
-  serialization::writePod(f, CACHE_MAGIC);
-  serialization::writePod(f, CACHE_VERSION);
+  serialization::writePod(f, TxtPageIndex::MAGIC);
+  serialization::writePod(f, TxtPageIndex::VERSION);
   serialization::writePod(f, static_cast<uint32_t>(txt->getFileSize()));
   serialization::writePod(f, static_cast<int32_t>(viewportWidth));
   serialization::writePod(f, static_cast<int32_t>(linesPerPage));

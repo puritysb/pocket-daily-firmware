@@ -134,6 +134,14 @@ if (parsedSize != fileSize) {
 }
 ```
 
+## `source.bin`
+
+Pocket Daily only. Written to every EPUB, XTC and text book's cache folder when the book is
+opened. Four little-endian `u32` values: magic `0x31494250` ("PBI1"), book size, FAT
+modification date and time, and FNV-1a of the book's first 4 KiB and last 64 KiB. If the size
+or digest no longer matches the book, the whole folder is removed, including the reading
+position. A changed date alone only updates the record.
+
 ## `section.bin`
 
 ### Version 79
@@ -421,7 +429,7 @@ changing their cached word-style flags and page layout.
 
 ### Version 44
 
-> Pocket Daily writes finalized sections as fork-private **v143**, incorporating
+> Pocket Daily writes finalized sections as fork-private **v144**, incorporating
 > CrossPoint 1.6.5 (upstream v44) with these additions (v137 removed the former
 > `bilingualViewMode` byte that sat before `pageCount`; v138 keeps v137's bytes
 > and invalidates layouts made while built-in bold-italic faces existed — the
@@ -431,6 +439,8 @@ changing their cached word-style flags and page layout.
 > guillemets, truncated TrueType advances and the corrected bottom margin; bytes unchanged.
 > v143 rebuilds layouts for word splits after dashes, CSS `text-transform` and exact offsets
 > after composed accents and dropped U+FEFF; bytes unchanged.
+> v144 rebuilds layouts because `█`, `■` and `ʻ` that no installed font covers now use a solid
+> box or the `‘` glyph, with that substitute's width; bytes unchanged.
 > - Five header LUT pointers cover pages, anchors, paragraphs, list items and visible text offsets.
 > - Every page record retains the `u32 textOffset` prefix used by the app's raw DOM coordinates.
 > - Packed text blocks and page links use the upstream layout; visible offsets count rendered text

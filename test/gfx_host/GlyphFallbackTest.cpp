@@ -244,3 +244,100 @@ TEST_F(GlyphFallback, LargeAlphabetParagraphMeasuresWithoutPerGlyphOpens) {
   EXPECT_EQ(total, static_cast<int>(HANGUL_COUNT) * 6);
 }
 }  // namespace
+
+const std::string FULL_BLOCK = utf8({0x2588});
+const std::string BLACK_SQUARE = utf8({0x25A0});
+const std::string OKINA = utf8({0x02BB});
+const std::string LEFT_QUOTE = utf8({0x2018});
+
+class SubstituteGlyphs : public GlyphFallback {
+ protected:
+  // Black pixels per logical row or column of the last drawn text.
+  int inkInColumn(const int x) const {
+    int count = 0;
+    for (int y = 0; y < 60; ++y) count += black(x, y);
+    return count;
+  }
+  bool black(const int x, const int y) const {
+    int px = 0, py = 0;
+    // Portrait: the panel is rotated a quarter turn.
+    px = y;
+    py = panel.getDisplayHeight() - 1 - x;
+    const uint8_t byte = renderer.getFrameBuffer()[py * panel.getDisplayWidthBytes() + px / 8];
+    return (byte >> (7 - px % 8) & 1) == 0;
+  }
+};
+
+TEST_F(SubstituteGlyphs, UncoveredFullBlocksJoinIntoOneSolidBar) {
+  // Ascender 16: each block is 12 px wide and 16 px tall.
+  draw(PRIMARY, FULL_BLOCK + FULL_BLOCK + FULL_BLOCK);
+  EXPECT_EQ(inkInColumn(3), 0);
+  for (int x = 4; x < 40; ++x) EXPECT_EQ(inkInColumn(x), 16) << x;
+  EXPECT_EQ(inkInColumn(40), 0);
+  EXPECT_EQ(renderer.getTextWidth(PRIMARY, (FULL_BLOCK + FULL_BLOCK).c_str()), 24);
+}
+
+TEST_F(SubstituteGlyphs, UncoveredBlackSquareIsSmallerThanTheBlock) {
+  draw(PRIMARY, BLACK_SQUARE);
+  int columns = 0;
+  for (int x = 0; x < 40; ++x) {
+    if (!inkInColumn(x)) continue;
+    ++columns;
+    EXPECT_EQ(inkInColumn(x), 11) << x;
+  }
+  EXPECT_EQ(columns, 11);
+}
+
+TEST_F(SubstituteGlyphs, LayoutMeasuresWhatIsDrawn) {
+  const std::string text = "A" + FULL_BLOCK + BLACK_SQUARE + "B";
+  constexpr int EXPECTED = 6 + 12 + 12 + 6;
+  EXPECT_EQ(renderer.getTextAdvanceX(PRIMARY, text.c_str(), EpdFontFamily::REGULAR), EXPECTED);
+  renderer.ensureSdCardFontReady(PRIMARY, text.c_str(), 0x01);
+  ASSERT_TRUE(primary.hasAdvanceTable());
+  EXPECT_EQ(renderer.getTextAdvanceX(PRIMARY, text.c_str(), EpdFontFamily::REGULAR), EXPECTED);
+  HalStorage::readOpenCount = 0;
+  for (int pass = 0; pass < 5; ++pass)
+    renderer.getTextAdvanceX(PRIMARY, (FULL_BLOCK + BLACK_SQUARE).c_str(), EpdFontFamily::REGULAR);
+  EXPECT_EQ(HalStorage::readOpenCount, 0u);
+}
+
+TEST_F(SubstituteGlyphs, SolidSymbolsAreHalvedInSuperscriptAndLeftOutOfGrayPlanes) {
+  renderer.clearScreen();
+  renderer.drawText(PRIMARY, 4, 4, FULL_BLOCK.c_str(), true, EpdFontFamily::SUP);
+  int columns = 0;
+  for (int x = 0; x < 40; ++x) columns += inkInColumn(x) == 8;
+  EXPECT_EQ(columns, 6);
+  renderer.setRenderMode(GfxRenderer::GRAYSCALE_MSB);
+  EXPECT_TRUE(blank(draw(PRIMARY, FULL_BLOCK)));
+  renderer.setRenderMode(GfxRenderer::BW);
+}
+
+TEST_F(SubstituteGlyphs, InstalledGlyphsWinOverSubstitutes) {
+  const Bytes bytes = buildFont({{0x02BB, 0x02BB}, {0x2018, 0x2018}, {0x2588, 0x2588}, {0x25A0, 0x25A0}}, 160);
+  const Asset covering[]{{"/primary.cpfont", primaryBytes}, {"/covering.cpfont", bytes}};
+  const AssetScope coveringScope{covering};
+  SdCardFont font;
+  ASSERT_TRUE(font.load("/covering.cpfont"));
+  gFallback = &font;
+  for (const auto& symbol : {OKINA, FULL_BLOCK, BLACK_SQUARE})
+    EXPECT_EQ(renderer.getTextAdvanceX(PRIMARY, symbol.c_str(), EpdFontFamily::REGULAR), 10);
+  EXPECT_NE(draw(PRIMARY, OKINA), draw(PRIMARY, LEFT_QUOTE));
+  gFallback = nullptr;
+}
+
+TEST_F(SubstituteGlyphs, UncoveredOkinaUsesTheLeftQuote) {
+  // Nothing covers either character: still the ordinary mark.
+  EXPECT_EQ(draw(PRIMARY, OKINA), draw(PRIMARY, LAPTOP));
+  const Bytes bytes = buildFont({{0x2018, 0x2018}}, 160);
+  const Asset quoteAssets[]{{"/primary.cpfont", primaryBytes}, {"/quote.cpfont", bytes}};
+  const AssetScope quoteScope{quoteAssets};
+  SdCardFont font;
+  ASSERT_TRUE(font.load("/quote.cpfont"));
+  gFallback = &font;
+  EXPECT_EQ(draw(PRIMARY, "A" + OKINA + "B"), draw(PRIMARY, "A" + LEFT_QUOTE + "B"));
+  EXPECT_NE(draw(PRIMARY, OKINA), draw(PRIMARY, LAPTOP));
+  const std::string text = "A" + OKINA + "B";
+  renderer.ensureSdCardFontReady(PRIMARY, text.c_str(), 0x01);
+  EXPECT_EQ(renderer.getTextAdvanceX(PRIMARY, text.c_str(), EpdFontFamily::REGULAR), 6 + 10 + 6);
+  gFallback = nullptr;
+}

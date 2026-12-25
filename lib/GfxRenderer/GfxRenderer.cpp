@@ -180,22 +180,52 @@ SdCardFont* GfxRenderer::fallbackForCodepoint(const uint32_t cp, const uint8_t s
   return covers(world) ? world : nullptr;
 }
 
+namespace {
+constexpr uint32_t FULL_BLOCK = 0x2588;
+constexpr uint32_t BLACK_SQUARE = 0x25A0;
+constexpr uint32_t TURNED_COMMA = 0x02BB;  // Hawaiian okina
+constexpr uint32_t LEFT_SINGLE_QUOTE = 0x2018;
+
+constexpr bool hasSubstitute(const uint32_t cp) { return cp == FULL_BLOCK || cp == BLACK_SQUARE || cp == TURNED_COMMA; }
+
+// Box for a solid symbol, from the font's ascender alone so that measuring and
+// drawing agree without loading a glyph. A full block fills its whole advance:
+// a run of them, such as a redacted passage, has no gaps.
+EpdGlyph solidGlyph(const uint32_t cp, const EpdFontData& data) {
+  const int ascender = std::clamp(data.ascender > 0 ? data.ascender : 8, 1, 255);
+  const int advance = std::max(1, (ascender * 3 + 3) / 4);
+  const int side = cp == BLACK_SQUARE ? std::max(1, (ascender * 2 + 2) / 3) : advance;
+  const int height = cp == BLACK_SQUARE ? side : ascender;
+  EpdGlyph glyph{};
+  glyph.width = static_cast<uint8_t>(side);
+  glyph.height = static_cast<uint8_t>(height);
+  glyph.advanceX = static_cast<uint16_t>(fp4::fromPixel(advance));
+  glyph.left = static_cast<int16_t>((advance - side) / 2);
+  glyph.top = static_cast<int16_t>(height + (ascender - height) / 2);
+  return glyph;
+}
+}  // namespace
+
 GfxRenderer::GlyphRef GfxRenderer::resolveGlyph(const EpdFontFamily& font, const uint32_t cp,
                                                 const EpdFontFamily::Style style, const bool allowFallback,
                                                 EpdGlyph& scratch) const {
   uint32_t idx = 0;
   if (const EpdGlyph* glyph = font.findGlyph(cp, scratch, style, &idx)) return {glyph, font.getData(style), idx, true};
-  if (!allowFallback) return {};
-  SdCardFont* fallback = fallbackForCodepoint(cp, static_cast<uint8_t>(style));
-  if (!fallback) return {};
-  const uint8_t fallbackStyle = fallback->resolveStyle(static_cast<uint8_t>(style) & 0x03);
-  const EpdFont* fallbackFace = fallback->getEpdFont(fallbackStyle);
-  // hasGlyph() is a resident-interval check, so a codepoint the fallback lacks
-  // costs no SD access however often it repeats.
-  if (!fallbackFace || !fallback->hasGlyph(cp, fallbackStyle)) return {};
-  if (const EpdGlyph* glyph = fallbackFace->findGlyph(cp, scratch, &idx))
-    return {glyph, fallbackFace->data, idx, false};
-  return {};
+  if (SdCardFont* fallback = allowFallback ? fallbackForCodepoint(cp, static_cast<uint8_t>(style)) : nullptr) {
+    const uint8_t fallbackStyle = fallback->resolveStyle(static_cast<uint8_t>(style) & 0x03);
+    const EpdFont* fallbackFace = fallback->getEpdFont(fallbackStyle);
+    // hasGlyph() is a resident-interval check, so a codepoint the fallback lacks
+    // costs no SD access however often it repeats.
+    if (fallbackFace && fallback->hasGlyph(cp, fallbackStyle)) {
+      if (const EpdGlyph* glyph = fallbackFace->findGlyph(cp, scratch, &idx))
+        return {glyph, fallbackFace->data, idx, false};
+    }
+  }
+  if (cp == TURNED_COMMA) return resolveGlyph(font, LEFT_SINGLE_QUOTE, style, allowFallback, scratch);
+  const EpdFontData* data = font.getData(style);
+  if (!hasSubstitute(cp) || !data) return {};
+  scratch = solidGlyph(cp, *data);
+  return {&scratch, data, 0, true, true};
 }
 
 int32_t GfxRenderer::missingGlyphAdvanceFP(const EpdFontData* data) {
@@ -203,8 +233,8 @@ int32_t GfxRenderer::missingGlyphAdvanceFP(const EpdFontData* data) {
   return fp4::fromPixel(std::max(4, lineHeight * 5 / 12));
 }
 
-int32_t GfxRenderer::fallbackAdvanceFP(const uint32_t cp, const EpdFontFamily::Style style, const bool allowFallback,
-                                       const EpdFontData* primaryData) const {
+int32_t GfxRenderer::fallbackAdvanceFP(const EpdFontFamily& font, const uint32_t cp, const EpdFontFamily::Style style,
+                                       const bool allowFallback, const EpdFontData* primaryData) const {
   if (allowFallback) {
     if (SdCardFont* fallback = fallbackForCodepoint(cp, static_cast<uint8_t>(style))) {
       const uint8_t fallbackStyle = fallback->resolveStyle(static_cast<uint8_t>(style) & 0x03);
@@ -216,6 +246,11 @@ int32_t GfxRenderer::fallbackAdvanceFP(const uint32_t cp, const EpdFontFamily::S
         if (glyph) return glyph->advanceX;
       }
     }
+  }
+  if (hasSubstitute(cp)) {
+    EpdGlyph scratch;
+    const GlyphRef ref = resolveGlyph(font, cp, style, allowFallback, scratch);
+    if (ref.glyph) return ref.glyph->advanceX;
   }
   return missingGlyphAdvanceFP(primaryData);
 }
@@ -744,6 +779,15 @@ static AlignedMemRect screenRectToAlignedMemRect(GfxRenderer::Orientation orient
 
 enum class TextRotation { None, Rotated90CW };
 
+// Draws a solid symbol as a filled box in the BW pass only, like the missing-glyph mark:
+// it has no antialiased edge for the gray planes.
+static void renderSolidBox(const GfxRenderer& renderer, const GfxRenderer::RenderMode renderMode, const int x,
+                           const int y, const int width, const int height, const bool pixelState) {
+  if (renderMode != GfxRenderer::BW && !renderer.grayPlanesAreAbsolute()) return;
+  renderer.noteInk(x, y, x + width - 1, y + height - 1);
+  renderer.fillRect(x, y, width, height, pixelState);
+}
+
 // Shared glyph rendering logic for normal and rotated text.
 // Coordinate mapping and cursor advance direction are selected at compile time via the template parameter.
 // Render a glyph at 50% scale. Used for SUP/SUB style bits.
@@ -753,10 +797,15 @@ enum class TextRotation { None, Rotated90CW };
 //
 // The advance width is also halved in drawText() so layout reserves exactly the right
 // horizontal space for the scaled glyph.
-static void renderCharScaled(const GfxRenderer& renderer, const GfxRenderer::GlyphRef& ref, int cursorX, int cursorY,
-                             const bool pixelState) {
+static void renderCharScaled(const GfxRenderer& renderer, const GfxRenderer::RenderMode renderMode,
+                             const GfxRenderer::GlyphRef& ref, int cursorX, int cursorY, const bool pixelState) {
   const EpdGlyph* glyph = ref.glyph;
   if (!glyph) return;
+  if (ref.solid) {
+    renderSolidBox(renderer, renderMode, cursorX + glyph->left / 2, cursorY - glyph->top / 2, (glyph->width + 1) / 2,
+                   (glyph->height + 1) / 2, pixelState);
+    return;
+  }
 
   const EpdFontData* fontData = ref.data;
   const uint8_t* bitmap = renderer.getGlyphBitmap(fontData, glyph, ref.glyphIndex);
@@ -852,6 +901,16 @@ static void renderCharImpl(const GfxRenderer& renderer, GfxRenderer::RenderMode 
     if (!renderer.glyphIntersectsStrip(gx0, gy0, gx0 + scaledWidth - 1, gy0 + scaledHeight - 1)) {
       return;
     }
+  }
+
+  if (ref.solid) {
+    if constexpr (rotation == TextRotation::Rotated90CW) {
+      renderSolidBox(renderer, renderMode, cursorX + fontScale::metric(fontData->ascender, scale) - top,
+                     cursorY - left - (scaledWidth - 1), scaledHeight, scaledWidth, pixelState);
+    } else {
+      renderSolidBox(renderer, renderMode, cursorX + left, cursorY - top, scaledWidth, scaledHeight, pixelState);
+    }
+    return;
   }
 
   const uint8_t* bitmap = renderer.getGlyphBitmap(fontData, glyph, ref.glyphIndex);
@@ -1293,7 +1352,7 @@ void GfxRenderer::drawText(const int fontId, const int x, const int y, const cha
     } else if (isSupSub) {
       // yPos already carries the vertical offset applied by TextBlock::render().
       if (scale == 256)
-        renderCharScaled(*this, ref, lastBaseX, yPos, black);
+        renderCharScaled(*this, renderMode, ref, lastBaseX, yPos, black);
       else
         renderCharImpl<TextRotation::None>(*this, renderMode, ref, lastBaseX, yPos, black, scale / 2);
     } else {
@@ -2770,9 +2829,9 @@ int GfxRenderer::getTextAdvanceX(const int fontId, const char* text, EpdFontFami
         // Present but not prepared (request limit exceeded): exact per-glyph load.
         EpdGlyph scratch;
         const EpdGlyph* glyph = font.findGlyph(cp, scratch, style);
-        advFP = glyph ? glyph->advanceX : fallbackAdvanceFP(cp, style, allowFallback, primaryData);
+        advFP = glyph ? glyph->advanceX : fallbackAdvanceFP(font, cp, style, allowFallback, primaryData);
       } else {
-        advFP = fallbackAdvanceFP(cp, style, allowFallback, primaryData);
+        advFP = fallbackAdvanceFP(font, cp, style, allowFallback, primaryData);
       }
       if (!combining) {
         trackingPx += trackingBetween(previous, cp, tracking);

@@ -16,6 +16,7 @@ inline constexpr int O_EXCL = 8;
 
 namespace FakeSD {
 inline std::map<std::string, std::vector<uint8_t>> files;
+inline std::map<std::string, uint32_t> modified;  // FAT date and time; 0 when absent
 inline size_t writeBudget = std::numeric_limits<size_t>::max();
 inline size_t readBudget = std::numeric_limits<size_t>::max();
 inline bool available = true;
@@ -33,6 +34,7 @@ inline size_t bytesRead = 0;
 inline void (*afterRead)(std::vector<uint8_t>&, size_t, size_t) = nullptr;
 inline void reset() {
   files.clear();
+  modified.clear();
   writeBudget = readBudget = std::numeric_limits<size_t>::max();
   available = true;
   failWriteOpen = corruptWrite = false;
@@ -51,7 +53,7 @@ inline void reset() {
 class HalFile {
  public:
   HalFile() = default;
-  explicit HalFile(std::vector<uint8_t>* contents) : bytes(contents) {}
+  explicit HalFile(std::vector<uint8_t>* contents, uint32_t modified = 0) : bytes(contents), modified(modified) {}
   explicit HalFile(std::string directory) : directory(std::move(directory)) {}
   operator bool() const { return bytes != nullptr || !directory.empty(); }
   enum class DirectoryRead { Record, End, Error };
@@ -85,6 +87,7 @@ class HalFile {
     return DirectoryRead::Record;
   }
   size_t size() const { return bytes ? bytes->size() : 0; }
+  uint32_t modificationTime() const { return modified; }
   bool isDirectory() const { return !directory.empty(); }
   bool close() {
     bytes = nullptr;
@@ -130,6 +133,7 @@ class HalFile {
  private:
   std::vector<uint8_t>* bytes = nullptr;
   size_t position = 0;
+  uint32_t modified = 0;
   std::string directory;
   size_t directoryIndex = 0;
 };
@@ -163,6 +167,15 @@ class HalStorage {
     // Directories are implicit in this fake. Never erase descendants.
     return ready() && !exists(path);
   }
+  bool removeDir(const char* path) {
+    if (!ready() || FakeSD::failRemove == path) return false;
+    const std::string prefix = std::string(path) + "/";
+    return std::erase_if(FakeSD::files, [&](const auto& file) { return file.first.starts_with(prefix); }) > 0;
+  }
+  bool openFileForRead(const char*, const std::string& path, HalFile& file) {
+    file = open(path.c_str());
+    return static_cast<bool>(file);
+  }
   bool rename(const char* source, const char* target) {
     if (!ready() || FakeSD::failRename || !exists(source) || exists(target)) return false;
     const std::string prefix = std::string(source) + "/";
@@ -192,7 +205,8 @@ class HalStorage {
     }
     if (FakeSD::failReadOpen == path) return {};
     if (!FakeSD::files.count(path)) return exists(path) ? HalFile(std::string(path)) : HalFile{};
-    return HalFile(&FakeSD::files.at(path));
+    const auto date = FakeSD::modified.find(path);
+    return HalFile(&FakeSD::files.at(path), date == FakeSD::modified.end() ? 0 : date->second);
   }
 };
 #define Storage HalStorage::getInstance()
