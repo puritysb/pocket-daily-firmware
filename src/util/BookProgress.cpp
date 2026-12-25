@@ -10,6 +10,9 @@
 
 #include <algorithm>
 
+#include "activities/reader/ReaderProgressCodec.h"
+#include "activities/reader/TxtPageIndex.h"
+
 namespace {
 uint32_t readLe32(const uint8_t* p) {
   return uint32_t(p[0]) | (uint32_t(p[1]) << 8) | (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 24);
@@ -17,7 +20,7 @@ uint32_t readLe32(const uint8_t* p) {
 }  // namespace
 
 int loadBookProgress(const std::string& path) {
-  uint8_t data[10]{};
+  uint8_t data[ReaderProgressCodec::EXTENDED_SIZE + 1]{};
   if (FsHelpers::hasEpubExtension(path)) {
     // Only the cache path is needed: progress reads single records of book.bin instead of
     // loading the metadata. The object exceeds the stack budget.
@@ -30,13 +33,14 @@ int loadBookProgress(const std::string& path) {
     if (!Storage.openFileForRead("HOME", epub->getCachePath() + "/progress.bin", file)) return -1;
     const int size = file.read(data, sizeof(data));
     file.close();
-    if (size != 4 && size != 6 && size != 10) return -1;
-    const uint16_t spine = data[0] | (data[1] << 8);
-    const int page = data[2] | (data[3] << 8);
-    const int total = size >= 6 ? data[4] | (data[5] << 8) : 0;
+    ReaderProgressCodec::Position position;
+    if (size <= 0 || !ReaderProgressCodec::decode(data, size, position)) return -1;
+    if (position.bookPercent >= 0) return position.bookPercent;
     uint32_t before = 0, through = 0, bookSize = 0;
-    if (!BookMetadataCache::readProgressSizes(epub->getCachePath(), spine, before, through, bookSize)) return -1;
-    const float fraction = total > 0 && page != UINT16_MAX ? std::clamp(float(page) / total, 0.0f, 1.0f) : 0;
+    if (!BookMetadataCache::readProgressSizes(epub->getCachePath(), position.spine, before, through, bookSize))
+      return -1;
+    const float fraction =
+        position.pageCount > 0 ? std::clamp(float(position.page) / position.pageCount, 0.0f, 1.0f) : 0;
     const float progress = (float(before) + fraction * float(through - before)) / float(bookSize);
     return std::clamp(static_cast<int>(progress * 100 + 0.5f), 0, 100);
   }
@@ -63,16 +67,17 @@ int loadBookProgress(const std::string& path) {
       return -1;
     const uint32_t page = data[0] | (data[1] << 8);
     HalFile index;
-    // TXT index v3: magic, version, file size, four layout fields, alignment, page count.
-    uint8_t header[30];
+    uint8_t header[TxtPageIndex::HEADER_SIZE];
     if (!Storage.openFileForRead("HOME", txt.getCachePath() + "/index.bin", index) ||
         index.read(header, sizeof(header)) != sizeof(header))
       return -1;
-    if (readLe32(header) != 0x54585449 || header[4] != 3) return -1;
-    const uint32_t pages = readLe32(header + 26);
+    if (readLe32(header) != TxtPageIndex::MAGIC || header[TxtPageIndex::VERSION_AT] != TxtPageIndex::VERSION) return -1;
+    const uint32_t pages = readLe32(header + TxtPageIndex::PAGE_COUNT_AT);
     if (pages == 0 || pages > (index.size() - sizeof(header)) / 4) return -1;
     HalFile source;
-    if (!Storage.openFileForRead("HOME", path, source) || source.size() != readLe32(header + 5)) return -1;
+    if (!Storage.openFileForRead("HOME", path, source) ||
+        source.size() != readLe32(header + TxtPageIndex::FILE_SIZE_AT))
+      return -1;
     return std::min<int>(100, static_cast<int>((page + 1) * 100ULL / pages));
   }
   return -1;
