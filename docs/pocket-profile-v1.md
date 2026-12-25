@@ -150,8 +150,13 @@ hardware evidence recorded by the developer runner.
 
 ## Full-screen sleep cover
 
-`fullScreenSleepCover: 2` indicates that the reading-only Pocket Daily sleep
-face displays the book at panel size, preserving the artwork's proportions.
+`fullScreenSleepCover: 3` indicates that the reading-only Pocket Daily sleep
+face draws the book cover fitted to the panel: the whole cover, centered, with
+margins where its proportions differ from the panel. Artwork that is not fitted
+to the panel (an old thumbnail) is still enlarged and cropped to fill it.
+Revision 2 cropped every cover. `Home::drawPanelCover` is the shared rule; the
+host applies it with `PDUI_COVER_WHOLE`. Development images from `c4121ec0` to
+`9ddda1b5` draw revision 3 but advertise 2.
 All models default to `brief` with only `reading` and the sleep cover enabled. Without cached artwork the same layout
 shows a full-screen typeset title. The artwork uses the existing asset route and
 row-buffered bitmap decoder. The connected preview and physical sleep face are
