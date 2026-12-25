@@ -18,6 +18,7 @@
 #include "TxtPageIndex.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "util/BookCacheIdentity.h"
 
 namespace {
 constexpr size_t CHUNK_SIZE = 8 * 1024;  // 8KB chunk for reading
@@ -29,6 +30,7 @@ bool TxtReaderActivity::loadBook() {
     LOG_ERR("TRS", "Failed to allocate TXT object");
     return false;
   }
+  BookCacheIdentity::refresh(bookPath, txt->getCachePath());
   if (!txt->load()) {
     LOG_ERR("TRS", "Failed to load TXT");
     return false;

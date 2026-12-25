@@ -66,6 +66,7 @@
 #include "activities/pocket_daily/StickyAiActivity.h"
 #endif
 #include "pocket_daily/clippings/ClippingFile.h"
+#include "util/BookCacheIdentity.h"
 #include "util/BookmarkUtil.h"
 #include "util/ButtonNavigator.h"
 #include "util/CjkScript.h"
@@ -222,6 +223,7 @@ bool EpubReaderActivity::loadBook() {
     return false;
   }
 
+  BookCacheIdentity::refresh(bookPath, loadedEpub->getCachePath());
   const bool uncached = !Storage.exists((loadedEpub->getCachePath() + "/book.bin").c_str());
   if (uncached) {
     disableFastInitialRefresh();

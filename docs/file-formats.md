@@ -134,6 +134,14 @@ if (parsedSize != fileSize) {
 }
 ```
 
+## `source.bin`
+
+Pocket Daily only. Written to every EPUB, XTC and text book's cache folder when the book is
+opened. Four little-endian `u32` values: magic `0x31494250` ("PBI1"), book size, FAT
+modification date and time, and FNV-1a of the book's first 4 KiB and last 64 KiB. If the size
+or digest no longer matches the book, the whole folder is removed, including the reading
+position. A changed date alone only updates the record.
+
 ## `section.bin`
 
 ### Version 79

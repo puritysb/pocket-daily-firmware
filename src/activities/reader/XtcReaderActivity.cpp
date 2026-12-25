@@ -15,6 +15,7 @@
 #include "XtcReaderChapterSelectionActivity.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "util/BookCacheIdentity.h"
 
 bool XtcReaderActivity::loadBook() {
   auto loadedXtc = makeUniqueNoThrow<Xtc>(bookPath, "/.crosspoint");
@@ -22,6 +23,7 @@ bool XtcReaderActivity::loadBook() {
     LOG_ERR("XTR", "Failed to allocate XTC object");
     return false;
   }
+  BookCacheIdentity::refresh(bookPath, loadedXtc->getCachePath());
   if (!loadedXtc->load()) {
     LOG_ERR("XTR", "Failed to load XTC");
     return false;

@@ -25,6 +25,7 @@ add_executable(reading_sync_ble_session_test
   ${REPO_ROOT}/src/pocket_daily/nearby_sync/NearbySyncRecords.cpp
   ${REPO_ROOT}/src/pocket_daily/nearby_sync/ReadingSyncSession.cpp
   ${REPO_ROOT}/src/pocket_daily/ReadingExchange.cpp
+  ${REPO_ROOT}/src/util/BookCacheIdentity.cpp
   ${REPO_ROOT}/src/pocket_daily/ReadingProgress.cpp
   ${REPO_ROOT}/src/pocket_daily/ReadingProgressStore.cpp)
 target_include_directories(reading_sync_ble_session_test BEFORE PRIVATE stubs ../stubs ${REPO_ROOT}/lib/Memory)
