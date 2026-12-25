@@ -242,22 +242,22 @@ struct EpdFontData {
   /// replacement glyph.  The returned pointer is valid until the next glyphMissHandler
   /// call that causes a ring-buffer eviction — callers must consume it (measure or draw)
   /// before requesting another missed glyph.
-  const EpdGlyph* (*glyphMissHandler)(void* ctx, uint32_t codepoint);
+  const EpdGlyph* (*glyphMissHandler)(void* ctx, uint32_t codepoint) = nullptr;
 
   /// Context pointer for glyphMissHandler (typically SdCardFont*).  Also used by
   /// GfxRenderer::getGlyphBitmap() to retrieve overflow bitmaps via SdCardFont.
-  void* glyphMissCtx;
+  void* glyphMissCtx = nullptr;
   // Optional disk-backed shaping for memory-bounded UI fonts. Uses the same
   // context/lifetime as glyphMissHandler; built-in/cached fonts leave these null.
-  int8_t (*kernLookup)(void* ctx, uint32_t left, uint32_t right);
-  uint32_t (*ligatureLookup)(void* ctx, uint32_t left, uint32_t right);
+  int8_t (*kernLookup)(void* ctx, uint32_t left, uint32_t right) = nullptr;
+  uint32_t (*ligatureLookup)(void* ctx, uint32_t left, uint32_t right) = nullptr;
 
   /// Full-coverage query for fonts whose interval table only reflects what is
   /// currently in RAM (SD card fonts: stub/mini data cover at most one page of
   /// glyphs).  Called by hasCodepoint() when the interval table misses; must
   /// answer from RAM-resident data without storage I/O.  Shares glyphMissCtx.
   /// nullptr for fonts whose interval table is already complete (built-ins).
-  bool (*coverageHandler)(void* ctx, uint32_t codepoint);
+  bool (*coverageHandler)(void* ctx, uint32_t codepoint) = nullptr;
 
   /// Vector-font bitmap accessor (FreeInkFont / TtfEpdFont). When non-null,
   /// GfxRenderer::getGlyphBitmap() returns vectorBitmapHandler(glyphMissCtx, glyph)
@@ -265,21 +265,21 @@ struct EpdFontData {
   /// This lets a runtime-rasterized TTF fault + cache glyphs on ANY draw path
   /// (via glyphMissHandler) without pre-warming. nullptr for every other font,
   /// so the SD/built-in bitmap paths are unaffected (all fonts zero-init this).
-  const uint8_t* (*vectorBitmapHandler)(void* ctx, const EpdGlyph* glyph);
+  const uint8_t* (*vectorBitmapHandler)(void* ctx, const EpdGlyph* glyph) = nullptr;
 
   /// Dynamic kerning for handler-backed fonts (TTF via FreeInkFont): returns
   /// the 4.4 fixed-point pixel adjustment for the pair, 0 when none. Checked
   /// by getKerning() before the static class tables (handler fonts carry
   /// none). Shares glyphMissCtx. nullptr for built-in and SD fonts, whose
   /// kerning is baked into the tables above (all fonts zero-init this).
-  int8_t (*kernHandler)(void* ctx, uint32_t leftCp, uint32_t rightCp);
+  int8_t (*kernHandler)(void* ctx, uint32_t leftCp, uint32_t rightCp) = nullptr;
 
   /// Complex-script shaping (ComplexShaper). When non-null, the renderer hands
   /// it any text containing a complex-script run and draws the ShapingTokens.h
   /// stream written to `out` instead. Returns false to draw the text unshaped.
   /// Shares glyphMissCtx. nullptr for fonts without shaping data (all fonts
   /// zero-init this).
-  bool (*shapeHandler)(void* ctx, const char* utf8, std::string* out);
+  bool (*shapeHandler)(void* ctx, const char* utf8, std::string* out) = nullptr;
   const EpdBuiltinGlyph* builtinGlyphs = nullptr;
 
   // SD caches identify resident glyphs by their original addresses.

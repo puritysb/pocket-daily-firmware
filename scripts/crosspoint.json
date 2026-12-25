@@ -825,6 +825,10 @@
       "upstream": "1e27172adf5b6e0c3af389616a5f1c0f4cb2f083",
       "reason": "Ported the 2.1.0 changes. The fork adds only fitted (uncropped) covers and an optional gray-row output for the synced cover cache."
     },
+    "lib/Xtc/Xtc/XtcParser.cpp": {
+      "upstream": "0868fa716f985ea68d4d27846e5e68b05718c2c2",
+      "reason": "Kept both upstream XTC version tuples (1.0 and 0.1) and parenthesized each pair for Clang."
+    },
     "lib/ZipFile/ZipFile.cpp": {
       "upstream": "34867d78c674901fa1039c2da0e9e909af558074",
       "reason": "Retained fork ZipFile alongside upstream fixes."
@@ -880,6 +884,10 @@
     "lib/hal/HalSystem.h": {
       "upstream": "88d61727ae239cd573618cb6bf7eb982197f5150",
       "reason": "Merged 2.1.0 HAL updates (clock, GPIO/touch wake, storage total/used bytes, EEGO UID, displayWindow) while preserving fork ISR latch, HalStorage::ready/rename and crash rotation."
+    },
+    "lib/miniz/src/InflateStream.cpp": {
+      "upstream": "c654e00df57910ba65d08471ae6f61147f39d2a8",
+      "reason": "Kept both upstream memory queries on allocation failure. Marked log-only arguments and values maybe_unused for host builds without logging."
     },
     "platformio.ini": {
       "upstream": "41c17f31d7bb3a9a486c1ac914e0e2c87e2f07a8",

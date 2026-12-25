@@ -932,8 +932,9 @@ void WifiSelectionActivity::render(RenderLock&&) {
     case WifiSelectionState::NETWORK_LIST:
       renderNetworkList(&screen, &metrics);
       break;
+    case WifiSelectionState::PASSWORD_ENTRY:
     case WifiSelectionState::HIDDEN_SSID_ENTRY:
-      // Transitioning to/from the SSID keyboard subactivity - nothing to draw
+      // The keyboard owns the screen during text entry.
       break;
     case WifiSelectionState::CONNECTING:
       renderConnecting(&screen, &metrics);

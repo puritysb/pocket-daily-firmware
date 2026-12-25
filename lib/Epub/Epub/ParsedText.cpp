@@ -67,15 +67,6 @@ uint32_t lastCodepoint(const std::string_view word) {
 
 bool containsSoftHyphen(const std::string_view word) { return word.find(SOFT_HYPHEN_UTF8) != std::string_view::npos; }
 
-// Code points in a UTF-8 run: every byte that is not a continuation byte starts one.
-uint32_t codepointCount(const char* text, const size_t bytes) {
-  uint32_t count = 0;
-  for (size_t i = 0; i < bytes; ++i) {
-    if ((static_cast<uint8_t>(text[i]) & 0xC0) != 0x80) count++;
-  }
-  return count;
-}
-
 bool isNoBreakBeforeCjkPunctuation(const uint32_t cp) {
   switch (cp) {
     case '.':
@@ -1199,9 +1190,10 @@ std::vector<size_t> ParsedText::computeLineBreaks(const GfxRenderer& renderer, c
       }
 
       // Calculate extraStartOffset for the first word on the line (i) (protect left margin)
-      const int extraStartOffset = (j == i) ? calculateRubyExtraStartOffset(i, totalWordCount, renderer, fontId) : 0;
+      const int extraStartOffset =
+          (j == lineStart) ? calculateRubyExtraStartOffset(i, totalWordCount, renderer, fontId) : 0;
 
-      currlen += wordWidths[j] + gap + (j == i ? extraStartOffset : 0);
+      currlen += wordWidths[j] + gap + extraStartOffset;
 
       if (currlen > effectivePageWidth) {
         break;

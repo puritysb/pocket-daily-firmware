@@ -8,11 +8,7 @@
 #include <string>
 #include <vector>
 
-#define class struct
-#define private public
 #include "Epub/parsers/ChapterHtmlSlimParser.h"
-#undef private
-#undef class
 
 namespace {
 

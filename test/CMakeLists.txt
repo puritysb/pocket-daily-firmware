@@ -21,6 +21,10 @@ set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
 set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
 set(BUILD_GMOCK OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(googletest)
+# GoogleTest 1.17 converts char8_t in its printer. Limit this Clang diagnostic to the dependency.
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+  target_compile_options(gtest PRIVATE -Wno-character-conversion)
+endif()
 
 # Same header-only JSON library and version the firmware links (platformio.ini).
 FetchContent_Declare(

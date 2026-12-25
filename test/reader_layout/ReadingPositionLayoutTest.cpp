@@ -191,10 +191,6 @@ ChapterText chapterText(const std::string& xhtml) {
   return out;
 }
 
-bool isLayoutSpace(const std::string& cp) {
-  return cp == " " || cp == "\n" || cp == "\t" || cp == "\r" || cp == "\xEF\xBB\xBF";
-}
-
 // True when the body text at `offset` reads `word` as the layout shows it: soft hyphens are
 // not drawn, a no-break space is drawn as a space, and a hyphenated prefix ends in '-'.
 bool bodyStartsWithWord(const ChapterText& text, size_t offset, std::string word) {

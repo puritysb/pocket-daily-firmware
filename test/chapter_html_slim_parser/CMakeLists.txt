@@ -1,3 +1,6 @@
+# The fixture exercises parser state directly. Keep production class definitions intact.
+set_source_files_properties(ChapterHtmlSlimParserTest.cpp PROPERTIES COMPILE_OPTIONS "-fno-access-control")
+
 add_executable(ChapterHtmlSlimParserTest
   ChapterHtmlSlimParserTest.cpp
   ParserLinkStubs.cpp

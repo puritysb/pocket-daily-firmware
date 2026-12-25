@@ -1196,6 +1196,10 @@ void EpubReaderActivity::onReaderMenuConfirm(EpubReaderMenuActivity::MenuAction 
   };
 
   switch (action) {
+    case EpubReaderMenuActivity::MenuAction::AUTO_PAGE_TURN:
+    case EpubReaderMenuActivity::MenuAction::ROTATE_SCREEN:
+      // The menu handles these choices in its own popups.
+      break;
     case EpubReaderMenuActivity::MenuAction::KEYBOARD_REMOTE:
       Pocket::KeyboardRemote::arm();
       requestUpdate();

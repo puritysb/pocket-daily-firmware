@@ -862,7 +862,7 @@ bool SdCardFont::load(const char* path, LoadMode mode, void (*progress)()) {
   LOG_DBG("SDCF", "Loaded: %s (v%u, %u styles)", path, CPFONT_VERSION, styleCount_);
   for (uint8_t i = 0; i < MAX_STYLES; i++) {
     if (!styles_[i].present) continue;
-    const auto& h = styles_[i].header;
+    [[maybe_unused]] const auto& h = styles_[i].header;
     LOG_DBG("SDCF", "  style[%u]: %u intervals, %u glyphs, advY=%u, asc=%d, desc=%d, kernL=%u, kernR=%u, ligs=%u", i,
             h.intervalCount, h.glyphCount, h.advanceY, h.ascender, h.descender, h.kernLeftEntryCount,
             h.kernRightEntryCount, h.ligaturePairCount);
@@ -1825,7 +1825,7 @@ int SdCardFont::buildAdvanceTable(const std::vector<std::string>& words, bool in
 
 // --- Stats ---
 
-void SdCardFont::logStats(const char* label) {
+void SdCardFont::logStats([[maybe_unused]] const char* label) {
   LOG_DBG("SDCF", "[%s] total=%ums sd_read=%ums seeks=%u glyphs=%u bitmap=%u bytes", label, stats_.prewarmTotalMs,
           stats_.sdReadTimeMs, stats_.seekCount, stats_.uniqueGlyphs, stats_.bitmapBytes);
 }

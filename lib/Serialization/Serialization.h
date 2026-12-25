@@ -76,6 +76,6 @@ inline bool tryReadString(HalFile& file, std::string& s, const size_t maxLength)
     return false;
   }
   s.resize(len);
-  return len == 0 || file.read(&s[0], len) == static_cast<int>(len);
+  return len == 0 || static_cast<size_t>(file.read(&s[0], len)) == len;
 }
 }  // namespace serialization

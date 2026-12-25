@@ -14,9 +14,6 @@ settings = (ROOT / "src/CrossPointSettings.cpp").read_text()
 migration_start = settings.index('  if (doc["sideButtonFollowOrientation"].isNull())')
 migration = settings[migration_start:settings.index("\n  }", migration_start) + 4]
 
-panel = (ROOT / "src/activities/util/FrontlightPanelActivity.cpp").read_text()
-preview_setup = panel[panel.index("    static constexpr fui::Rotation rotations[]"):panel.index("    const fui::Rect row = screen.takeTop(kQuickControlSize)")]
-preview_draw = panel[panel.index("      screen.target().bitmap(iconRect"):panel.index("      // A tile whose function")]
 reader = (ROOT / "src/activities/reader/ReaderUtils.h").read_text()
 detect_turn = reader[reader.index("struct FrontPageTurnButtons"):reader.index("struct TouchPageTurn")]
 
@@ -90,47 +87,13 @@ struct {
 constexpr unsigned long SKIP_HOLD_MS = 700;
 """ + detect_turn + r"""
 
-// Record the bitmap rotation and underline actually sent to the draw target.
-struct PreviewScreen {
-  fui::Rotation rotation{};
-  fui::Rect underline{};
-  PreviewScreen& target() { return *this; }
-  void bitmap(fui::Rect, fui::BitmapRef, fui::BitmapMode, fui::Paint, fui::Rotation r) { rotation = r; }
-  void fill(fui::Rect rect, fui::Paint) { underline = rect; }
-};
-void checkPreview(GfxRenderer& renderer) {
-  using R = fui::Rotation;
-  // Rows are the open panel, columns the requested reading orientation.
-  constexpr R expected[4][4] = {
-      {R::None, R::CCW90, R::R180, R::CW90}, {R::CW90, R::None, R::CCW90, R::R180},
-      {R::R180, R::CW90, R::None, R::CCW90}, {R::CCW90, R::R180, R::CW90, R::None},
-  };
-  constexpr fui::Rect iconRect{0, 0, 32, 32};
-  constexpr int id = 2;
-  const fui::BitmapRef icons[3]{};
-  const fui::Paint foreground{}, ink{};
-  for (int active = 0; active < 4; ++active) {
-    renderer.orientation = static_cast<GfxRenderer::Orientation>(active);
-    for (int selected = 0; selected < 4; ++selected) {
-      SETTINGS.orientation = selected;
-      PreviewScreen screen;
-""" + preview_setup + preview_draw + r"""
-      const R rotation = expected[active][selected];
-      assert(screen.rotation == rotation);
-      const auto line = screen.underline;
-      switch (rotation) {
-        case R::None:  assert(line.x == 4 && line.y == 29 && line.width == 24 && line.height == 3); break;
-        case R::CW90:  assert(line.x == 0 && line.y == 4 && line.width == 3 && line.height == 24); break;
-        case R::R180:  assert(line.x == 4 && line.y == 0 && line.width == 24 && line.height == 3); break;
-        case R::CCW90: assert(line.x == 29 && line.y == 4 && line.width == 3 && line.height == 24); break;
-      }
-    }
-  }
-}
 int main() {
   HalGPIO gpio;
   GfxRenderer renderer;
-  checkPreview(renderer);
+  // Pocket Daily uses text labels. Check all 16 screen-direction mappings instead.
+  constexpr auto directions = std::array{MappedInputManager::Button::ScreenLeft, MappedInputManager::Button::ScreenRight,
+                                         MappedInputManager::Button::ScreenUp, MappedInputManager::Button::ScreenDown};
+  constexpr int expected[4][4] = {{2,3,4,5}, {5,4,2,3}, {3,2,5,4}, {4,5,3,2}};
   MappedInputManager input(gpio, renderer);
   using Button = MappedInputManager::Button;
   int checks = 0;
@@ -149,6 +112,12 @@ int main() {
         assert(!migrate(false, side));
         for (int orientation = 0; orientation < 4; ++orientation) {
           renderer.orientation = static_cast<GfxRenderer::Orientation>(orientation);
+          for (int i = 0; i < 4; ++i) {
+            for (int key = 0; key < 7; ++key) {
+              gpio.pressed = key;
+              assert(input.mapButton(directions[i], &HalGPIO::isPressed) == (key == expected[front ? orientation : 0][i]));
+            }
+          }
           const bool swapSide = expectedSideSwaps[side][orientation];
           const bool swapNav = (touch || front) && (renderer.orientation == GfxRenderer::PortraitInverted ||
                                                    renderer.orientation == GfxRenderer::LandscapeCounterClockwise);
@@ -217,4 +186,4 @@ with tempfile.TemporaryDirectory() as directory:
     subprocess.run(["c++", "-std=c++20", "-Wall", "-Wextra", "-Werror", "-I" + directory,
                     "-I" + str(ROOT / "src"), "-I" + str(ROOT / "freeink-sdk/libs/ui/FreeInkUI/include"), str(tmp / "orientation.cpp"), "-o", str(tmp / "orientation")], check=True)
     subprocess.run([str(tmp / "orientation")], check=True)
-print("Passed: front/side page turns, 3,360 button mappings, legacy settings, and all 16 rotation previews")
+print("Passed: front/side page turns, 3,360 button mappings, legacy settings, and all 16 screen directions")
