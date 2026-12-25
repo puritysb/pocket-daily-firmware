@@ -558,6 +558,11 @@ void CrossPointWebServerActivity::handleNearbySync() {
     case Pocket::NearbySync::Verb::WRITE:
       readingSync.handle(command);
       break;
+    // Remote paging and clock sync have separate sessions.
+    case Pocket::NearbySync::Verb::PAGE_NEXT:
+    case Pocket::NearbySync::Verb::PAGE_PREV:
+    case Pocket::NearbySync::Verb::REMOTE_READY:
+    case Pocket::NearbySync::Verb::CLOCK:
     case Pocket::NearbySync::Verb::NONE:
       break;
   }

@@ -37,71 +37,30 @@ jobs:
           key: pio-core620-${{ runner.os }}-${{ hashFiles('platformio.ini') }}
           restore-keys: pio-core620-${{ runner.os }}-
 
-      # pocket-v<version> is stable; pocket-v<version>-beta.<n> a pre-release for
-      # the companion's beta channel. Anything else, or a version that is not
-      # platformio.ini's, fails before building.
-      - name: Resolve release kind
-        run: |
-          VERSION=$(sed -n 's/^version = //p' platformio.ini | head -1)
-          TAG="${GITHUB_REF_NAME}"
-          if [[ "$TAG" == "pocket-v${VERSION}" ]]; then
-            echo "PIO_ENV=gh_release" >> "$GITHUB_ENV"
-            echo "RELEASE_FLAGS=--latest" >> "$GITHUB_ENV"
-          elif [[ "$TAG" =~ ^pocket-v${VERSION//./\\.}-beta\.([0-9]+)$ ]]; then
-            echo "PIO_ENV=gh_release_beta" >> "$GITHUB_ENV"
-            echo "CROSSPOINT_BETA=${BASH_REMATCH[1]}" >> "$GITHUB_ENV"
-            echo "RELEASE_FLAGS=--prerelease --latest=false" >> "$GITHUB_ENV"
-          else
-            echo "Tag $TAG is neither pocket-v${VERSION} nor pocket-v${VERSION}-beta.<n>" >&2
-            exit 1
-          fi
-
       - name: Align installed SCons metadata
         run: |
-          pio pkg install -e "$PIO_ENV"
+          ./scripts/pio.sh pkg install -e gh_release
           python scripts/patch_pio_scons.py "$HOME/.platformio/platforms/espressif32/platform.json"
 
-      - name: Build Pocket Daily Firmware
-        run: pio run -e "$PIO_ENV"
+      - name: Build and validate all five beta images
+        run: python scripts/build_beta.py "$GITHUB_REF_NAME"
 
-      - name: Check embedded version matches the tag
-        run: |
-          strings ".pio/build/$PIO_ENV/firmware.bin" | grep -qx "CrossPoint version: ${GITHUB_REF_NAME#pocket-v}" \
-            || { echo "firmware.bin does not report ${GITHUB_REF_NAME#pocket-v}" >&2; exit 1; }
-
-      - name: Upload Artifacts
-        uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v6
         with:
-          name: Pocket-Daily-Firmware-${{ github.ref_name }}
-          path: |
-            .pio/build/${{ env.PIO_ENV }}/bootloader.bin
-            .pio/build/${{ env.PIO_ENV }}/firmware.bin
-            .pio/build/${{ env.PIO_ENV }}/firmware.elf
-            .pio/build/${{ env.PIO_ENV }}/firmware.map
-            .pio/build/${{ env.PIO_ENV }}/partitions.bin
-            LICENSE
-            licenses/NimBLE-Arduino-LICENSE.txt
-            licenses/NimBLE-Arduino-NOTICE.txt
+          name: Pocket-Daily-Firmware-beta
+          path: build/beta/pocket-v*/**
+          if-no-files-found: error
 
-      - name: Publish GitHub release
+      - name: Publish validated beta
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # RELEASE_FLAGS holds separate words on purpose.
-          # shellcheck disable=SC2086
-          gh release create "${GITHUB_REF_NAME}" \
-            ".pio/build/$PIO_ENV/bootloader.bin" \
-            ".pio/build/$PIO_ENV/firmware.bin" \
-            ".pio/build/$PIO_ENV/firmware.elf" \
-            ".pio/build/$PIO_ENV/firmware.map" \
-            ".pio/build/$PIO_ENV/partitions.bin" \
-            LICENSE \
-            licenses/NimBLE-Arduino-LICENSE.txt \
-            licenses/NimBLE-Arduino-NOTICE.txt \
-            --verify-tag \
-            $RELEASE_FLAGS \
-            --generate-notes \
-            --title "Pocket Daily Firmware ${GITHUB_REF_NAME}"
+          set -euo pipefail
+          (cd "build/beta/$GITHUB_REF_NAME" && sha256sum -c *.sha256)
+          gh release create "$GITHUB_REF_NAME" "build/beta/$GITHUB_REF_NAME/"* \
+            LICENSE licenses/NimBLE-Arduino-LICENSE.txt licenses/NimBLE-Arduino-NOTICE.txt \
+            --verify-tag --prerelease --latest=false --generate-notes \
+            --title "Pocket Daily Firmware $GITHUB_REF_NAME"
 
   publish-validated-stable:
     if: "!contains(github.ref_name, '-beta.')"

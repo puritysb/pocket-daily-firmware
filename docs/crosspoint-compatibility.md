@@ -1,17 +1,17 @@
 # CrossPoint port checks
 
-## Audit on 2026-12-13
+## Audit on 2026-12-26
 
-[CrossPoint 2.0.0](https://github.com/crosspoint-reader/crosspoint-reader/releases/tag/2.0.0)
-(`42d58daa`) is the latest published stable release checked. It is an ancestor
-of Pocket Daily `8fb7e5a2`. The audit includes local firmware changes.
-The [integration record](upstream-integration-2.0.0.md) explains which parts
-of the reader, settings system and web server the fork retained.
+[CrossPoint 2.1.0](https://github.com/crosspoint-reader/crosspoint-reader/releases/tag/2.1.0)
+(`67cd59b8`) was published from the development line ahead of master.
+Pocket Daily merged the tag in `ffc441ab`. The [integration record](upstream-integration-2.1.0.md)
+covers subsequent fixes and intentional exclusions. The comparison below uses
+Pocket Daily `8ebfce17`.
 
-Of 420 source markers, 362 match and 58 differ. A feature can produce multiple
+Of 429 source markers, 366 match and 63 differ. A feature can produce multiple
 markers. For example, removing clipping affects menu rows, handlers, activities,
 options and sync settings. These counts measure source differences only.
-The audit also found 57 absent paths. The exact lists and reasons are in
+The audit also found 91 absent paths. The exact lists and reasons are in
 [the comparison policy](../scripts/crosspoint.json). Recording a gap keeps
 it visible and lets the check detect further losses. It does not approve
 dropping the feature permanently.
@@ -19,16 +19,16 @@ dropping the feature permanently.
 | Comparison | Matched / upstream | Findings |
 | --- | ---: | --- |
 | EPUB menu and dispatch | 18 / 19 and 16 / 17 | Bluetooth is missing in both. Home is still available in More. |
-| Settings and numeric constants | 70 / 80 and 131 / 145 | The stock reader has seven spacing presets, configurable paragraph indentation and a transparent cover option. The fork has four spacing presets. |
+| Settings and numeric constants | 72 / 85 and 132 / 146 | The stock reader has seven spacing presets, configurable paragraph indentation and a transparent cover option. The fork has four spacing presets. |
 | Activity files and launch sites | 58 / 61 and 14 / 15 | The fork opens SettingsActivity. The shared word picker handles clipping. The BLE and dedicated clip selection activities are absent. BMP viewing moved to ReaderNavigation. |
 | Web routes and WebDAV method references | 24 / 42 and 11 / 11 | The stock browser plugin host, job, relay, crypto, fetch, book key, plugin filesystem and related assets are absent. |
 | Plugin event emission | 5 / 5 | Book download, sleep, open, exit and session emission sites are present. |
-| Home identifiers and build profiles | 6 / 6 and 6 / 9 | The identifiers include NONE. Profiles include slim. Metalio E-Ink 4, PaperMono and Picco are outside the seven simulator models. |
+| Home identifiers and build profiles | 7 / 7 and 6 / 11 | The identifiers include NONE. Profiles include slim. Metalio E-Ink 4, PaperMono, Picco, OnePage and Waveshare 3.97 are outside the seven simulator models. |
 | Selected implementation checks | 3 / 10 | Sleep cover confirmation, font damage warnings and dictionary history are present. These checks deliberately target known divergences in rendering, formats, radio and reader UI. |
 
-The registry comparison is separate. Of 81 literal names in the upstream
-settings files, 70 are also present in the fork. See `registry.missing` for
-the 11 differences. The web settings API now includes dictionaryName when
+The registry comparison is separate. Of 86 literal names in the upstream
+settings files, 72 are also present in the fork. See `registry.missing` for
+the 14 differences. The web settings API now includes dictionaryName when
 a dictionary is installed. CrossPoint now uses `lineHeight` and migrates old
 `lineSpacing` values. Pocket Daily still writes `lineSpacing`. Check settings
 round trips in both directions before changing either index mapping.
@@ -116,18 +116,15 @@ separate device tests.
    configuration conflicts with Nearby Sync's peripheral role. LCP requires
    a different crypto configuration. Do not enable these via build flags alone.
 
-The [development snapshot](https://github.com/crosspoint-reader/crosspoint-reader/tree/5937ec3abd6febb196033d9da68e408e98df7c57)
-has 169 additional commits. Watch items include vocabulary history, publisher
-fonts, sync on sleep, recent-book filtering, file extensions, side-button
-orientation and power double-click. Some have downstream alternatives.
-Development previews are advisory. They do not change the stable pin.
+Development previews are advisory. The number of commits outside the product
+history includes fixes already ported individually.
 
 ## Run the checks from the firmware checkout
 
 - `python3 scripts/check_crosspoint.py` checks the working tree offline using
   the pinned Git history. Use a full clone. The output is
   `build/crosspoint/audit.json`.
-- `scripts/sync-upstream.sh --check` fetches the two lines and writes
+- `scripts/sync-upstream.sh --check` uses the GitHub CLI to select the latest published stable release, fetches the corresponding tag and writes
   `build/crosspoint/stable.json` and `develop.json`. With another branch
   selected, it compares that branch's committed tree. Preview findings do
   not block discovery. A missing development ref is reported explicitly.
@@ -144,7 +141,8 @@ Development previews are advisory. They do not change the stable pin.
   Remove obsolete reviews. Reconcile changed paths in `removed` and individual
   markers in `decisions` and registry keys in `registry`. Never copy the preview wholesale into the policy.
 - Run `scripts/sync-upstream.sh --verify --ref TAG` on the checked-out branch.
-  It checks the target, runs local CI including both firmware builds, then
+  Set `POCKET_APP_DIR` to the matching app checkout for a separate worktree.
+  The command checks the target, runs local CI including both firmware builds, then
   rebuilds all seven simulators and drives them with the sibling Mac app.
   Afterward, `python3 scripts/simulator/check_reader_actions.py` checks
   the X4 local event queue and compares the Sticky power and tap menus,

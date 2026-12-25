@@ -1,14 +1,18 @@
 # Pocket Daily firmware versions
 
-The first public release is **1.0.0** (decided 2026-11-01; the 0.x series was
-never published). There are two kinds of image only:
+The first stable release was 1.0.0. The 0.x series was never published.
 
-- **Release**: `platformio.ini`'s `version` exactly (`1.0.0`), built by the
-  release workflow from tag `pocket-v1.0.0`, published as a normal GitHub
-  release marked latest so `/releases/latest`, the reader's own updater and the
-  companion all find it.
-- **Developer build**: every local or CI build that is not a release,
-  `1.0.0-dev-<branch>-<commit>[-w<worktree>]`.
+- Stable tags use `pocket-v<version>`. The release workflow publishes the
+  approved production images from a successful main CI run. The app and
+  reader use GitHub's latest stable release.
+- Beta tags use `pocket-v<version>-beta.<number>`. The workflow builds all five
+  images using the production profiles and verifies their exact embedded
+  version, chip, board, slot and image digest. Only the app's beta channel
+  offers prereleases. Run `python3 scripts/build_beta.py pocket-v1.7.0-beta.2`
+  to exercise the build locally without publishing.
+- Development builds carry a `-dev-` suffix. When a stable release has the
+  same numeric version, the app and reader offer it over a suffixed beta,
+  RC or development build.
 
 Each published release gets a new version; one version is never reused for a
 different image. Do not publish `1.0.0-beta.*`: the companion treats those
@@ -60,9 +64,7 @@ it distinguishable from the lineage 1 `1.0.0-beta.*` builds.
 
 - `pocket-v<version>`: a release, marked latest. The embedded version omits
   `pocket-v` (`pocket-v1.0.0` embeds `1.0.0`). This is the only published tag
-  shape; candidates are tested as developer builds.
-- The release workflow builds from `platformio.ini`'s `version`, refuses any
-  other tag shape and checks that the image reports exactly the tag's version.
+  shape for stable releases. The beta suffix is reserved for prereleases.
 - Old `v1.6.6`, `v1.7.0-beta.1`–`.4` and `pocket-v1.0.0-beta.1` remain as
   historical test releases; their tag names and assets must not be reused.
   The companion ignores the retired `pocket-v1.0.0-beta.*` tags.
@@ -72,11 +74,9 @@ embedded image version, including development suffixes
 (`1.0.0-dev-<branch>-<sha>-w<fingerprint>`). Verify the manifest and SHA-256 of
 `update.bin` before installing a local image.
 
-As checked on 2026-10-25, no `pocket-v` release has been published and GitHub
-latest is still historical `v1.6.6`. Current app release parsing excludes that
-tag and retired `pocket-v1.0.0-beta.*`; no supported official image is available
-through either current app channel. A local image or an earlier development
-hardware result does not establish publication or production acceptance.
+As of 2026-12-26, X3 and original X4 have stable 1.3.0 and beta 1.7.0-beta.1.
+The three S3 development images attached to beta.1 were withdrawn because
+their embedded versions differed from the release tag.
 
 ## Supported update scope for 1.0.0
 

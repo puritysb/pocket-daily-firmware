@@ -114,10 +114,10 @@ Pocket Daily releases are published at
 [github.com/puritysb/pocket-daily-firmware/releases](https://github.com/puritysb/pocket-daily-firmware/releases).
 One `firmware.bin` serves the supported ESP32-C3 X3 and X4 models.
 
-The current stable release is [Pocket Daily firmware 1.2.0](https://github.com/puritysb/pocket-daily-firmware/releases/tag/pocket-v1.2.0),
-published on 2026-11-19. Update the Pocket Daily app to 1.2.0 on iPhone, iPad
-or Mac before installing this firmware so you can read and edit the new
-Home and Sleep layouts.
+[Pocket Daily firmware 1.3.0](https://github.com/puritysb/pocket-daily-firmware/releases/tag/pocket-v1.3.0)
+is the current stable release for X3 and original X4. It uses CrossPoint 2.0.0.
+Do not use this image on X4 Classic, X4 Pro, Sticky or either A4 model.
+The 1.7.0 images based on CrossPoint 2.1.0 still need hardware acceptance.
 
 ### Update a reader that already runs Pocket Daily
 
@@ -190,17 +190,14 @@ developer hardware procedures are in
 
 ### Releasing
 
-Set `version` in `platformio.ini` and complete
-[the release checklist](docs/release-checklist.md) for the exact production
-commit and image on X3 and X4. Only after owner authorization, publish a
-`pocket-v<version>` tag (for example `pocket-v1.0.0`). The workflow builds
-`gh_release`, verifies its embedded version and publishes a normal GitHub
-release marked latest. The old `vX.Y.Z` tags do not trigger this workflow.
+Complete [the release checklist](docs/release-checklist.md) on the exact
+main CI images. After authorization, an annotated `pocket-v<version>` tag
+selects the hardware-approved SHA-256 digests. The workflow retrieves
+the approved files from that CI run and verifies them before publication.
 
-`pocket-v<version>-beta.<n>` builds `gh_release_beta` and publishes a prerelease
-for development apps; it does not replace latest or establish stable hardware
-acceptance. See [product versioning](docs/product-versioning.md) for the 0.x
-support scope and the full `1.0.0` gates.
+Beta tags use `pocket-v<version>-beta.<n>`. The workflow builds and checks
+all five images before publishing a prerelease. See [product versioning](docs/product-versioning.md)
+for the local build command and update channels.
 
 ---
 

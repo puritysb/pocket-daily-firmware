@@ -2,13 +2,21 @@
 
 ## Pocket Daily 1.7.0 candidate
 
-The app and firmware target version 1.7.0 for the seven-reader release.
+Firmware 1.7.0 targets seven reader models. The companion has its own version.
 The 1.4.0 candidate was used for development and hardware checks. Its hashes
 and test results apply to those images. Build fresh 1.7.0 images and record
 acceptance against the exact new CI SHA-256 for each release asset. Both
 EEGOREAD A4 variants need physical acceptance on the same shared image.
-The app stores use manual release so publication can be coordinated after
-App Review and firmware hardware acceptance.
+Check the app release setting independently before scheduling publication.
+
+Before a new beta, check the embedded version and board of all five files
+with `scripts/build_beta.py`. Exercise the app's transition from beta to
+stable at the same version. After a stable release, compare GitHub latest,
+the installer catalog, README and both localized site links to the approved tag.
+Use the board-specific installation instructions below for first installs.
+In particular, the observed stock A4 with 5 MiB slots requires a separate
+first-install procedure. A successful image check alone does not establish
+that the installed partitions can accept the update.
 
 ## Pocket Daily 1.4.0 candidate history
 

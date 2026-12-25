@@ -62,6 +62,7 @@ grep -E 'PASSED|FAILED' "$LOGS/cppcheck.log" | tail -1
 
 step "integration boundaries and script tests"
 python3 scripts/check_seam.py
+python3 test/test_side_button_orientation.py
 [[ -f scripts/check_crosspoint_plugin.py ]] && python3 scripts/check_crosspoint_plugin.py
 python3 -m unittest discover -s scripts -p 'test_*.py'
 
@@ -90,16 +91,18 @@ if [[ "${CROSSPOINT_PORT:-0}" == 1 ]] || ! git diff --quiet "$BASE" -- scripts/c
     step "Release images and partition limits for all seven profiles"
     python3 scripts/check_reader_images.py
   fi
+  app="$(cd "${POCKET_APP_DIR:-$ROOT/../pocket-daily}" && pwd)"
+  export POCKET_FIRMWARE_DIR="$ROOT"
   step "CrossPoint port acceptance on seven simulated readers"
-  (cd "$ROOT/../pocket-daily" && python3 scripts/verify_simulated_readers.py --mac)
+  (cd "$app" && python3 scripts/verify_simulated_readers.py --mac)
   python3 scripts/simulator/check_reader_actions.py
   python3 scripts/simulator/check_clippings.py
   step "Script fonts, OpenType shaping and multilingual page turns"
-  (cd "$ROOT/../pocket-daily" && python3 scripts/verify_simulated_readers.py --mac --reuse --world)
+  (cd "$app" && python3 scripts/verify_simulated_readers.py --mac --reuse --world)
   reading_python="${READING_PYTHON:-python3}"
-  "$reading_python" scripts/simulator/check_script_shapes.py --corpus
+  "$reading_python" scripts/simulator/check_script_shapes.py --app "$app" --corpus
   screens="$(mktemp -d "$ROOT/build/reading-XXXXXXXX")"
-  reading_args=(--out "$screens")
+  reading_args=(--app "$app" --out "$screens")
   if [[ -n "${READING_BEFORE:-}" ]]; then reading_args+=(--before "$READING_BEFORE"); fi
   "$reading_python" scripts/simulator/check_global_reading.py "${reading_args[@]}"
   echo "Reading gallery at $screens/index.html"

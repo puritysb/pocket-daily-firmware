@@ -33,6 +33,20 @@ class SyncUpstreamTests(unittest.TestCase):
         self.head = self.git(self.work, "rev-parse", "HEAD").strip()
         self.commit(self.upstream, "reader.txt", "upstream\n")
         self.target = self.git(self.upstream, "rev-parse", "HEAD").strip()
+        self.git(self.upstream, "tag", "2.0.0")
+        gh = self.root / "gh"
+        gh.write_text("""#!/bin/sh
+tag=${2##*/}
+case "$2" in
+  */commits/*)
+    if [ -n "$MISMATCH" ]; then echo "$MISMATCH"; else git rev-parse "refs/tags/$tag^{commit}"; fi
+    exit ;;
+esac
+if [ "$tag" = latest ]; then tag=${LATEST:-2.0.0}; fi
+echo '{"tag_name":"'"$tag"'","draft":'${DRAFT:-false}',"prerelease":'${PREVIEW:-false}',"published_at":"2026-12-15"}'
+""")
+        gh.chmod(0o755)
+        self.env["PATH"] = str(self.root) + os.pathsep + self.env["PATH"]
 
     def git(self, cwd, *args):
         return subprocess.check_output(["git", *args], cwd=cwd, env=self.env,
@@ -106,7 +120,7 @@ class SyncUpstreamTests(unittest.TestCase):
         # Reporting a development ref must not make it eligible for integration.
         rejected = self.sync("--ref", development)
         self.assertNotEqual(rejected.returncode, 0, rejected.stdout)
-        self.assertIn("not on the fetched upstream stable line", rejected.stdout)
+        self.assertIn("published release tag", rejected.stdout)
         self.assertUnchanged()
 
     def test_check_reports_unavailable_development_branch(self):
@@ -129,6 +143,34 @@ class SyncUpstreamTests(unittest.TestCase):
         self.assertIn("Development watch only: 1 commits absent", result.stdout)
         self.assertUnchanged()
 
+    def test_published_release_on_develop_ahead_of_master(self):
+        self.git(self.upstream, "switch", "-c", "develop")
+        self.commit(self.upstream, "reader.txt", "released\n")
+        sha = self.git(self.upstream, "rev-parse", "HEAD").strip()
+        self.git(self.upstream, "tag", "-a", "2.1.0", "-m", "release")
+        self.commit(self.upstream, "next.txt", "unreleased\n")
+        self.env["LATEST"] = "2.1.0"
+        for args in [("--check",), ("--dry-run", "--ref", "2.1.0"), ("--verify", "--ref", sha)]:
+            result = self.sync(*args)
+            self.assertEqual(result.returncode, 0, result.stdout)
+            self.assertIn("target " + sha, result.stdout)
+        self.env["PREVIEW"] = "true"
+        self.assertNotEqual(self.sync("--ref", "2.1.0").returncode, 0)
+        self.assertUnchanged()
+        self.assertFalse((self.work / ".git/MERGE_HEAD").exists())
+
+    def test_rejects_draft_and_mismatched_commit_before_merge(self):
+        for flag, value, message in [("DRAFT", "true", "Not a published stable"),
+                                     ("MISMATCH", self.base, "does not match")]:
+            with self.subTest(flag=flag):
+                self.env[flag] = value
+                result = self.sync("--ref", "2.0.0")
+                del self.env[flag]
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(message, result.stdout)
+                self.assertUnchanged()
+                self.assertFalse((self.work / ".git/MERGE_HEAD").exists())
+
     def test_wrong_branch_does_not_checkout(self):
         result = self.sync("--branch", "main", "--ref", self.target)
         self.assertNotEqual(result.returncode, 0)
@@ -149,7 +191,7 @@ class SyncUpstreamTests(unittest.TestCase):
     def test_nonstable_ref_is_rejected(self):
         result = self.sync("--ref", self.head)
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("not on the fetched upstream stable line", result.stdout)
+        self.assertIn("published release tag", result.stdout)
         self.assertUnchanged()
 
     def test_integration_requires_an_explicit_release_ref(self):

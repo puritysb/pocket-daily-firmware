@@ -23,12 +23,10 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-if [[ -z "$ref" ]]; then
-  if [[ "$mode" != check ]]; then
-    echo "ERROR: pass --ref with a verified CrossPoint release tag or its commit." >&2
-    exit 2
-  fi
-  ref="upstream/master"
+# An empty ref selects GitHub's latest stable release for discovery only.
+if [[ -z "$ref" && "$mode" != check ]]; then
+  echo "ERROR: pass --ref with a verified CrossPoint release tag or its commit." >&2
+  exit 2
 fi
 
 git rev-parse --is-inside-work-tree >/dev/null
@@ -45,11 +43,8 @@ if [[ "$mode" == merge ]]; then
 fi
 
 git remote get-url upstream >/dev/null
-git fetch upstream --prune
-target=$(git rev-parse --verify "${ref}^{commit}")
-git merge-base --is-ancestor "$target" upstream/master || {
-  echo "ERROR: $ref is not on the fetched upstream stable line." >&2; exit 1;
-}
+git fetch upstream
+target=$(python3 "$(dirname "$0")/crosspoint_release.py" "$ref")
 pending=$(git rev-list --count "$branch..$target")
 echo "==> $branch: $pending upstream ancestry commits; target $target"
 crosspoint_audit() {

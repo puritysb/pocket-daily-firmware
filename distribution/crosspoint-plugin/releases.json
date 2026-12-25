@@ -1,6 +1,17 @@
 {
   "releases": [
     {
+      "version": "1.3.0",
+      "title": "Pocket Daily 1.3.0",
+      "subtitle": "X3 and X4",
+      "url": "https://github.com/puritysb/pocket-daily-firmware/releases/download/pocket-v1.3.0/firmware.bin",
+      "notes": "For X3 and original X4 only. Confirm the model before installing from the SD card.",
+      "compatibility": {
+        "firmware_family": "crosspoint",
+        "plugin_api_min": 1
+      }
+    },
+    {
       "version": "1.2.0",
       "title": "Pocket Daily 1.2.0",
       "subtitle": "X3 and X4",

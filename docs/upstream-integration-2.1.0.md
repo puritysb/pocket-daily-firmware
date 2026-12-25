@@ -1,7 +1,6 @@
 # CrossPoint 2.1.0 baseline integration
 
-Prepared on 2026-12-22 on `feature/upstream-2.1.0` (isolated worktree, uncommitted
-merge pending owner review and hardware acceptance).
+Merged in `ffc441ab` on the product branch. Hardware acceptance is still pending.
 
 ## Pinned inputs
 
@@ -131,9 +130,11 @@ oversight. These were oversights and are ported too:
 | #4097 (2.0.0) | The file browser asks with the translated question instead of "Delete" plus "? "; Korean gains both confirmation texts |
 | #3589 (part) | Tokens split from a word keep exact source offsets when accents were composed (NFC). The fork applies the same rule to a dropped U+FEFF, which upstream does not |
 
-`SECTION_FILE_VERSION` is 143 and `CSS_CACHE_VERSION` is 128: chapters are laid out again
+At that revision `SECTION_FILE_VERSION` was 143 and `CSS_CACHE_VERSION` is 128: chapters are laid out again
 once when opened. Saved positions and `book.bin` are unchanged. The CSS cache number is
 fork-private from now on, because upstream uses 13 and up for its own layouts.
+
+Section version 144 subsequently invalidated old layouts for the block and okina glyph fixes.
 
 Fixes merged upstream after that review, ported on 2026-12-25:
 
@@ -151,7 +152,7 @@ Not ported, with reasons:
 - #4713, #4428, #4379: they fix upstream code the fork replaced (`ManualTurnQueue.h`, its own
   link highlight and status area).
 - #4176 (icons instead of labels in the quick settings panel): the fork keeps its text labels.
-  `test/test_side_button_orientation.py` expects the icon panel, so it fails here; CI does not run it.
+  CI runs `test/test_side_button_orientation.py` against the button mappings in all four orientations.
 - #4284 release callback: the fork has no TTF variant cache to release.
 - #4308, #4433 (sharing and speeding up TrueType faces): large; needs heap and timing
   measurements on a PSRAM reader first.

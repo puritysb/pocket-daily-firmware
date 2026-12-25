@@ -39,7 +39,7 @@ defer the base (`displayGrayscaleBase`) and mark book pages
 - Firmware owns device behavior/storage/memory/flashing; the app owns its client.
   Change and verify contracts on both sides together; record paired commits.
 - `origin/main` is the product branch. Merge published CrossPoint release tags
-  from the `upstream/master` line. The [fork-sync procedure](../.claude/skills/fork-sync/SKILL.md)
+  from master or develop after verifying the published tag. The [fork-sync procedure](../.claude/skills/fork-sync/SKILL.md)
   covers urgent backports and reconciliation at the next release.
 - Agents share `AGENTS.md` and this memory. Scoped guides/skills are indexed
   there. Keep the shared root guide as the project instruction source.
@@ -63,7 +63,7 @@ defer the base (`displayGrayscaleBase`) and mark book pages
   `src/vocabulary/*`, `BookFontSystem`, and out-of-scope boards (`onepage`,
   `ws397`). Reconciled WebDAV backport #4263. `docs/upstream-integration-2.1.0.md`.
   Hardware acceptance pending on X3/X4.
-  Dropped 2.1.0 fixes were ported later in fork-owned files (section cache v143,
+  Dropped 2.1.0 fixes were ported later in fork-owned files (section cache v144,
   PR list in that document). The CrossPoint gate only checks that a reason exists,
   so write the PR numbers into `scripts/crosspoint.json`, not a general reason.
 - Previous base (merged 2026-11-06, PRs #29/#31/#32): CrossPoint 2.0.0
@@ -73,7 +73,7 @@ defer the base (`displayGrayscaleBase`) and mark book pages
   and plugin distribution layers A/B/C (`distribution/crosspoint-plugin/`).
   `docs/upstream-integration-2.0.0.md`. [CrossPoint port checks](crosspoint-compatibility.md)
   now pin 2.1.0; `scripts/check_crosspoint.py` passes with 366/429 markers and
-  0 findings.
+  0 findings. All seven native simulators compiled without warnings on 2026-12-26.
 - Previous base: CrossPoint 1.6.5 (`93e98bb7`) on `main` at `ee188fe7` (PR #4);
   `docs/upstream-integration-1.6.5.md`. The 2026-10-28 develop audit and reader
   A/B pilots are archived in `docs/history/PROJECT_MEMORY-before-2.0.0-2026-11-06.md`.
@@ -135,12 +135,9 @@ defer the base (`displayGrayscaleBase`) and mark book pages
 - The first public release was 1.0.0. Firmware uses lineage 2. The retired
   `1.0.0-beta.*` versions belong to lineage 1. See
   [product versioning](product-versioning.md) for tag and version rules.
-- GitHub's latest stable release as of 2026-11-20 is
-  [`pocket-v1.2.0`](https://github.com/puritysb/pocket-daily-firmware/releases/tag/pocket-v1.2.0),
-  published on 2026-11-19. The companion validated the published image, and
-  both X3 and X4 ran the matching image. X4's update check against the
-  published release is still unverified. See the sibling app's
-  `docs/CURRENT_HANDOFF.md` for release evidence.
+- On 2026-12-26 the latest stable release was [1.3.0](https://github.com/puritysb/pocket-daily-firmware/releases/tag/pocket-v1.3.0) for X3 and original X4.
+  The three S3 development attachments were removed from 1.7.0-beta.1.
+  Build future betas with `scripts/build_beta.py` and verify all five embedded versions before publishing.
 - 2026-12-10: the seven-reader release targets 1.7.0 on the app and
   firmware. The 1.4.0 candidate remains a hardware evidence baseline. Stable
   publication of 1.7.0 requires new CI images and exact-image acceptance.

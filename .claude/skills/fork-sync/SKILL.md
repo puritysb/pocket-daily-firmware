@@ -31,8 +31,8 @@ divergent files and run the Mac companion against all seven simulator models.
 
 Choose a published, non-prerelease tag from the
 [CrossPoint releases page](https://github.com/crosspoint-reader/crosspoint-reader/releases)
-and verify its commit before integration. The script checks that the selected
-commit belongs to `upstream/master`. The `master` and `develop` tips are useful
+and verify its commit before integration. The script uses `gh api` to check publication and rejects drafts and prereleases.
+The fetched tag must be reachable from `upstream/master` or `upstream/develop`. The `master` and `develop` tips are useful
 for monitoring. Routine integrations use the verified release tag or its commit.
 Upstream PRs target `develop`.
 
@@ -68,8 +68,7 @@ keep reader/rendering changes and product changes in **separate commits from the
 2. **Search for duplicates**, open and closed: issues and PRs touching the same idea or files
    (`gh search prs/issues --repo …`, `gh pr list --json files`). Cite any overlap in the PR and say
    why this one differs (crosspoint-reader#1528 was the same optimisation, held back for heap reasons).
-3. **Branch from `upstream/develop`** (upstream's default branch and PR target; `master` is the stable
-   line this fork merges). Use a separate worktree so product files cannot leak in:
+3. **Branch from `upstream/develop`** (upstream's default branch and PR target). Use a separate worktree so product files cannot leak in:
    ```bash
    git fetch upstream develop:refs/remotes/upstream/develop
    git worktree add ../crosspoint-upstream-pr upstream/develop
