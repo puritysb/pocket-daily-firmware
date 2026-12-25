@@ -10,7 +10,8 @@ namespace TxtPageIndex {
 constexpr uint32_t MAGIC = 0x54585449;  // "TXTI"
 // v4: the font key is cachedFontId ^ GfxRenderer::glyphLayoutKey(); invisible codepoints
 // and uncovered glyphs measure differently (glyph fallback, missing-glyph mark).
-constexpr uint8_t VERSION = 4;
+// v5: uncovered U+2588, U+25A0 and U+02BB take their substitute's width.
+constexpr uint8_t VERSION = 5;
 constexpr size_t VERSION_AT = 4;
 constexpr size_t FILE_SIZE_AT = 5;
 constexpr size_t PAGE_COUNT_AT = 26;

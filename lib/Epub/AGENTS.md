@@ -21,7 +21,7 @@ in `EpubReaderActivity.cpp` also attempts to move the cache to preserve progress
 |---|---|
 | `book.bin` | `BOOK_CACHE_VERSION` in `BookMetadataCache.cpp` (currently **128**, fork-private) |
 | `section.bin` — incremental upstream baseline | **44** (CrossPoint 1.6.5) |
-| `section.bin` — **this fork** | **143** |
+| `section.bin` — **this fork** | **144** |
 
 The fork's section format differs from upstream's (incremental trailer, page text offsets); it numbers itself in the **reserved 128–255
 range** rather than `upstream + 1`. Upstream keeps incrementing 27→28→…; a
@@ -86,7 +86,10 @@ applied to the stored words (#4712), and page offsets count composed accents and
 U+FEFF characters. No record fields changed. `CssParser::CSS_CACHE_VERSION` moved from 12 to
 the fork-private 128 for the added `text-transform` byte.
 
-The next fork-specific finalized format must use `144`, not an upstream version number or
+v144 rebuilds layouts because `█` and `■` that no installed font covers are drawn as solid
+boxes, and `ʻ` (U+02BB) uses the `‘` glyph (#3882, #3891). Record bytes are unchanged.
+
+The next fork-specific finalized format must use `145`, not an upstream version number or
 the `0xFF` partial sentinel.
 
 ## What else invalidates a cache
