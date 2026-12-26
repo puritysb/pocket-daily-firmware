@@ -19,6 +19,26 @@ def run(*args, cwd=WORK):
     subprocess.run(args, cwd=cwd, check=True)
 
 
+def apply_patch(folder, name):
+    # From a subdirectory Git can silently skip diff --git entries while
+    # applying adjacent unified diffs. Prefix every path from the repo root.
+    run("git", "apply", "--unidiff-zero", "--directory", folder.relative_to(ROOT), HERE / name, cwd=ROOT)
+
+
+def check_logging(src, temp):
+    probe = temp / "logging-check"
+    logging = FW / "lib/Logging"
+    run("c++", "-std=c++20", "-pthread", "-Wall", "-Werror", "-DSIMULATOR",
+        "-DENABLE_SERIAL_LOG", "-DLOG_LEVEL=2", "-I", src, "-I", logging,
+        HERE / "check_logging.cpp", logging / "Logging.cpp", src / "ESP.cpp", src / "SimLog.cpp", "-o", probe)
+    result = subprocess.run([probe], stderr=subprocess.PIPE, text=True, timeout=30)
+    events = [line.partition("[INF] [WEB] ")[2] for line in result.stderr.splitlines()]
+    expected = {f"receipt {writer}/{i}" for writer in range(4) for i in range(64)}
+    if result.returncode or len(events) != len(expected) or set(events) != expected:
+        raise RuntimeError(f"Simulator serial/WAIT check failed ({result.returncode}): "
+                           f"{len(set(events) & expected)}/{len(expected)} unique receipts")
+
+
 def check_storage(src, temp):
     # Exercise the same patched HAL as the simulator on an empty virtual SD.
     probe = temp / "storage-check"
@@ -47,7 +67,7 @@ def prepare():
         with (WORK / "sim.tar").open("wb") as archive:
             subprocess.run(["git", "archive", REVISION], cwd=source, stdout=archive, check=True)
         run("tar", "-xf", WORK / "sim.tar", cwd=unpacked)
-        run("git", "apply", "--unidiff-zero", HERE / "simulator.patch", cwd=unpacked)
+        apply_patch(unpacked, "simulator.patch")
         for name in ("DirectoryAccounting.cpp", "DirectoryAccounting.h", "DevButtonTrace.h", "HalIoCounters.h"):
             shutil.copy2(ROOT / "lib/hal" / name, unpacked / "src")
         run("rsync", "-ac", "--delete", str(unpacked) + "/", str(SIM) + "/")
@@ -59,7 +79,9 @@ def prepare():
     shutil.copy2(ROOT / "platformio.ini", FW)
     shutil.copy2(HERE / "native.ini", FW / "platformio.local.ini")
     shutil.copytree(HERE / "stubs", FW / "src/sim_stub")
-    run("git", "apply", "--unidiff-zero", HERE / "firmware.patch", cwd=FW)
+    apply_patch(FW, "firmware.patch")
+    with tempfile.TemporaryDirectory(dir=WORK) as temp:
+        check_logging(SIM / "src", Path(temp))
     shutil.copy2(FW / "src/network/FirmwareFlasher.cpp", FW / "src/network/SimulatorFlasher.cpp")
 
 

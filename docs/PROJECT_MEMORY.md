@@ -257,9 +257,9 @@ defer the base (`displayGrayscaleBase`) and mark book pages
   Run the app's `scripts/verify_simulated_readers.py` against `scripts/simulator/build.py`.
   The simulator mirrors A4's 40px lower corner radius and 6px status offset.
   The wake separator ends at width minus one. Both were caught by lifecycle checks.
-  Simulators pack the built-in fonts like reader images. Their build tests
-  directory cleanup and distinguishes missing optional files on a fresh SD
-  from write errors or invalid paths.
+  Simulators pack the built-in fonts like reader images and report the mapped
+  upload port. Their build checks directory cleanup, read/write errors and
+  concurrent serial events used by WAIT. Hardware USB logging stays nonblocking.
 - Developer-update return: the origin marker routes a reboot back to Sync or the
   matching chooser (`docs/dev-update-return.md`).
 

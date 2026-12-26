@@ -1,13 +1,16 @@
 diff --git a/src/pocket_daily/web/PocketStatus.cpp b/src/pocket_daily/web/PocketStatus.cpp
-index a533e062..f624cbe9 100644
 --- a/src/pocket_daily/web/PocketStatus.cpp
 +++ b/src/pocket_daily/web/PocketStatus.cpp
-@@ -175,7 +175,7 @@ String buildStatusJson(const StatusInputs& in) {
+@@ -11,2 +11,3 @@
+ #include <Memory.h>
++#include <SimulatorNetworkPorts.h>
+ #include <VectorFontSupport.h>
+@@ -217,7 +218,7 @@ String buildStatusJson(const StatusInputs& in) {
      w["closedBlock"] = sync->closedBlock;
    }
    if (in.stream && in.stream->listening()) {
 -    doc["uploadStreamPort"] = in.stream->port();
-+    doc["uploadStreamPort"] = std::atoi(std::getenv("CROSSPOINT_SIM_HTTP_PORT")) + 2;
++    doc["uploadStreamPort"] = crosspoint_simulator::mapFirmwarePort(in.stream->port());
      // The stream keeps an interrupted staging file and accepts `Resume: 1`.
      doc["uploadStreamResume"] = true;
      doc["uploadStreamWindow"] = PocketDaily::UploadStream::FLOW_WINDOW_BYTES;
@@ -151,3 +154,42 @@ index a533e062..f624cbe9 100644
 -                                                                                                      : 0;
 +      snapshotTarget == PocketDaily::Boot::kRebootTargetPocketDaily && (previewRestart || HalSystem::isSoftwareRestart())
 +          ? silentRebootData : 0;
+--- a/lib/Logging/Logging.cpp
++++ b/lib/Logging/Logging.cpp
+@@ -6 +6 @@
+-#include <atomic>
++#include <mutex>
+@@ -12,6 +12,3 @@
+-// USB may stay enumerated while no host consumes CDC output. Diagnostic
+-// traffic must not wait for that consumer (glyph traces can fill it rapidly).
+-// Serialize only the capacity check/write, without waiting or allocating.
+-#if FREEINK_LOG_TRANSPORT != FREEINK_LOG_TRANSPORT_ROM_PRINTF
+-static std::atomic_flag serialLogWriter = ATOMIC_FLAG_INIT;
+-#endif
++// A simulator serial line is also an input-script event. Unlike USB CDC,
++// stderr and the in-process WAIT log must not lose concurrent writes.
++static std::mutex serialLogWriter;
+@@ -74,12 +71,2 @@
+-#if FREEINK_LOG_TRANSPORT == FREEINK_LOG_TRANSPORT_ROM_PRINTF
+-  // Sticky's USB serial bridge uses UART0; ROM output also works before Serial0.begin().
+-  esp_rom_printf("%s", buf);
+-#else
+-  if (!serialLogWriter.test_and_set(std::memory_order_acquire)) {
+-    const size_t length = strnlen(buf, sizeof(buf));
+-    if (logSerial && logSerial.availableForWrite() >= static_cast<int>(length)) {
+-      logSerial.write(reinterpret_cast<const uint8_t*>(buf), length);
+-    }
+-    serialLogWriter.clear(std::memory_order_release);
+-  }
+-#endif
++  const std::lock_guard lock(serialLogWriter);
++  logSerial.write(reinterpret_cast<const uint8_t*>(buf), strnlen(buf, sizeof(buf)));
+@@ -89 +77,2 @@
+ std::string getLastLogs() {
++  const std::lock_guard lock(serialLogWriter);
+@@ -110 +99,2 @@
+ bool sanitizeLogHead() {
++  const std::lock_guard lock(serialLogWriter);
+@@ -118 +108,2 @@
+ void clearLastLogs() {
++  const std::lock_guard lock(serialLogWriter);

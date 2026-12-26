@@ -230,6 +230,9 @@
 +
 --- a/src/SimulatorNetworkPorts.h
 +++ b/src/SimulatorNetworkPorts.h
+@@ -11 +11 @@ inline int httpPort() {
+-  constexpr int MAX_HTTP_PORT = 65534;
++  constexpr int MAX_HTTP_PORT = 65533;
 @@ -31,0 +32,2 @@ inline int mapFirmwarePort(int firmwarePort) {
 +  if (firmwarePort == 82)
 +    return httpPort() + 2;
