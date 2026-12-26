@@ -15,21 +15,8 @@ REVISION = "841f1db957b4210a9807fb6f4d8fdaef4fd499e5"
 MODELS = ("x4", "x3", "x4_classic", "x4_pro", "sticky", "eego_a4", "eego_a4_no_frontlight")
 
 
-def run(*args, cwd=WORK, env=None):
-    subprocess.run(args, cwd=cwd, check=True, env=env)
-
-
-def platformio_environment():
-    # PlatformIO runs git init for each simulator's pinned AnimatedGIF checkout.
-    # Set a default only for its children, preserving the caller's Git options.
-    env = os.environ.copy()
-    branch = subprocess.run(["git", "config", "--get", "init.defaultBranch"], cwd=FW, stdout=subprocess.DEVNULL)
-    if branch.returncode == 1:
-        index = int(env.get("GIT_CONFIG_COUNT") or 0)
-        env[f"GIT_CONFIG_KEY_{index}"] = "init.defaultBranch"
-        env[f"GIT_CONFIG_VALUE_{index}"] = "main"
-        env["GIT_CONFIG_COUNT"] = str(index + 1)
-    return env
+def run(*args, cwd=WORK):
+    subprocess.run(args, cwd=cwd, check=True)
 
 
 def apply_patch(folder, name):
@@ -106,5 +93,4 @@ if __name__ == "__main__":
         parser.error(f"Choose from {MODELS}")
     prepare()
     envs = ["simulator" if name == "x4" else "simulator_" + name for name in args.models]
-    run(ROOT / "scripts/pio.sh", "run", "-j", "6", *[arg for env in envs for arg in ("-e", env)],
-        cwd=FW, env=platformio_environment())
+    run(ROOT / "scripts/pio.sh", "run", "-j", "6", *[arg for env in envs for arg in ("-e", env)], cwd=FW)

@@ -1,6 +1,17 @@
 #!/bin/bash
 set -euo pipefail
 
+# PlatformIO runs git init for pinned dependencies such as JPEGDEC and
+# AnimatedGIF. Supply a default in this process only, keeping the caller's
+# branch preference and any existing command-scope Git configuration.
+git config --get init.defaultBranch >/dev/null || {
+  if [[ $? == 1 ]]; then
+    index="${GIT_CONFIG_COUNT:-0}"
+    export "GIT_CONFIG_KEY_${index}=init.defaultBranch" "GIT_CONFIG_VALUE_${index}=main"
+    export GIT_CONFIG_COUNT="$((10#$index + 1))"
+  fi
+}
+
 if [[ -n "${PLATFORMIO_BIN:-}" ]]; then
   exec "${PLATFORMIO_BIN}" "$@"
 fi

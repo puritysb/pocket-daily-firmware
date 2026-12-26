@@ -75,7 +75,7 @@ jobs:
       # previous toolchain in the restored cache and the check exits with 127.
       - name: Install PlatformIO packages
         run: |
-          pio pkg install -e default
+          ./scripts/pio.sh pkg install -e default
           python scripts/patch_pio_scons.py "$HOME/.platformio/platforms/espressif32/platform.json"
 
       # Match PlatformIO's 2.11 baseline, but build a native executable instead
@@ -155,7 +155,7 @@ jobs:
 
       - name: Align installed SCons metadata
         run: |
-          pio pkg install -e "${{ matrix.environment }}"
+          ./scripts/pio.sh pkg install -e "${{ matrix.environment }}"
           python scripts/patch_pio_scons.py "$HOME/.platformio/platforms/espressif32/platform.json"
 
       - name: Build Pocket Daily Firmware
@@ -269,7 +269,7 @@ jobs:
           python3 -m unittest discover -s scripts -p test_sync_upstream.py
           python3 -m unittest discover -s scripts -p test_patch_storage_sdk.py
           python3 -m unittest discover -s scripts -p test_patch_pio_scons.py
-          python3 -m unittest discover -s scripts -p test_simulator_build.py
+          python3 -m unittest discover -s scripts -p test_pio_wrapper.py
           python3 -m unittest discover -s scripts -p test_sync_routes.py
           python3 -m unittest discover -s scripts -p test_heap_log_summary.py
           python3 -m unittest discover -s scripts -p test_build_host_apple.py
