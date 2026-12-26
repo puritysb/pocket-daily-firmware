@@ -7,7 +7,6 @@ protocol pass still requires independent captured-frame review.
 """
 import argparse
 from contextlib import redirect_stdout
-import hashlib
 import io
 import json
 import os
@@ -15,7 +14,6 @@ from pathlib import Path
 import re
 import struct
 import sys
-import time
 import urllib.error
 import xml.etree.ElementTree as ET
 import zipfile

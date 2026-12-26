@@ -174,7 +174,6 @@ class TrialCLI(unittest.TestCase):
         with self.assertRaises(ValueError):trial.checked(path)
 
     def test_transfer_fixture_cleanup_unknown_delete_is_single_shot(self):
-        import dev_trial_transfer as ft
         self.plan_args.surface='file-transfer';self.plan_args.seconds=600;self.plan_args.output=self.root/'cleanup-ft'
         trial.plan(self.plan_args);path=self.plan_args.output/'plan.private.json';p,_=trial.checked(path)
         terminal=dict(present=True,run=p['run'],phase=4,failure=0,trialSHA256=p['imageSHA256'],surface='file-transfer')

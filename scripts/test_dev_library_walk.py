@@ -1,7 +1,6 @@
 """Offline only: synthetic EPUB, private temporary files and injected transport."""
 import copy
 import io
-import json
 from pathlib import Path
 import struct
 import tempfile

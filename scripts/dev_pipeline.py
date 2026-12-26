@@ -94,15 +94,15 @@ def check_ble_continuity(reading, run):
     if (reading.get('transport') != 'bluetooth' or len(cycles) != len(BLE_CONTINUITY_LEGS)
             or any(c.get('transport') != 'bluetooth' for c in reading.get('cases', []))):
         raise RuntimeError('missing Bluetooth-only reading exchange evidence')
-    for index, (cycle, (leg, armed, offers)) in enumerate(zip(cycles, BLE_CONTINUITY_LEGS)):
-        reader = cycle.get('reader', {})
+    for index, (observation, (leg, armed, offers)) in enumerate(zip(cycles, BLE_CONTINUITY_LEGS)):
+        reader = observation.get('reader', {})
         expected_run = (run + 20 + 100 + index + 1) % (2 ** 32)
-        if (cycle.get('leg') != leg or cycle.get('armed') is not armed or cycle.get('run') != expected_run
+        if (observation.get('leg') != leg or observation.get('armed') is not armed or observation.get('run') != expected_run
                 or reader.get('run') != expected_run or reader.get('state') != 3
                 or reader.get('close') != 'app-wifi' or reader.get('fromWifi') is not True
                 or reader.get('gate') != 'open' or reader.get('offers') != offers
                 or (reader.get('lists', 0) < 1 if armed else reader.get('lists') != 0)
-                or (armed and cycle.get('sent') != offers)
+                or (armed and observation.get('sent') != offers)
                 or reader.get('minFree', 0) <= 50 * 1024 or reader.get('minBlock', 0) < 8 * 1024):
             raise RuntimeError('Bluetooth reading exchange evidence failed for ' + leg)
 
@@ -165,13 +165,13 @@ def check_x4_sleep(record):
     homes = ['quiet', 'daily', 'study', 'vocabulary', 'quiet', 'daily', 'study']
     sleeps = ['quiet', 'daily', 'study', 'quiet', 'quiet', 'daily', 'study']
     for i, case in enumerate(cases):
-        cycle = case.get('cycle', {})
+        sleep_cycle = case.get('cycle', {})
         if (case.get('home') != homes[i] or case.get('sleep') != sleeps[i]
                 or case.get('sleepWakeIndicator') is not (i < 4) or case.get('index') != i or case.get('run') != run + i + 1 or case.get('pixelDifferences') != [0, 0, 0]
-                or case.get('settingsRetained') is not True or cycle.get('run') != run + i + 1
-                or cycle.get('timerArmed') is not True or cycle.get('timerWake') is not True
-                or cycle.get('usbPower') is not True or cycle.get('state') != 3 or cycle.get('returnMode') != 3
-                or cycle.get('returnedHomeRun') != run + i + 1 or cycle.get('wakeCaptureRun') != run + i + 1 or cycle.get('wakeSkipped') is not False
+                or case.get('settingsRetained') is not True or sleep_cycle.get('run') != run + i + 1
+                or sleep_cycle.get('timerArmed') is not True or sleep_cycle.get('timerWake') is not True
+                or sleep_cycle.get('usbPower') is not True or sleep_cycle.get('state') != 3 or sleep_cycle.get('returnMode') != 3
+                or sleep_cycle.get('returnedHomeRun') != run + i + 1 or sleep_cycle.get('wakeCaptureRun') != run + i + 1 or sleep_cycle.get('wakeSkipped') is not False
                 or case.get('wakePixels', 0) <= 100):
             raise RuntimeError('invalid actual X4 deep-sleep/cue/preview retention evidence')
     expected = [f'actual-{i}-{name}' for i in range(7) for name in ('home', 'home-preview', 'sleep', 'sleep-preview', 'returned-home', 'returned-home-preview', 'wake')]
