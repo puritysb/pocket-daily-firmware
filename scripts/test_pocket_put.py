@@ -37,6 +37,20 @@ class RecoveryTests(unittest.TestCase):
         self.status = {"deviceID": "test-reader", "uploadStreamPort": 82,
                        "uploadStreamResume": True, "uploadStreamWindow": 4096}
 
+    def test_rejected_requests_close_the_response_without_retry(self):
+        status = dict(self.status, version="old")
+        for operation, args in [(put.wait_for_reader, ("reader", 0)),
+                                (put.commit, ("reader", "/stage", "/target", b"abc")),
+                                (put.flash_developer_image, ("reader", status, "new"))]:
+            with self.subTest(operation=operation.__name__):
+                body = io.BytesIO(b"busy")
+                error = put.urllib.error.HTTPError("url", 409, "busy", {}, body)
+                with patch.object(put.urllib.request, "urlopen", side_effect=error) as request:
+                    with self.assertRaisesRegex(put.ProtocolError, "HTTP 409"):
+                        operation(*args)
+                self.assertEqual(request.call_count, 1)
+                self.assertTrue(body.closed)
+
     def test_retry_preserves_identity_and_staging(self):
         with patch.object(put, "wait_for_reader", return_value=self.status) as status, \
                 patch.object(put, "upload_once", side_effect=[ConnectionError(), None]) as upload, \

@@ -55,6 +55,7 @@ def wait_for_reader(host, wait_seconds, expected_id=None):
                 raise ProtocolError("reader does not advertise a valid uploadStreamPort")
             return status
         except urllib.error.HTTPError as error:
+            error.close()
             raise ProtocolError(f"status rejected: HTTP {error.code}") from error
         except (ValueError, UnicodeDecodeError) as error:
             raise ProtocolError("malformed status response") from error
@@ -198,6 +199,7 @@ def commit(host, staging_path, target_path, data):
                     or result["crc32"].upper() != crc):
                 raise ProtocolError("commit size/CRC mismatch")
     except urllib.error.HTTPError as error:
+        error.close()
         raise ProtocolError(f"commit rejected: HTTP {error.code}") from error
     except (OSError, urllib.error.URLError, ValueError) as error:
         raise ProtocolError("commit outcome unknown; inspect target before retrying") from error
@@ -214,6 +216,7 @@ def flash_developer_image(host, previous_status, expected_version, timeout=120):
         with urllib.request.urlopen(request, timeout=15) as response:
             response.read(256)
     except urllib.error.HTTPError as error:
+        error.close()
         raise ProtocolError(f"dev flash rejected: HTTP {error.code}; production firmware has no dev endpoint") from error
     except (OSError, urllib.error.URLError):
         print("flash response lost; checking boot version without repeating the flash request", flush=True)

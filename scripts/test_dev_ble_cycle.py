@@ -58,11 +58,24 @@ class CycleChecks(unittest.TestCase):
         self.assertEqual(request.call_count, 1)
 
     def test_http_rejection_is_terminal(self):
-        error = cycle.urllib.error.HTTPError("url", 409, "busy", {}, io.BytesIO())
+        body = io.BytesIO(b"busy")
+        error = cycle.urllib.error.HTTPError("url", 409, "busy", {}, body)
         with patch.object(cycle.urllib.request, "urlopen", side_effect=error) as request:
             with self.assertRaises(cycle.pocket_put.ProtocolError):
                 cycle.start_cycle("reader", 123)
         self.assertEqual(request.call_count, 1)
+        self.assertTrue(body.closed)
+
+    def test_poll_closes_404_before_continuing(self):
+        status = {"deviceID": "test", "version": "dev-a"}
+        body = io.BytesIO(b"pending")
+        missing = cycle.urllib.error.HTTPError("url", 404, "pending", {}, body)
+        with patch.object(cycle.urllib.request, "urlopen", side_effect=[
+                missing, io.BytesIO(b'{"deviceID":"test","version":"dev-a"}'),
+                io.BytesIO(b'{"run":13,"state":3}')]), patch.object(cycle.time, "sleep"):
+            _, actual, _ = cycle.wait_cycle("reader", "test", "dev-a", 13, 30)
+        self.assertEqual(actual, status)
+        self.assertTrue(body.closed)
 
     def test_old_completed_record_does_not_satisfy_new_run(self):
         status = {"deviceID": "test", "version": "dev-a"}

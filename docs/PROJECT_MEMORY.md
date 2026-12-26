@@ -371,12 +371,13 @@ defer the base (`displayGrayscaleBase`) and mark book pages
 
 - Host tests: `cmake -S test -B build/host-tests && cmake --build
   build/host-tests && ctest --test-dir build/host-tests`.
-- Strict analysis uses cppcheck 2.11. CI builds it natively (upstream commit
-  `f156b1ec`) because espressif32 55.03.311 reinstalls an incompatible
-  tool-cppcheck; locally `build/native-cppcheck` with
-  `pio check -c build/native-check.ini`.
-- Local `bin/clang-format-fix` (LLVM 23) wraps long literals differently from
-  CI's LLVM 21; expect CI diffs for new files with long literals.
+- CI checks compiler warnings in both host and firmware builds. Run
+  `scripts/ci_local.sh` with clang-format 21.1.8 and native cppcheck 2.11
+  (`build/native-cppcheck/cppcheck`, upstream `f156b1ec`). The adapter in
+  `scripts/check_firmware.py` preserves PlatformIO's strict diagnostics.
+- ZIP lookups, batch size queries and enumeration share bounded header reads.
+  Page cache transfers fail on short reads or writes. The binary layouts
+  remain unchanged (book 128, section 144).
 - macOS Local Network privacy can block Homebrew and `/usr/bin/python3` LAN
   access while `/usr/bin/curl` works; an empty Python scan is not evidence that
   the reader is absent.

@@ -22,8 +22,12 @@ import pocket_put
 
 
 def get_json(host, path, timeout=3):
-    with urllib.request.urlopen(f"http://{host}{path}", timeout=timeout) as response:
-        return json.load(response)
+    try:
+        with urllib.request.urlopen(f"http://{host}{path}", timeout=timeout) as response:
+            return json.load(response)
+    except urllib.error.HTTPError as error:
+        error.close()
+        raise
 
 
 def verify_identity(status, identity, version=None):
@@ -65,6 +69,7 @@ def start_cycle(host, run, timer_sleep=False, standby=False):
                 raise pocket_put.ProtocolError("cycle request was not accepted")
             response.read(256)
     except urllib.error.HTTPError as error:
+        error.close()
         raise pocket_put.ProtocolError(f"cycle rejected: HTTP {error.code}") from error
     except (OSError, urllib.error.URLError):
         print("cycle reply lost; observing the same run without repeating POST", flush=True)

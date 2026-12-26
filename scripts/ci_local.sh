@@ -69,7 +69,13 @@ python3 -m unittest discover -s scripts -p 'test_*.py'
 step "host tests"
 cmake -S test -B build/host-tests -DCMAKE_BUILD_TYPE=Release >"$LOGS/cmake.log"
 cmake --build build/host-tests >"$LOGS/host-build.log" 2>&1 || { tail -40 "$LOGS/host-build.log"; exit 1; }
-ctest --test-dir build/host-tests --output-on-failure -j 8 | tail -3
+if grep 'warning:' "$LOGS/host-build.log"; then
+  echo "Host build emitted compiler warnings" >&2
+  exit 1
+fi
+ctest --test-dir build/host-tests --output-on-failure -j 8 >"$LOGS/host-tests.log" 2>&1 ||
+  { tail -60 "$LOGS/host-tests.log"; exit 1; }
+tail -3 "$LOGS/host-tests.log"
 
 if [[ "$BUILD" -eq 1 ]]; then
   for env in default gh_release; do
