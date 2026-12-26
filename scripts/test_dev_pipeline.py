@@ -1,5 +1,7 @@
-import json
+import contextlib
 import hashlib
+import io
+import json
 import plistlib
 from pathlib import Path
 import subprocess
@@ -839,7 +841,6 @@ class InstallOnlyTest(unittest.TestCase):
             ['--checks'], ['--build-firmware', 'default'], ['--ios-device', 'offline'],
             ['--ios-simulator', 'offline'], ['--x4-settings'], ['--cycles', '2'],
             ['--screen-suite'], ['--continuity-suite']]]
-        import contextlib, io
         for argv in argv_sets:
             with self.subTest(argv=argv), patch.object(sys, 'argv', ['dev_pipeline.py'] + argv), \
                  patch.object(pipeline, 'exclusive') as lock, \
@@ -999,9 +1000,15 @@ class X4ContinuityTest(unittest.TestCase):
         self.assertIsNone(pipeline.x4_continuity_argument_error(self.args(root,x4_continuity=False,flash=True)))
 
     def test_invalid_cli_and_run_refuse_before_lock_or_io(self):
-        with patch.object(sys,'argv',['dev_pipeline.py','run','--x4-continuity','--flash','--firmware','/unused']), \
-             patch.object(pipeline,'exclusive',side_effect=AssertionError('no lock')):
-            with self.assertRaises(SystemExit):pipeline.main()
+        argv = ['dev_pipeline.py', 'run', '--x4-continuity', '--flash', '--firmware', '/unused']
+        with patch.object(sys, 'argv', argv), \
+             patch.object(pipeline, 'exclusive', side_effect=AssertionError('no lock')), \
+             patch.object(pipeline.os, 'umask'), patch.dict(pipeline.os.environ, {}, clear=True), \
+             contextlib.redirect_stderr(io.StringIO()) as errors:
+            with self.assertRaises(SystemExit) as failure:
+                pipeline.main()
+        self.assertEqual(failure.exception.code, 2)
+        self.assertIn('error: --x4-continuity is a standalone Mac/X4 HTTP scenario', errors.getvalue())
         with patch.object(pipeline,'require_companion_stopped',side_effect=AssertionError('no process IO')):
             with self.assertRaises(ValueError):pipeline.run(self.args(Path('/unused'),flash=True),{},None)
 
