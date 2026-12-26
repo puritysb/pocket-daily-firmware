@@ -148,18 +148,15 @@ static bool unpackHangul(HalFile& file) {
   if (!buffer || !reader.init(true)) return false;
   reader.setSource(compressed, sizeof(compressed));
   size_t written = 0;
-  uint32_t a = 1, b = 0;
+  StarterFont::Adler32 adler;
   while (true) {
     size_t count = 0;
     const auto status = reader.readAtMost(buffer.get(), block, &count);
     if (status == InflateStatus::Error || count > size - written || file.write(buffer.get(), count) != count)
       return false;
-    for (size_t i = 0; i < count; ++i) {
-      a = (a + buffer[i]) % 65521;
-      b = (b + a) % 65521;
-    }
+    adler.update(buffer.get(), count);
     written += count;
-    if (status == InflateStatus::Done) return written == size && ((b << 16) | a) == checksum;
+    if (status == InflateStatus::Done) return written == size && adler.value() == checksum;
     if (!count) return false;
   }
 }

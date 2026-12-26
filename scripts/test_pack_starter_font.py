@@ -47,8 +47,12 @@ class StarterFontTest(unittest.TestCase):
 #include <cstdio>
 struct Output {
   bool fail = false;
+  bool discard = false;
+  size_t written = 0;
   size_t write(const uint8_t *p, size_t n) {
-    return fail ? n-1 : fwrite(p, 1, n, stdout);
+    if (fail) return n - 1;
+    written += n;
+    return discard ? n : fwrite(p, 1, n, stdout);
   }
 };
 int main() {
@@ -60,6 +64,14 @@ int main() {
   out.fail = false;
   if (unpack(out, compressed, 1)) return 3;
   if (unpack(out, compressed, 2)) return 4;
+  // Valid deflate stream with exactly one altered byte in the last block.
+  // It must pass all length checks and fail the final checksum.
+  static uint8_t other[sizeof(compressed) * 2];
+  const auto length = fread(other, 1, sizeof(other), stdin);
+  out.discard = true;
+  out.written = 0;
+  if (unpack(out, other, length)) return 5;
+  if (out.written != StarterFont::size) return 6;
   return 0;
 }
 """)
@@ -70,7 +82,8 @@ int main() {
             subprocess.run(["c++", "-std=c++20", *flags, link, "-Ilib/InflateReader", "-I", root / BOOT,
                             root / "main.cpp", root / "inflate.o", "lib/InflateReader/InflateReader.cpp",
                             "-o", root / "decode"], check=True, cwd=ROOT)
-            self.assertEqual(subprocess.check_output([root / "decode"]), data)
+            damaged = data[:-1] + bytes([data[-1] ^ 1])
+            self.assertEqual(subprocess.check_output([root / "decode"], input=font.pack(damaged)), data)
             self.assertLess(len(font.pack(data)), len(data) * 0.6)
 
     def test_empty(self):
