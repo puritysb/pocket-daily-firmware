@@ -90,12 +90,20 @@ jobs:
 
       - name: Build native cppcheck
         run: |
-          # Only the pinned analyzer itself uses Clang and its upstream
-          # multichar tokens. Its generated tokenlist binds an unused lambdaEnd.
-          # The firmware analysis below and GCC host tests keep their own flags.
+          # Cppcheck 2.11 generates matchers even for the disabled CHECK_INTERNAL
+          # checks. Keep the exceptions local to its four translation units.
+          # The project builds and PlatformIO analysis use independent flags.
           make -C build/cppcheck-source -j2 MATCHCOMPILER=yes CXX=clang++ \
-            CXXFLAGS="-O2 -DNDEBUG -Wall -Wno-sign-compare -Wno-multichar" \
-            --eval='build/tokenlist.o: override CXXFLAGS += -Wno-unused-but-set-variable'
+            CXXFLAGS="-O2 -DNDEBUG -Wall -Werror -Wno-sign-compare -Wno-multichar" \
+            -f Makefile -f - <<'FLAGS'
+          build/checkinternal.o: override CXXFLAGS += -Wno-unused-function
+          # Both diag() calls must register their operands, even if the first returns false.
+          build/checkcondition.o: override CXXFLAGS += -Wno-bitwise-instead-of-logical
+          # Only the optional HAVE_RULES code reads mSimplify.
+          build/cppcheck.o: override CXXFLAGS += -Wno-unused-private-field
+          # The lambda capture check binds lambdaEnd but only tests for null.
+          build/tokenlist.o: override CXXFLAGS += -Wno-unused-but-set-variable
+          FLAGS
           build/cppcheck-source/cppcheck --version
 
       # The adapter changes only the analyzer executable in PlatformIO's
