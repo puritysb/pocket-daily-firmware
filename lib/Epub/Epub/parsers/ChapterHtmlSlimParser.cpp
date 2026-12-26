@@ -1461,9 +1461,10 @@ void XMLCALL ChapterHtmlSlimParser::startElement(void* userData, const XML_Char*
       self->insideFootnoteLink = true;
       self->footnoteLinkDepth = self->depth;
       self->currentFootnoteLinkId = self->currentTextBlock ? self->currentTextBlock->addLinkTarget(href) : 0;
-      self->currentFootnote.href[0] = '\0';
+      // Page caches store the full arrays, including bytes past the terminators.
+      memset(self->currentFootnote.href, 0, sizeof(self->currentFootnote.href));
+      memset(self->currentFootnote.number, 0, sizeof(self->currentFootnote.number));
       if (self->currentFootnoteLinkId != 0) strcpy(self->currentFootnote.href, href);
-      self->currentFootnote.number[0] = '\0';
       self->currentFootnoteLinkTextLen = 0;
 
       // Apply underline style to visually indicate the link.
@@ -2100,14 +2101,9 @@ void XMLCALL ChapterHtmlSlimParser::endElement(void* userData, const XML_Char* n
   // Closing a footnote link — create entry from collected text and href
   if (self->insideFootnoteLink && self->depth == self->footnoteLinkDepth) {
     if (self->currentFootnote.number[0] != '\0' && self->currentFootnote.href[0] != '\0') {
-      FootnoteEntry entry;
-      strncpy(entry.number, self->currentFootnote.number, sizeof(entry.number) - 1);
-      entry.number[sizeof(entry.number) - 1] = '\0';
-      strncpy(entry.href, self->currentFootnote.href, sizeof(entry.href) - 1);
-      entry.href[sizeof(entry.href) - 1] = '\0';
-      int wordIndex =
+      const int wordIndex =
           self->wordsExtractedInBlock + (self->currentTextBlock ? static_cast<int>(self->currentTextBlock->size()) : 0);
-      self->pendingFootnotes.push_back({wordIndex, entry});
+      self->pendingFootnotes.emplace_back(wordIndex, self->currentFootnote);
     }
     self->insideFootnoteLink = false;
     self->currentFootnoteLinkId = 0;

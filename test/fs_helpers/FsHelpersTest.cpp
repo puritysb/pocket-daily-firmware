@@ -55,9 +55,9 @@ TEST(SanitizePathComponentForFat32, KeepsTitleThatFits) {
 // end the copy partway through a Cyrillic letter.
 TEST(SanitizePathComponentForFat32, DropsLetterCutOffByCaller) {
   char title[64];
-  snprintf(title, sizeof(title), "%s", kTitle2103);
+  snprintf(title, sizeof(title), "%.*s", static_cast<int>(sizeof(title) - 1), kTitle2103);
   EXPECT_EQ(sanitize(title), "Богиня-глюкозы.-Нормализуйте-уров");
-  snprintf(title, sizeof(title), "%s", kTitle2199);
+  snprintf(title, sizeof(title), "%.*s", static_cast<int>(sizeof(title) - 1), kTitle2199);
   EXPECT_EQ(sanitize(title), "Вглядываясь-в-солнце.-Жизнь-без-ст");
 }
 

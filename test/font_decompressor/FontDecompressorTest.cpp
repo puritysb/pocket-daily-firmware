@@ -57,7 +57,9 @@ TEST(FontDecompressor, CompactCompressedGlyphsUseTheLookupIndex) {
   const uint8_t expected[][2] = {{0x22, 0x80}, {0x33, 0xC0}};
   for (int pass = 0; pass < 2; pass++) {
     // Pass 0 decompresses through the hot group; pass 1 reads the page buffer.
-    if (pass == 1) ASSERT_EQ(fd.prewarmCache(&builtinData, "BC"), 0);
+    if (pass == 1) {
+      ASSERT_EQ(fd.prewarmCache(&builtinData, "BC"), 0);
+    }
     for (uint32_t i = 0; i < 2; i++) {
       EpdGlyph scratch;
       uint32_t idx = 0;

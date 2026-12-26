@@ -143,8 +143,6 @@ class ZipFileTest : public ::testing::Test {
   void install(ZipBuilder& builder) {
     std::vector<uint8_t> bytes = builder.build();
     centralDirOffset = builder.centralDirOffset;
-    // the end-of-central-directory record is the last 22 bytes
-    endOfDirectoryOffset = static_cast<uint32_t>(bytes.size()) - 22;
     Storage.setFile(path, std::move(bytes));
   }
 
@@ -173,7 +171,6 @@ class ZipFileTest : public ::testing::Test {
   }
 
   uint32_t centralDirOffset = 0;
-  uint32_t endOfDirectoryOffset = 0;
 };
 
 TEST_F(ZipFileTest, ReportsSizesForStoredAndDeflatedEntries) {
@@ -261,9 +258,9 @@ TEST_F(ZipFileTest, AlternatingLookupsWrapAroundTheDirectoryCursor) {
   EXPECT_EQ(sizeOf(zip, "four"), 4u);
   HalFile::readOffsets.clear();
   EXPECT_EQ(sizeOf(zip, "one"), 1u);
-  // The scan resumed after "four", hit the end record, and only then wrapped.
+  // The known directory boundary allows wrapping without reading the end record again.
   ASSERT_FALSE(HalFile::readOffsets.empty());
-  EXPECT_EQ(HalFile::readOffsets.front(), endOfDirectoryOffset);
+  EXPECT_EQ(HalFile::readOffsets.front(), centralDirOffset);
   EXPECT_EQ(sizeOf(zip, "three"), 3u);
   EXPECT_EQ(sizeOf(zip, "two"), 2u);
   EXPECT_EQ(sizeOf(zip, "four"), 4u);
@@ -319,6 +316,61 @@ TEST_F(ZipFileTest, PreloadedDirectoryServesLookupsWithoutOpeningTheArchive) {
   EXPECT_EQ(sizeOf(zip, "a.txt"), 4u);
   EXPECT_EQ(sizeOf(zip, "b.txt"), 2u);
   EXPECT_EQ(Storage.openCount, opensAfterPreload);
+}
+
+TEST_F(ZipFileTest, InvalidDirectoryLengthsCannotPublishAnEntryOrReturnItsSize) {
+  ZipBuilder builder;
+  builder.addStored("a.txt", "hello");
+  const auto original = builder.build();
+  for (const size_t field : {28U, 30U, 32U}) {
+    SCOPED_TRACE(field);
+    auto bytes = original;
+    // Extend the name, extra data or comment one byte into the end record.
+    ++bytes.at(builder.centralDirOffset + field);
+    Storage.setFile(path, std::move(bytes));
+    ZipFile zip(path);
+    unsigned visits = 0;
+    EXPECT_FALSE(zip.enumerateFilePaths([&](std::string_view) { ++visits; }));
+    EXPECT_EQ(visits, 0U);
+    EXPECT_FALSE(zip.loadAllFileStatSlims());
+    size_t size = 123;
+    EXPECT_FALSE(zip.getInflatedFileSize("a.txt", &size));
+    EXPECT_EQ(size, 123U);
+    std::deque<ZipFile::SizeTarget> targets = {{ZipFile::fnvHash64("a.txt", 5), 5, 0}};
+    std::deque<uint32_t> sizes = {77};
+    EXPECT_EQ(zip.fillUncompressedSizes(targets, sizes), 0);
+    EXPECT_EQ(sizes.front(), 77U);
+  }
+}
+
+TEST_F(ZipFileTest, TruncatedDirectoryCannotLeaveAPartialPreload) {
+  ZipBuilder builder;
+  builder.addStored("ok", "aaa").addStored("tail", "bbb");
+  auto bytes = builder.build();
+  bytes.at(builder.centralDirOffset + 46 + 2) = 0;
+  Storage.setFile(path, std::move(bytes));
+  ZipFile zip(path);
+  EXPECT_FALSE(zip.loadAllFileStatSlims());
+  HalFile::readOffsets.clear();
+  EXPECT_EQ(sizeOf(zip, "ok"), 3U);
+  EXPECT_FALSE(HalFile::readOffsets.empty());
+}
+
+TEST_F(ZipFileTest, BatchScanSkipsOversizedEntriesAndPreservesTargetOrder) {
+  ZipBuilder builder;
+  builder.addStored(std::string(256, 'x'), "skip").addStored("title", "testing", "extra", "note").addStored("b", "xy");
+  install(builder);
+  ZipFile zip(path);
+  std::deque<ZipFile::SizeTarget> targets = {{ZipFile::fnvHash64("title", 5), 5, 1},
+                                             {ZipFile::fnvHash64("b", 1), 1, 0}};
+  std::sort(targets.begin(), targets.end(), [](const auto& a, const auto& b) { return a.hash < b.hash; });
+  std::deque<uint32_t> sizes = {99, 98};
+  EXPECT_EQ(zip.fillUncompressedSizes(targets, sizes), 2);
+  EXPECT_EQ(sizes[0], 2U);
+  EXPECT_EQ(sizes[1], 7U);
+  std::vector<std::string> names;
+  ASSERT_TRUE(zip.enumerateFilePaths([&](std::string_view name) { names.emplace_back(name); }));
+  EXPECT_EQ(names, (std::vector<std::string>{"title", "b"}));
 }
 
 TEST_F(ZipFileTest, RejectsArchivesWithoutAnEndOfCentralDirectoryRecord) {

@@ -223,6 +223,7 @@ TEST_F(ZipSmallEntry, CorruptOrTruncatedSmallStreamsCannotBecomeSuccessfulPrefix
   const auto data = pattern(409);
   const auto packed = compressed(data);
   auto truncated = packed;
+  ASSERT_FALSE(truncated.empty());
   truncated.pop_back();
   auto corrupt = packed;
   corrupt[0] = static_cast<uint8_t>((corrupt[0] & ~6) | 6);  // Reserved deflate block type.

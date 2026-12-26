@@ -693,6 +693,7 @@ void GfxRenderer::ensureSdGlyphsResident(const int fontId, const char* text, con
 static inline void rotateCoordinates(const GfxRenderer::Orientation orientation, const int x, const int y, int* phyX,
                                      int* phyY, const uint16_t panelWidth, const uint16_t panelHeight) {
   switch (orientation) {
+    default:  // Match the portrait fallback in getScreenWidth() and getScreenHeight().
     case GfxRenderer::Portrait: {
       // Logical portrait (480x800) → panel (800x480)
       // Rotation: 90 degrees clockwise

@@ -311,9 +311,7 @@ bool TextBlock::serialize(HalFile& file) const {
   // Word data: scalars, then the arena verbatim -- its in-memory layout is
   // exactly the on-disk layout (see TextBlock.h), so one write covers all
   // per-word arrays and the text blob.
-  serialization::writePod(file, numWords);
-  serialization::writePod(file, static_cast<uint8_t>(focusPresent ? 1 : 0));
-  serialization::writePod(file, textBytes);
+  if (!serialization::tryWritePods(file, numWords, static_cast<uint8_t>(focusPresent ? 1 : 0), textBytes)) return false;
   if (numWords > 0) {
     const size_t size = arenaSize(numWords, focusPresent, textBytes);
     if (file.write(arena.get(), size) != size) {
@@ -324,36 +322,26 @@ bool TextBlock::serialize(HalFile& file) const {
 
   // Ruby text data
   for (size_t i = 0; i < numWords; i++) {
-    serialization::writeString(file, (i < rubyTexts.size()) ? rubyTexts[i] : std::string());
+    if (i < rubyTexts.size()) {
+      if (!serialization::tryWriteString(file, rubyTexts[i])) return false;
+    } else if (!serialization::tryWritePod(file, uint32_t{0})) {
+      return false;
+    }
   }
 
   // Style (alignment + margins/padding/indent)
-  serialization::writePod(file, blockStyle.alignment);
-  serialization::writePod(file, blockStyle.textAlignDefined);
-  serialization::writePod(file, blockStyle.marginTop);
-  serialization::writePod(file, blockStyle.marginBottom);
-  serialization::writePod(file, blockStyle.marginLeft);
-  serialization::writePod(file, blockStyle.marginRight);
-  serialization::writePod(file, blockStyle.paddingTop);
-  serialization::writePod(file, blockStyle.paddingBottom);
-  serialization::writePod(file, blockStyle.paddingLeft);
-  serialization::writePod(file, blockStyle.paddingRight);
-  serialization::writePod(file, blockStyle.textIndent);
-  serialization::writePod(file, blockStyle.textIndentDefined);
-  serialization::writePod(file, blockStyle.isRtl);
-  serialization::writePod(file, blockStyle.directionDefined);
-  serialization::writePod(file, blockStyle.characterSpacing);
-
-  return true;
+  return serialization::tryWritePods(file, blockStyle.alignment, blockStyle.textAlignDefined, blockStyle.marginTop,
+                                     blockStyle.marginBottom, blockStyle.marginLeft, blockStyle.marginRight,
+                                     blockStyle.paddingTop, blockStyle.paddingBottom, blockStyle.paddingLeft,
+                                     blockStyle.paddingRight, blockStyle.textIndent, blockStyle.textIndentDefined,
+                                     blockStyle.isRtl, blockStyle.directionDefined, blockStyle.characterSpacing);
 }
 
 std::unique_ptr<TextBlock> TextBlock::deserialize(HalFile& file) {
   uint16_t wc;
   uint8_t hasFocus;
   uint16_t textBytes;
-  serialization::readPod(file, wc);
-  serialization::readPod(file, hasFocus);
-  serialization::readPod(file, textBytes);
+  if (!serialization::tryReadPods(file, wc, hasFocus, textBytes)) return nullptr;
 
   // Sanity checks: cap the arena allocation and reject impossible geometry
   // (every word carries at least its NUL terminator).
@@ -417,7 +405,7 @@ std::unique_ptr<TextBlock> TextBlock::deserialize(HalFile& file) {
   // overwrites every byte, so a moved-from value carries nothing into the next iteration.
   std::string scratch;
   for (uint16_t i = 0; i < wc; i++) {
-    serialization::readString(file, scratch);
+    if (!serialization::tryReadString(file, scratch, scratch.max_size())) return nullptr;
     if (scratch.empty()) continue;
     if (block->rubyTexts.empty()) {
       block->rubyTexts.resize(wc);
@@ -427,21 +415,12 @@ std::unique_ptr<TextBlock> TextBlock::deserialize(HalFile& file) {
 
   // Style (alignment + margins/padding/indent)
   BlockStyle& blockStyle = block->blockStyle;
-  serialization::readPod(file, blockStyle.alignment);
-  serialization::readPod(file, blockStyle.textAlignDefined);
-  serialization::readPod(file, blockStyle.marginTop);
-  serialization::readPod(file, blockStyle.marginBottom);
-  serialization::readPod(file, blockStyle.marginLeft);
-  serialization::readPod(file, blockStyle.marginRight);
-  serialization::readPod(file, blockStyle.paddingTop);
-  serialization::readPod(file, blockStyle.paddingBottom);
-  serialization::readPod(file, blockStyle.paddingLeft);
-  serialization::readPod(file, blockStyle.paddingRight);
-  serialization::readPod(file, blockStyle.textIndent);
-  serialization::readPod(file, blockStyle.textIndentDefined);
-  serialization::readPod(file, blockStyle.isRtl);
-  serialization::readPod(file, blockStyle.directionDefined);
-  serialization::readPod(file, blockStyle.characterSpacing);
+  if (!serialization::tryReadPods(file, blockStyle.alignment, blockStyle.textAlignDefined, blockStyle.marginTop,
+                                  blockStyle.marginBottom, blockStyle.marginLeft, blockStyle.marginRight,
+                                  blockStyle.paddingTop, blockStyle.paddingBottom, blockStyle.paddingLeft,
+                                  blockStyle.paddingRight, blockStyle.textIndent, blockStyle.textIndentDefined,
+                                  blockStyle.isRtl, blockStyle.directionDefined, blockStyle.characterSpacing))
+    return nullptr;
 
   return block;
 }

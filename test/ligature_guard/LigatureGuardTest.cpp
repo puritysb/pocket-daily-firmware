@@ -32,7 +32,7 @@ const EpdLigaturePair kPairs[] = {
 };
 
 EpdFont makeFont(EpdFontData& data) {
-  std::memset(&data, 0, sizeof(data));
+  data = {};
   data.ligaturePairs = kPairs;
   data.ligaturePairCount = sizeof(kPairs) / sizeof(kPairs[0]);
   return EpdFont(&data);

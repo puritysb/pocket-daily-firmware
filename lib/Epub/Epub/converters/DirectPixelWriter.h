@@ -210,11 +210,11 @@ struct DirectPixelWriter {
 // columns. This path only runs during the single decode that populates the
 // cache, never on the screen render hot path, so the checks are cheap.
 struct DirectCacheWriter {
-  uint8_t* buffer;
-  int bytesPerRow;
-  int bandRows;
-  int originX;
-  uint8_t* rowPtr;  // Pre-computed for current row; nullptr if row is out of band
+  uint8_t* buffer = nullptr;
+  int bytesPerRow = 0;
+  int bandRows = 0;
+  int originX = 0;
+  uint8_t* rowPtr = nullptr;  // Pre-computed for current row; nullptr if row is out of band
 
   void init(uint8_t* cacheBuffer, int cacheBytesPerRow, int cacheBandRows, int cacheOriginX) {
     buffer = cacheBuffer;

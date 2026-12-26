@@ -326,9 +326,17 @@ std::string authorKey(const std::string_view author) {
   // "Herbert Wells"), so they must not change the key.
   size_t kept = 0;
   for (size_t i = 0; i < count; i++) {
-    if (!isSingleCodepoint(tokens[i])) tokens[kept++] = tokens[i];
+    const auto token = tokens[i];
+    if (isSingleCodepoint(token)) continue;
+    // Insert into the sorted prefix in place. There are at most twelve tokens.
+    size_t pos = kept;
+    while (pos && token < tokens[pos - 1]) {
+      tokens[pos] = tokens[pos - 1];
+      --pos;
+    }
+    tokens[pos] = token;
+    ++kept;
   }
-  std::sort(tokens, tokens + kept);
 
   std::string key;
   for (size_t i = 0; i < kept; i++) {

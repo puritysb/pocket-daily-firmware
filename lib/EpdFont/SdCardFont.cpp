@@ -137,7 +137,7 @@ void SdCardFont::freeStyleMiniData(PerStyle& s) {
   s.miniIntervalCount = 0;
   s.miniGlyphCount = 0;
   freeStyleMiniKern(s);
-  memset(&s.miniData, 0, sizeof(s.miniData));
+  s.miniData = {};
   s.epdFont.data = &s.stubData;
 }
 
@@ -825,7 +825,7 @@ bool SdCardFont::load(const char* path, LoadMode mode, void (*progress)()) {
     }
 
     // Initialize stub data
-    memset(&s.stubData, 0, sizeof(s.stubData));
+    s.stubData = {};
     s.stubData.advanceY = s.header.advanceY;
     s.stubData.ascender = s.header.ascender;
     s.stubData.descender = s.header.descender;
@@ -1281,7 +1281,7 @@ int SdCardFont::prewarmStyle(uint8_t styleIdx, const uint32_t* codepoints, uint3
   }
 
   // Populate miniData and swap
-  memset(&s.miniData, 0, sizeof(s.miniData));
+  s.miniData = {};
   s.miniData.bitmap = s.miniBitmap;
   s.miniData.glyph = s.miniGlyphs;
   s.miniData.intervals = s.miniIntervals;

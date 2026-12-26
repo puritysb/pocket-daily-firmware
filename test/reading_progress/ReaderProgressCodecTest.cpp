@@ -3,16 +3,18 @@
 #include "activities/reader/ReaderProgressCodec.h"
 
 TEST(ReaderProgressCodec, ReadsAllHistoricalFormats) {
-  const uint8_t legacy[] = {2, 0, 4, 0, 12, 0, 63};
   ReaderProgressCodec::Position p;
-  for (const size_t size : {4U, 6U, 7U}) {
+  const auto checkLegacy = [&]<size_t size>(const uint8_t (&legacy)[size]) {
     ASSERT_TRUE(ReaderProgressCodec::decode(legacy, size, p));
     EXPECT_EQ(p.spine, 2);
     EXPECT_EQ(p.page, 4);
     EXPECT_EQ(p.pageCount, size >= 6 ? 12 : 0);
     EXPECT_EQ(p.bookPercent, size == 7 ? 63 : -1);
     EXPECT_FALSE(p.visibleOffset);
-  }
+  };
+  checkLegacy({2, 0, 4, 0});
+  checkLegacy({2, 0, 4, 0, 12, 0});
+  checkLegacy({2, 0, 4, 0, 12, 0, 63});
   const uint8_t upstream[] = {2, 0, 4, 0, 12, 0, 0x78, 0x56, 0x34, 0x12};
   ASSERT_TRUE(ReaderProgressCodec::decode(upstream, sizeof(upstream), p));
   EXPECT_EQ(p.visibleOffset, 0x12345678U);

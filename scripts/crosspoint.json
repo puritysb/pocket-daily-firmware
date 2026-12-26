@@ -797,6 +797,10 @@
       "upstream": "fe2b9f4096216651798d7ff721b50f95dade375c",
       "reason": "Adopted PR #4396 diacritic stripping alongside fork CJK/article indexing."
     },
+    "lib/MiniBidi/minibidi.c": {
+      "upstream": "e2bb81279c7d8a58705e87cdc93819ac1bb824ac",
+      "reason": "Use an unsigned base for the Arabic presentation form to match ucschar. Shaping tables and offsets are unchanged."
+    },
     "lib/PngToBmpConverter/PngToBmpConverter.cpp": {
       "upstream": "566a2ca5748ebfcdd82467ad5908ef7e617c5da4",
       "reason": "Ported the 2.1.0 changes. The fork adds only fitted (uncropped) covers and an optional gray-row output for the synced cover cache."

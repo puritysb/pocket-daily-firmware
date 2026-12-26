@@ -140,8 +140,8 @@ class HalFile {
   size_t getName(char* out, const size_t size) {
     const std::string name = path.substr(path.find_last_of('/') + 1);
     if (size > 0) {
-      std::strncpy(out, name.c_str(), size);
-      out[size - 1] = '\0';
+      const size_t copied = name.copy(out, size - 1);
+      out[copied] = '\0';
     }
     return name.size();
   }

@@ -26,9 +26,12 @@ inline const char* scriptFamily(std::string_view tag) {
     auto script = tag.substr(0, tag.find_first_of("-_"));
     if (script.size() == 4) key = script;
   }
-  if (key.size() < 2 || key.size() > 4) return nullptr;
   char lower[4];
-  for (size_t i = 0; i < key.size(); ++i) lower[i] = key[i] >= 'A' && key[i] <= 'Z' ? key[i] + 32 : key[i];
+  if (key.size() < 2 || key.size() > sizeof(lower)) return nullptr;
+  for (size_t i = 0; i < sizeof(lower); ++i) {
+    if (i == key.size()) break;
+    lower[i] = key[i] >= 'A' && key[i] <= 'Z' ? key[i] + 32 : key[i];
+  }
   key = {lower, key.size()};
   for (auto& entry : entries) {
     if (key.size() == 4) {

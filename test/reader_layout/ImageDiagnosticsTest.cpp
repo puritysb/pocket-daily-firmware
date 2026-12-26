@@ -133,11 +133,18 @@ TEST(ImageDiagnostics, JsonMaximumAndTruncationUseReportedLengthWithoutOverflow)
   EXPECT_NE(output.find("\"lastExtractError\":9"), std::string::npos);
   EXPECT_EQ(output.back(), '}');
   EXPECT_EQ(output.size(), static_cast<size_t>(size));
-  std::array<char, 9> shortBuffer;
-  shortBuffer.fill('!');
-  EXPECT_EQ(formatJson(shortBuffer.data(), shortBuffer.size() - 1, &largest), size);
-  EXPECT_EQ(shortBuffer[7], '\0');
-  EXPECT_EQ(shortBuffer[8], '!');
+  // Like snprintf, every truncated write must return the required size,
+  // preserve the corresponding prefix and leave the next byte untouched.
+  std::array<char, MAX_JSON_BYTES + 1> limited;
+  for (size_t capacity = 0; capacity <= static_cast<size_t>(size) + 1; ++capacity) {
+    limited.fill('!');
+    ASSERT_EQ(formatJson(limited.data(), capacity, &largest), size);
+    ASSERT_EQ(limited[capacity], '!');
+    if (capacity) {
+      EXPECT_EQ(limited[capacity - 1], '\0');
+      EXPECT_EQ(memcmp(limited.data(), json.data(), capacity - 1), 0);
+    }
+  }
   EXPECT_EQ(formatJson(json.data(), json.size(), nullptr), 4);
   EXPECT_STREQ(json.data(), "null");
 }

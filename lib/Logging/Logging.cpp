@@ -36,8 +36,9 @@ void addToLogRingBuffer(const char* message) {
     logHead = 0;
     rtcLogMagic = LOG_RTC_MAGIC;
   }
-  strncpy(logMessages[logHead], message, MAX_ENTRY_LEN - 1);
-  logMessages[logHead][MAX_ENTRY_LEN - 1] = '\0';
+  const size_t length = strnlen(message, MAX_ENTRY_LEN - 1);
+  memcpy(logMessages[logHead], message, length);
+  memset(logMessages[logHead] + length, 0, MAX_ENTRY_LEN - length);
   logHead = (logHead + 1) % MAX_LOG_LINES;
 }
 

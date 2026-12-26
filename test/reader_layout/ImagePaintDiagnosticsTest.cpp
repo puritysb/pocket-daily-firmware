@@ -162,11 +162,18 @@ TEST(ImagePaintDiagnostics, MaximumJsonAndTruncationNeverOverrunTheAdvertisedBou
   EXPECT_EQ(std::string(json.data()).size(), static_cast<size_t>(size));
   EXPECT_NE(std::string(json.data()).find("\"firstFailureCode\":-2147483648"), std::string::npos);
   EXPECT_NE(std::string(json.data()).find("\"complete\":false"), std::string::npos);
-  std::array<char, 9> small;
-  small.fill('!');
-  EXPECT_EQ(formatJson(small.data(), 8, &s), size);
-  EXPECT_EQ(small[7], '\0');
-  EXPECT_EQ(small[8], '!');
+  // Like snprintf, every truncated write must return the required size,
+  // preserve the corresponding prefix and leave the next byte untouched.
+  std::array<char, MAX_JSON_BYTES + 1> limited;
+  for (size_t capacity = 0; capacity <= static_cast<size_t>(size) + 1; ++capacity) {
+    limited.fill('!');
+    ASSERT_EQ(formatJson(limited.data(), capacity, &s), size);
+    ASSERT_EQ(limited[capacity], '!');
+    if (capacity) {
+      EXPECT_EQ(limited[capacity - 1], '\0');
+      EXPECT_EQ(memcmp(limited.data(), json.data(), capacity - 1), 0);
+    }
+  }
   EXPECT_EQ(formatJson(json.data(), json.size(), nullptr), 4);
   EXPECT_STREQ(json.data(), "null");
 }
@@ -195,12 +202,16 @@ TEST(ImagePaintDiagnostics, PersistedNewWalkCannotDowngradeMissingPaintToLegacyC
       EXPECT_TRUE(paintEvidenceRequired(LIBRARY_ACTION_TICKET, marker, record));
       EXPECT_FALSE(paintAllowsCleanup(LIBRARY_ACTION_TICKET, marker, record, false));
       EXPECT_TRUE(paintAllowsCleanup(LIBRARY_ACTION_TICKET, marker, record, true));
-      if (marker || record) EXPECT_FALSE(paintAllowsCleanup(legacy, marker, record, false));
+      if (marker || record) {
+        EXPECT_FALSE(paintAllowsCleanup(legacy, marker, record, false));
+      }
     }
   for (uint32_t action : {0U, 1U, 2U, 3U, 7U, UINT32_MAX}) {
     EXPECT_FALSE(isWalkActionTicket(action));
     EXPECT_FALSE(paintAllowsCleanup(action, false, false, true));
-    if (action < 4) EXPECT_FALSE(paintEvidenceRequired(action, false, false));
+    if (action < 4) {
+      EXPECT_FALSE(paintEvidenceRequired(action, false, false));
+    }
   }
   EXPECT_TRUE(readyToCapture(ReaderAction::Capture, ReaderPhase::Reading));
   EXPECT_TRUE(readyToCapture(ReaderAction::Seed, ReaderPhase::Reading));

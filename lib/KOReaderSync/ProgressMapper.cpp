@@ -944,7 +944,7 @@ CrossPointPosition ProgressMapper::toCrossPoint(const std::shared_ptr<Epub>& epu
       }
       const char* anchorId = s.getCapturedAnchorId();
       if (anchorId) {
-        strncpy(result.xpathAnchorId, anchorId, sizeof(result.xpathAnchorId) - 1);
+        snprintf(result.xpathAnchorId, sizeof(result.xpathAnchorId), "%s", anchorId);
       }
       LOG_DBG("PM", "XPath ancestry(%s[%d])/text()[%d]+%d -> %.1f%% (target=%zu total=%zu p~%d li~%d anchor=%s)",
               xpathSteps[xpathStepCount - 1].tag, xpathSteps[xpathStepCount - 1].siblingIndex, xpathTextNode, xpathChar,
@@ -1941,7 +1941,7 @@ XPathSpineTarget ProgressMapper::locateInSpine(const std::shared_ptr<Epub>& epub
       target.liIndex = static_cast<uint16_t>(s.getListItemAtMatch());
     }
     if (const char* anchorId = s.getCapturedAnchorId()) {
-      strncpy(target.anchorId, anchorId, sizeof(target.anchorId) - 1);
+      snprintf(target.anchorId, sizeof(target.anchorId), "%s", anchorId);
     }
     LOG_DBG("PM", "XPath ancestry(%s[%d])/text()[%d]+%d -> %zu/%zu (p~%d li~%u anchor=%s)",
             xpathSteps[xpathStepCount - 1].tag, xpathSteps[xpathStepCount - 1].siblingIndex, xpathTextNode, xpathChar,

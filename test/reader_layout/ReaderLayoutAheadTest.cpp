@@ -142,7 +142,9 @@ struct Reading {
         ++adoptedTurns;
       } else {
         section = std::make_unique<Section>(epub, spine, renderer);
-        if (!(layout.load(*section) && !section->isPartial())) ASSERT_TRUE(layout.startBuild(*section));
+        if (!(layout.load(*section) && !section->isPartial())) {
+          ASSERT_TRUE(layout.startBuild(*section));
+        }
       }
       section->currentPage = page;
     }
@@ -225,6 +227,39 @@ struct Reading {
 
 // Turns every ~300-500 ms leave room for about two pages of layout: every turn into the
 // next chapter adopts a section built ahead, and every page is laid out exactly once.
+TEST_F(ReaderLayout, TruncatedPageRejectsEveryShortRead) {
+  const auto path = TestFs::root + "/links.bin";
+  Page page;
+  page.textOffset = 0x10203;
+  page.elements.push_back(std::make_unique<PageHorizontalRule>(71, 3, 20, 36));
+  auto image = std::make_unique<ImageBlock>("cache/path.bmp", "image.png", 18, 35);
+  page.elements.push_back(std::make_unique<PageImage>(std::move(image), 2, 9));
+  page.addFootnote("42", "notes.xhtml#n42");
+  ASSERT_TRUE(page.addLink("chapter.xhtml#section", 7, 31, 51, 0x111));
+  {
+    HalFile output;
+    ASSERT_TRUE(output.openPath(path, "wb"));
+    ASSERT_TRUE(page.serialize(output));
+  }
+  const auto read = [&] {
+    HalFile input;
+    EXPECT_TRUE(input.openPath(path, "rb"));
+    return Page::deserialize(input);
+  };
+  const auto decoded = read();
+  ASSERT_NE(decoded, nullptr);
+  ASSERT_EQ(decoded->links.size(), 1U);
+  EXPECT_EQ(decoded->links[0].height, 0x111);
+  EXPECT_EQ(decoded->textOffset, 0x10203U);
+  struct stat info{};
+  ASSERT_EQ(stat(path.c_str(), &info), 0);
+  ASSERT_GT(info.st_size, 0);
+  for (off_t size = info.st_size; size > 0; --size) {
+    ASSERT_EQ(truncate(path.c_str(), size - 1), 0);
+    ASSERT_EQ(read(), nullptr) << "prefix size " << size - 1;
+  }
+}
+
 TEST_F(ReaderLayout, FastTurnsAdoptEachChapterAndLayOutEveryPageOnce) {
   Reading reading(epub, renderer, layout);
   reading.readWholeBook(2);

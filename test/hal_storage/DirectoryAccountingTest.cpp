@@ -93,8 +93,12 @@ TEST(DirectoryAccounting, FatLongNameSequenceRequiresOrderAndShortNameChecksum) 
     Scan scan(Format::Fat, generous);
     lfn[0] = 0x41;
     ASSERT_EQ(scan.consume(lfn), State::Reading);
-    if (fault == 0) EXPECT_EQ(scan.finish(), State::Invalid);
-    if (fault == 1) EXPECT_EQ(scan.consume(lfn), State::Invalid);
+    if (fault == 0) {
+      EXPECT_EQ(scan.finish(), State::Invalid);
+    }
+    if (fault == 1) {
+      EXPECT_EQ(scan.consume(lfn), State::Invalid);
+    }
     if (fault == 2) {
       file[0] = 'X';
       EXPECT_EQ(scan.consume(file), State::Invalid);
