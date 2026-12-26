@@ -1,5 +1,6 @@
 """Build isolated Pocket Daily macOS simulators without editing the device project."""
 import argparse
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -16,6 +17,21 @@ MODELS = ("x4", "x3", "x4_classic", "x4_pro", "sticky", "eego_a4", "eego_a4_no_f
 
 def run(*args, cwd=WORK):
     subprocess.run(args, cwd=cwd, check=True)
+
+
+def check_storage(src, temp):
+    # Exercise the same patched HAL as the simulator on an empty virtual SD.
+    probe = temp / "storage-check"
+    run("c++", "-std=c++20", "-Wall", "-Werror", "-DSIMULATOR", "-I", src,
+        HERE / "check_storage.cpp", src / "HalStorage.cpp", "-o", probe)
+    result = subprocess.run([probe], env=dict(os.environ, CROSSPOINT_SIM_SD=str(temp / "sd")),
+                            stderr=subprocess.PIPE, text=True)
+    # Only read-only ENOENT is a normal first-run lookup. Both write failures
+    # and reads through a non-directory must keep their diagnostics.
+    lines = result.stderr.splitlines()
+    if (result.returncode or len(lines) != 2 or "/missing-write " not in lines[0]
+            or "/regular/child " not in lines[1]):
+        raise RuntimeError(f"Simulator storage check failed ({result.returncode}): {result.stderr}")
 
 
 def prepare():
@@ -35,6 +51,8 @@ def prepare():
         for name in ("DirectoryAccounting.cpp", "DirectoryAccounting.h", "DevButtonTrace.h", "HalIoCounters.h"):
             shutil.copy2(ROOT / "lib/hal" / name, unpacked / "src")
         run("rsync", "-ac", "--delete", str(unpacked) + "/", str(SIM) + "/")
+    with tempfile.TemporaryDirectory(dir=WORK) as temp:
+        check_storage(SIM / "src", Path(temp))
     FW.mkdir(exist_ok=True)
     for folder in ("src", "lib", "scripts", "assets", "freeink-sdk"):
         run("rsync", "-a", "--delete", "--exclude=.git", str(ROOT / folder) + "/", str(FW / folder) + "/")

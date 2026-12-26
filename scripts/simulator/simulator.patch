@@ -89,7 +89,29 @@
 +    void release() {}
 --- a/src/HalStorage.cpp
 +++ b/src/HalStorage.cpp
-@@ -609,0 +610,5 @@ bool HalStorage::sdUsedBytes(uint64_t& usedBytes) {
+@@ -144,6 +144 @@
+-HalFile::~HalFile() {
+-  if (impl && impl->fd >= 0) {
+-    ::close(impl->fd);
+-    impl->fd = -1;
+-  }
+-}
++HalFile::~HalFile() { close(); }
+@@ -153,4 +148 @@
+-    if (impl && impl->fd >= 0) {
+-      ::close(impl->fd);
+-      impl->fd = -1;
+-    }
++    close();
+@@ -359 +351,6 @@
+-  if (stat(full.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) {
++  const int status = stat(full.c_str(), &st);
++  // An empty SD has no optional records yet. Avoid a second failed lookup
++  // for a read-only miss. Creation and other I/O errors still reach open().
++  if (status != 0 && errno == ENOENT && oflag == O_RDONLY)
++    return f;
++  if (status == 0 && S_ISDIR(st.st_mode)) {
+@@ -609,0 +607,5 @@
 +
 +HalFile::DirectoryRead HalFile::openNextEntry(HalFile& entry) {
 +  entry = openNextFile();
