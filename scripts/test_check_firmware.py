@@ -35,7 +35,7 @@ extends = base
             self.assertEqual((root / "platformio.ini").read_text(), original)
 
     def test_native_command_preserves_defect_handling_and_arguments(self):
-        sentinel = object()
+        sentinel = types.SimpleNamespace(cpp_includes=["src"], cpp_defines=["TEST=1"])
         def original(tool, language, source):
             self.assertIs(tool, sentinel)
             self.assertEqual(language, "c++")
@@ -43,6 +43,14 @@ extends = base
         command = native_command(original, "/native tool's/cppcheck")
         self.assertEqual(command(sentinel, "c++", "source file.cpp"),
                          ["/native tool's/cppcheck", "--error-exitcode=3", "--enable=all", "-DTEST=1", "source file.cpp"])
+
+    def test_missing_build_metadata_cannot_pass_as_a_clean_analysis(self):
+        command = native_command(lambda *args: ["bundled-cppcheck"], "cppcheck")
+        for includes, defines in [([], []), (["src"], []), ([], ["TEST=1"])]:
+            with self.subTest(includes=includes, defines=defines):
+                tool = types.SimpleNamespace(cpp_includes=includes, cpp_defines=defines)
+                with self.assertRaisesRegex(RuntimeError, "include paths and defines"):
+                    command(tool, "c++", "source.cpp")
 
     def test_platformio_failure_reaches_the_parent_process(self):
         for result in (0, 1, 3):

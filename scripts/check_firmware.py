@@ -31,6 +31,10 @@ def prepare(project: Path) -> Path:
 
 def native_command(original, executable):
     def configure(tool, language, src_file):
+        # Core can return an empty build description without raising. With
+        # missingInclude suppressed that would silently drop board-specific paths.
+        if not tool.cpp_includes or not tool.cpp_defines:
+            raise RuntimeError("PlatformIO did not supply the firmware include paths and defines")
         command = original(tool, language, src_file)
         command[0] = str(executable)
         return command

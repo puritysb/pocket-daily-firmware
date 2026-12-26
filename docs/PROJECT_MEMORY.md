@@ -375,7 +375,9 @@ defer the base (`displayGrayscaleBase`) and mark book pages
 - CI checks compiler warnings in both host and firmware builds. Run
   `scripts/ci_local.sh` with clang-format 21.1.8 and native cppcheck 2.11
   (`build/native-cppcheck/cppcheck`, upstream `f156b1ec`). The adapter in
-  `scripts/check_firmware.py` preserves PlatformIO's strict diagnostics.
+  `scripts/check_firmware.py` rejects missing include paths or board defines.
+  A frontlight-free Home menu omits the light action without renumbering saved
+  actions. Both starter fonts check Adler-32 over the full uncompressed stream.
 - ZIP lookups, batch size queries and enumeration share bounded header reads.
   Page cache transfers fail on short reads or writes. The binary layouts
   remain unchanged (book 128, section 144).
