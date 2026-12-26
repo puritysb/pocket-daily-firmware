@@ -251,14 +251,15 @@ defer the base (`displayGrayscaleBase`) and mark book pages
   are immutable; activation uses two CRC/generation slots.
 - Host renderer: `host/` builds `PocketUIHost` (C ABI) and an Apple XCFramework
   with provenance JSON; the app imports it under the approved binary exception
-  (app `docs/HOST_RENDERER.md`). Re-import after renderer changes. 2026-12-12:
-  the app passes Classic key placement separately from geometry and revision.
+  (app `docs/HOST_RENDERER.md`). Re-import after renderer changes. Classic key
+  placement is independent of geometry and revision. Home, recent books and
+  sleep share a signed progress range of −1 (unknown) through 100.
   Run the app's `scripts/verify_simulated_readers.py` against `scripts/simulator/build.py`.
   The simulator mirrors A4's 40px lower corner radius and 6px status offset.
   The wake separator ends at width minus one. Both were caught by lifecycle checks.
-  Since 2026-12-24 simulators also pack the built-in fonts, as reader images do.
-  Before that they missed `EpdFontFamily::getGlyph(cp, style)` failing on packed fonts,
-  which drew the header digits one pixel low on a real X4. It now matches upstream.
+  Simulators pack the built-in fonts like reader images. Their build tests
+  directory cleanup and distinguishes missing optional files on a fresh SD
+  from write errors or invalid paths.
 - Developer-update return: the origin marker routes a reboot back to Sync or the
   matching chooser (`docs/dev-update-return.md`).
 

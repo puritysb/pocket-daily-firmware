@@ -526,6 +526,75 @@ TEST(HomeCoverLayout, PortraitFrameSurvivesDailyPanelChangesAndRotations) {
   }
 }
 
+TEST(HomeProgress, BoundsLabelsAndBarsBeforeNarrowing) {
+  using namespace PocketDaily;
+  HalDisplay panel(792, 528);
+  GfxRenderer renderer(panel);
+  renderer.begin();
+  PocketUIHost::registerUiFonts(renderer);
+  renderer.setOrientation(GfxRenderer::Portrait);
+  Glance glance{};
+  Home::Row row{};
+  row.reading = true;
+  Home::HomeView home{};
+  home.rows = &row;
+  home.count = 1;
+  home.glance = &glance;
+  home.profile.homeCount = 1;
+  home.profile.homeItems[0] = DailyProfile::HomeItem::Reading;
+  home.reading = {true, "Example", "Author", 0};
+  Home::Env env{};
+  env.metrics = {5, 84, 10, 20, 30};
+  const auto pixels = [&] {
+    EXPECT_TRUE(panel.guardsIntact());
+    return Content::contentCrcUpdate(UINT32_MAX, panel.getFrameBuffer(), panel.getBufferSize());
+  };
+  const auto check = [](auto render, int overflow) {
+    EXPECT_EQ(render(overflow), render(100));
+    EXPECT_NE(render(99), render(100));
+    EXPECT_NE(render(0), render(-1));
+    EXPECT_EQ(render(-2), render(-1));
+  };
+  check(
+      [&](int percent) {
+        home.reading.percent = percent;
+        Home::renderHome(renderer, home, env);
+        return pixels();
+      },
+      256);
+
+  Home::BookSummary book{};
+  book.valid = true;
+  strcpy(book.title, "Example");
+  row.reading = false;
+  row.shelfIndex = 0;
+  home.recentBooks = &book;
+  home.recentCount = 1;
+  home.profile.homeItems[0] = DailyProfile::HomeItem::ReadingList;
+  check(
+      [&](int percent) {
+        book.percent = static_cast<int8_t>(percent);
+        Home::renderHome(renderer, home, env);
+        return pixels();
+      },
+      127);
+
+  Card card{};
+  Home::BriefView brief{};
+  brief.glance = &glance;
+  brief.pocketCard = &card;
+  brief.reading = home.reading;
+  brief.profile.sleepCount = 1;
+  brief.profile.sleepSections[0] = DailyProfile::SleepSection::Reading;
+  check(
+      [&](int percent) {
+        brief.reading.percent = percent;
+        Home::renderBrief(renderer, brief, env);
+        return pixels();
+      },
+      256);
+}
+
 TEST(HomeCoverLayout, PortraitCoverUsesSpaceReleasedByShortMetadataAndCompactHeader) {
   HalDisplay panel(792, 528);
   GfxRenderer renderer(panel);

@@ -488,6 +488,9 @@ uint32_t calendarMonth(const uint32_t date, const int offset) {
   return (index / 12) * 10000u + (index % 12 + 1) * 100u + 1;
 }
 namespace {
+// Keep the signed unknown marker and the bounded range even across captured draw callbacks.
+constexpr int8_t boundedReadingPercent(int value) { return static_cast<int8_t>(std::clamp(value, -1, 100)); }
+
 void drawRecentBooks(GfxRenderer& r, const HomeView& view, const Env& env, const int x, const int y, const int width,
                      const int height, const int selected) {
   const int lineH = r.getLineHeight(UI_12_FONT_ID);
@@ -552,15 +555,17 @@ void drawRecentBooks(GfxRenderer& r, const HomeView& view, const Env& env, const
     const int author = env.text.resolve(book.author, SMALL_FONT_ID);
     if (ty + r.getLineHeight(author) + smallH + 10 < by + cellH)
       HomeDraw::drawWrappedFixed(r, author, textX, ty + 4, book.author, textW, 1, r.getLineHeight(author));
-    if (book.percent >= 0 && cellH >= lineH + smallH + 24) {
+    const int8_t readingPercent = boundedReadingPercent(book.percent);
+    if (readingPercent >= 0 && cellH >= lineH + smallH + 24) {
       char percent[8];
-      snprintf(percent, sizeof(percent), "%d%%", book.percent);
+      snprintf(percent, sizeof(percent), "%d%%", readingPercent);
       const int py = by + cellH - smallH - 8;
       r.drawText(SMALL_FONT_ID, textX + textW - r.getTextWidth(SMALL_FONT_ID, percent), py, percent, true,
                  EpdFontFamily::BOLD);
       const int barW = std::max(1, textW - r.getTextWidth(SMALL_FONT_ID, "100%") - 12);
       r.drawLine(textX, py + smallH / 2, textX + barW, py + smallH / 2, 1, true);
-      if (book.percent) r.drawLine(textX, py + smallH / 2, textX + barW * book.percent / 100, py + smallH / 2, 5, true);
+      if (readingPercent)
+        r.drawLine(textX, py + smallH / 2, textX + barW * readingPercent / 100, py + smallH / 2, 5, true);
     }
   }
 }
@@ -825,7 +830,7 @@ void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& deviceEn
     const auto& book = view.recentBooks[selectedShelf];
     renderReadingSnapshot = {book.valid, book.title, book.author, book.percent};
   }
-  const int readingPercent = std::clamp(renderReadingSnapshot.percent, -1, 100);
+  const int8_t readingPercent = boundedReadingPercent(renderReadingSnapshot.percent);
   auto fontForText = [&](int uiFontId, const char* text) { return env.text.resolve(text, uiFontId); };
   auto drawReadingCover = [&](int x, int y, int width, int height) {
     if (selectedShelf >= 0 && env.drawRecentCover &&
@@ -1684,7 +1689,7 @@ void renderBrief(GfxRenderer& renderer, const BriefView& view, const Env& device
   // Local names match the activity members this body was moved from.
   const PocketDaily::Glance& g = *view.glance;
   const Reading& renderReadingSnapshot = view.reading;
-  const int readingPercent = std::clamp(renderReadingSnapshot.percent, -1, 100);
+  const int8_t readingPercent = boundedReadingPercent(renderReadingSnapshot.percent);
   const PocketDaily::Card& renderPocketSnapshot = *view.pocketCard;
   auto fontForText = [&](int uiFontId, const char* text) { return env.text.resolve(text, uiFontId); };
   auto drawReadingCover = [&](int x, int y, int width, int height) {

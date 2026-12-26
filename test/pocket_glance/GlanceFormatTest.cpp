@@ -186,7 +186,9 @@ TEST(GlanceEventFormat, EveryCapacityKeepsCompleteCharactersAndStaysInBounds) {
       ASSERT_EQ(out[used], '\0');
       EXPECT_TRUE(Text::validUtf8(out, used, false));
       EXPECT_EQ(memcmp(out, full, used), 0);
-      if (cap > strlen(full)) EXPECT_STREQ(out, full);
+      if (cap > strlen(full)) {
+        EXPECT_STREQ(out, full);
+      }
     }
   };
   verify(event, formatEventLine);
