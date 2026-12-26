@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 import zipfile
 
@@ -38,8 +39,18 @@ def fixture(path):
             """<package version="2.0" unique-identifier="id" xmlns="http://www.idpf.org/2007/opf">
         <metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">test-ko</dc:identifier>
         <dc:title>한글</dc:title><dc:language>ko-KR</dc:language></metadata>
-        <manifest><item id="p" href="p.xhtml" media-type="application/xhtml+xml"/></manifest>
-        <spine><itemref idref="p"/></spine></package>""",
+        <manifest><item id="p" href="p.xhtml" media-type="application/xhtml+xml"/>
+        <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/></manifest>
+        <spine toc="ncx"><itemref idref="p"/></spine></package>""",
+        )
+        z.writestr(
+            "toc.ncx",
+            """<?xml version="1.0" encoding="utf-8"?>
+        <ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1">
+        <head><meta name="dtb:uid" content="test-ko"/></head>
+        <docTitle><text>한글</text></docTitle>
+        <navMap><navPoint id="p1" playOrder="1"><navLabel><text>한글</text></navLabel>
+        <content src="p.xhtml"/></navPoint></navMap></ncx>""",
         )
         # Every space is flanked by identical ink. Different word lengths vary line slack.
         words = " ".join(
@@ -127,7 +138,13 @@ def run(config):
         before="PocketSansWorld", offline="PocketHangul", serif="PocketMyeongjo"
     ).get(case, "PocketGothic")
     pt = 12 if case in ("before", "offline") else size
-    assert f"{family}_{pt}.cpfont size={pt}" in (out / "reader.log").read_text(), out
+    log = (out / "reader.log").read_text()
+    assert f"{family}_{pt}.cpfont size={pt}" in log, out
+    if case != "before":
+        cache = next(cp.glob("epub_*/book.bin")).read_bytes()
+        _, spine_count, toc_count = struct.unpack_from("<IHH", cache, 1)
+        assert spine_count == toc_count == 1, out
+        assert "[ERR]" not in log and "warning:" not in log.lower(), out
     return out
 
 

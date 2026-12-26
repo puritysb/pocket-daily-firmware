@@ -122,7 +122,21 @@ def write_book(path, tag, order, text):
         )
         book.writestr(
             "book.opf",
-            f'<package version="3.0" unique-identifier="id" xmlns="http://www.idpf.org/2007/opf"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">global-{tag}</dc:identifier><dc:title>Reading</dc:title><dc:language>{tag}</dc:language></metadata><manifest><item id="text" href="p.xhtml" media-type="application/xhtml+xml"/></manifest><spine{attr}><itemref idref="text"/></spine></package>',
+            '<package version="3.0" unique-identifier="id" xmlns="http://www.idpf.org/2007/opf">'
+            '<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">'
+            f'<dc:identifier id="id">global-{tag}</dc:identifier><dc:title>Reading</dc:title>'
+            f'<dc:language>{tag}</dc:language>'
+            '<meta property="dcterms:modified">2026-01-01T00:00:00Z</meta></metadata>'
+            '<manifest><item id="text" href="p.xhtml" media-type="application/xhtml+xml"/>'
+            '<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>'
+            f'</manifest><spine{attr}><itemref idref="text"/></spine></package>',
+        )
+        # Keep navigation out of the spine so the first turn still exercises the sample text.
+        book.writestr(
+            "nav.xhtml",
+            '<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">'
+            '<head><title>Contents</title></head><body><nav epub:type="toc">'
+            '<ol><li><a href="p.xhtml">Reading</a></li></ol></nav></body></html>',
         )
         body = "".join(f"<p>{html.escape(text)} {n}</p>" for n in range(1, 31))
         book.writestr(
@@ -290,13 +304,15 @@ def run(args, model, tag):
             assert old_body.tobytes() != frames[0], (model, tag, "unchanged")
     if tag in SCRIPT_BOOKS and tag not in ("th", "ar"):
         assert "[SHAPE] Face ready" in log and "[ERR] [SHAPE]" not in log, (model, tag)
-    offset = struct.unpack_from("<I", cache, 1)[0]
+    offset, spine_count, toc_count = struct.unpack_from("<IHH", cache, 1)
     return dict(
         model=model,
         language=tag,
         rtl=rtl,
         input=forward,
         missing=missing,
+        tocCached=spine_count == toc_count == 1,
+        cleanLog="[ERR]" not in log and "warning:" not in log.lower(),
         directionCached=cache[0] == 128
         and cache[offset - 1] == ["", "ltr", "rtl"].index(order),
         face=paths[-1].name + " size=" in log,
@@ -393,7 +409,7 @@ if __name__ == "__main__":
         for r in results
         if r["missing"]
         or not all(
-            r[k] for k in ("face", "visible", "forward", "restored", "directionCached")
+            r[k] for k in ("face", "visible", "forward", "restored", "directionCached", "tocCached", "cleanLog")
         )
     ]
     (args.out / "results.json").write_text(
