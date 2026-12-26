@@ -3,7 +3,33 @@
 #include <cstdint>
 
 #include "util/HomeButtonInput.h"
+#include "util/HomeButtonOptions.h"
 #include "util/PowerButtonInput.h"
+
+TEST(HomeButtonOptions, KeepsStoredActionsStableWhenTheLightIsAbsent) {
+  using A = HomeButtonAction;
+  const int light = static_cast<int>(A::ToggleFrontlight);
+  const int count = static_cast<int>(A::Count);
+  for (const bool present : {false, true}) {
+    const HomeButtonOptions options(present);
+    EXPECT_EQ(options.count(), present ? count : count - 1);
+    int row = 0;
+    for (int action = 0; action < count; ++action) {
+      if (!present && action == light) {
+        EXPECT_EQ(options.availableAction(action), static_cast<int>(A::Ignore));
+        EXPECT_EQ(options.rowFor(action), static_cast<int>(A::Ignore));
+        continue;
+      }
+      EXPECT_EQ(options.availableAction(action), action);
+      EXPECT_EQ(options.rowFor(action), row);
+      EXPECT_EQ(options.actionAt(row), action);
+      ++row;
+    }
+    EXPECT_EQ(row, options.count());
+    EXPECT_EQ(options.rowFor(count), 0);
+    EXPECT_EQ(options.rowFor(UINT8_MAX), 0);
+  }
+}
 
 TEST(HomeButtonInput, RecognizesConfiguredGestures) {
   using A = HomeButtonAction;

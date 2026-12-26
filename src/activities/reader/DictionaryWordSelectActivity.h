@@ -30,7 +30,7 @@ class DictionaryWordSelectActivity final : public Activity {
 
   explicit DictionaryWordSelectActivity(GfxRenderer& renderer, MappedInputManager& mappedInput,
                                         std::unique_ptr<Page> page, int marginLeft, int marginTop,
-                                        SelectionContext context)
+                                        const SelectionContext& context)
       : Activity("DictionaryWordSelect", renderer, mappedInput),
         ownedPage(std::move(page)),
         page(context.definitionPage ? context.definitionPage : ownedPage.get()),

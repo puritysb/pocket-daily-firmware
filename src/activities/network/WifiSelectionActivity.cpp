@@ -231,13 +231,14 @@ void WifiSelectionActivity::processWifiScanResults() {
     return;
   }
 
+  WifiNetworkInfo* const first = storage.get();
   size_t count = 0;
   for (size_t i = 0; i < scanCount; ++i) {
     const auto* ap = static_cast<const wifi_ap_record_t*>(WiFi.getScanInfoByIndex(static_cast<int>(i)));
     if (!ap || ap->ssid[0] == 0) continue;
     const auto* ssid = reinterpret_cast<const char*>(ap->ssid);
-    auto* end = storage.get() + count;
-    auto* network = std::find_if(storage.get(), end, [ssid](const WifiNetworkInfo& entry) {
+    auto* end = first + count;
+    auto* network = std::find_if(first, end, [ssid](const WifiNetworkInfo& entry) {
       return std::strncmp(entry.ssid, ssid, sizeof(entry.ssid) - 1) == 0;
     });
     if (network == end) {
@@ -262,7 +263,7 @@ void WifiSelectionActivity::processWifiScanResults() {
           beforeRelease.largestBlockBytes, afterRelease.largestBlockBytes);
 #endif
 
-  std::sort(storage.get(), storage.get() + count, [](const WifiNetworkInfo& a, const WifiNetworkInfo& b) {
+  std::sort(first, first + count, [](const WifiNetworkInfo& a, const WifiNetworkInfo& b) {
     if (a.hasSavedPassword != b.hasSavedPassword) return a.hasSavedPassword;
     return a.rssi > b.rssi;
   });

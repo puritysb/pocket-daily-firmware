@@ -5,20 +5,9 @@
 #include <utility>
 
 #include "components/UITheme.h"
+#include "util/HomeButtonOptions.h"
 
 namespace fui = freeink::ui;
-
-namespace {
-constexpr int lightAction = static_cast<int>(HomeButtonAction::ToggleFrontlight);
-
-// An A4 Lite has the Home key but no light, so the stored light action (the
-// double-tap default) does nothing there and reads as Ignore.
-int availableAction(const uint8_t stored) {
-  if (stored >= static_cast<uint8_t>(HomeButtonAction::Count)) return 0;
-  if (stored == lightAction && !Frontlight.present()) return static_cast<int>(HomeButtonAction::Ignore);
-  return stored;
-}
-}  // namespace
 
 bool HomeButtonSettingsActivity::handleCustomInput() {
   return optionPopup.handleInput(mappedInput, [this] { requestUpdate(); });
@@ -31,18 +20,18 @@ void HomeButtonSettingsActivity::activateIndex(int index) {
   nav.selected = index;
   const auto field = home_button::FIELDS[index];
   const uint8_t value = SETTINGS.*field;
-  const int current = availableAction(value);
-  const bool hideLight = !Frontlight.present();
+  const HomeButtonOptions options(Frontlight.present());
   StrId labels[static_cast<int>(HomeButtonAction::Count)];
-  int count = 0;
-  for (int action = 0; action < static_cast<int>(HomeButtonAction::Count); ++action)
-    if (!hideLight || action != lightAction) labels[count++] = home_button::ACTION_LABELS[action];
-  const int shown = hideLight && current > lightAction ? current - 1 : current;
-  optionPopup.show(home_button::GESTURE_LABELS[index], labels, count, shown, [field, hideLight](int selected) {
-    const int action = hideLight && selected >= lightAction ? selected + 1 : selected;
-    SETTINGS.*field = static_cast<uint8_t>(action);
-    SETTINGS.saveToFile();
-  });
+  for (int row = 0; row < options.count(); ++row) {
+    labels[row] = home_button::ACTION_LABELS[options.actionAt(row)];
+  }
+  optionPopup.show(home_button::GESTURE_LABELS[index], labels, options.count(), options.rowFor(value),
+                   [field, options](int selected) {
+                     const auto action = options.actionAt(selected);
+                     if (SETTINGS.*field == action) return;
+                     SETTINGS.*field = action;
+                     SETTINGS.saveToFile();
+                   });
   requestUpdate();
 }
 
@@ -56,10 +45,11 @@ void HomeButtonSettingsActivity::buildScreen(UiScreen& screen) {
   screen.setContentMarginFromScreen(fui::Insets{static_cast<int16_t>(metrics.topPadding + metrics.headerHeight), 0,
                                                 static_cast<int16_t>(metrics.buttonHintsHeight), 0});
   screen.spacer(static_cast<int16_t>(metrics.verticalSpacing));
+  const HomeButtonOptions options(Frontlight.present());
   for (int i = 0; i < listCount(); ++i) {
     rows[i].label = I18N.get(home_button::GESTURE_LABELS[i]);
     rows[i].actionValue = static_cast<int16_t>(i);
-    rows[i].value = I18N.get(home_button::ACTION_LABELS[availableAction(SETTINGS.*home_button::FIELDS[i])]);
+    rows[i].value = I18N.get(home_button::ACTION_LABELS[options.availableAction(SETTINGS.*home_button::FIELDS[i])]);
   }
   fui::ListProps props;
   props.items = rows;
