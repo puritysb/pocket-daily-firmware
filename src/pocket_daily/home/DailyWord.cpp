@@ -7,6 +7,7 @@
 #include <cstring>
 
 #include "pocket_daily/PocketGlance.h"
+#include "pocket_daily/TextBuffer.h"
 
 namespace PocketDaily::Home {
 namespace {
@@ -77,8 +78,14 @@ void packDailyWord(const LearningPack::Record& lesson, const uint32_t contentVer
   // Use the compact English gloss on the shared card renderer. The pack
   // retains the richer Korean fields for the dedicated study activity,
   // whose combined JP/KR font is distributed beside the SD content.
-  snprintf(card.context, sizeof(card.context), "%s（%s） · %s · %s", lesson.primaryWord, lesson.wordReading,
-           lesson.meaningEn, lesson.example);
+  Text::Buffer context(card.context, sizeof(card.context));
+  context.append(lesson.primaryWord);
+  context.append("（");
+  context.append(lesson.wordReading);
+  context.append("） · ");
+  context.append(lesson.meaningEn);
+  context.append(" · ");
+  context.append(lesson.example);
 }
 
 void finishDailyWord(PocketDaily::Card& card) {

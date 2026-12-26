@@ -192,6 +192,7 @@ TEST(LayoutInputs, EveryTruncationAndEverySingleByteFaultRejects) {
 TEST(LayoutInputs, ChecksummedInvalidVersionUtf8TrailingAndFieldRangesReject) {
   const auto good = encode(sample());
   Preview::LayoutInputs out;
+  ASSERT_GT(good.size(), 10U + 4U);
   for (const size_t at : {size_t(4), size_t(6), size_t(10)}) {
     auto bad = good;
     bad[at] = 0xFF;
@@ -199,7 +200,9 @@ TEST(LayoutInputs, ChecksummedInvalidVersionUtf8TrailingAndFieldRangesReject) {
     EXPECT_FALSE(Preview::decodeLayoutInputs(bad.data(), bad.size(), out));
   }
   auto bad = good;
-  bad.insert(bad.end() - 4, 0);
+  // Extend the payload by one byte and let checksum rewrite the four-byte trailer.
+  bad.push_back(0);
+  bad[good.size() - 4] = 0;
   checksum(bad);
   EXPECT_FALSE(Preview::decodeLayoutInputs(bad.data(), bad.size(), out));
   auto in = sample();

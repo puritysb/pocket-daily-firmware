@@ -68,8 +68,17 @@ TEST(TransferMetrics, WorstCaseJsonFitsBoundedChunks) {
     ASSERT_GT(count, 0u);
     EXPECT_EQ(count, strlen(chunk));
     json.append(chunk, count);
-    char tiny[2];
-    EXPECT_EQ(metrics.format(tiny, sizeof(tiny), section), 0u);
+    ASSERT_LT(count, sizeof(chunk));
+    for (size_t cap = 0; cap <= count + 1; ++cap) {
+      char limited[sizeof(chunk) + 1];
+      memset(limited, '!', sizeof(limited));
+      EXPECT_EQ(metrics.format(limited, cap, section), cap > count ? count : 0U);
+      ASSERT_EQ(limited[cap], '!');
+      if (cap) {
+        EXPECT_EQ(limited[cap - 1], '\0');
+        EXPECT_EQ(memcmp(limited, chunk, cap - 1), 0);
+      }
+    }
   }
   EXPECT_EQ(json.front(), '{');
   EXPECT_EQ(json.back(), '}');

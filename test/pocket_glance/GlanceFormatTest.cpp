@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include "src/pocket_daily/TextValidation.h"
 #include "src/pocket_daily/home/GlanceFormat.h"
 
 using namespace PocketDaily;
@@ -147,6 +148,60 @@ TEST(GlanceEventFormat, EventLineComposes) {
   e.title[0] = '\0';
   EXPECT_EQ(PocketDaily::GlanceFormat::formatEventLine(buf, sizeof(buf), e), 0);
   EXPECT_STREQ(buf, "");
+}
+
+TEST(GlanceEventFormat, EveryCapacityKeepsCompleteCharactersAndStaysInBounds) {
+  Event event{};
+  strcpy(event.startHm, "09:30");
+  strcpy(event.endHm, "10:15");
+  strcpy(event.title, "일정");
+  Weather weather{};
+  weather.tempC = -12;
+  weather.todayMinC = -14;
+  weather.todayMaxC = 0;
+  strcpy(weather.summary, "흐림");
+  strcpy(weather.rainStartHm, "11:00");
+  strcpy(weather.rainEndHm, "12:15");
+  weather.rainProbability = 75;
+  DayWeather tomorrow{};
+  tomorrow.minC = 1;
+  tomorrow.maxC = 7;
+  tomorrow.rainProbability = 80;
+  strcpy(tomorrow.summary, "맑음");
+  const auto verify = [](const auto& data, auto format) {
+    char full[96];
+    const auto length = format(full, sizeof(full), data);
+    ASSERT_GT(length, 0);
+    ASSERT_EQ(static_cast<size_t>(length), strlen(full));
+    for (size_t cap = 0; cap <= strlen(full) + 1; ++cap) {
+      char out[128];
+      memset(out, '!', sizeof(out));
+      const auto used = format(out, cap, data);
+      ASSERT_EQ(out[cap], '!') << "capacity " << cap;
+      if (!cap) {
+        EXPECT_EQ(used, 0);
+        continue;
+      }
+      ASSERT_LT(static_cast<size_t>(used), cap);
+      ASSERT_EQ(out[used], '\0');
+      EXPECT_TRUE(Text::validUtf8(out, used, false));
+      EXPECT_EQ(memcmp(out, full, used), 0);
+      if (cap > strlen(full)) EXPECT_STREQ(out, full);
+    }
+  };
+  verify(event, formatEventLine);
+  verify(weather, formatWeatherNow);
+  verify(weather, formatRainLine);
+  verify(tomorrow, formatTomorrowLine);
+}
+
+TEST(GlanceDate, RejectsUnrepresentableLocalTimeAndOverflow) {
+  char out[11]{};
+  EXPECT_TRUE(formatLocalIsoDate(out, sizeof(out), 253402300799LL, 0));
+  EXPECT_STREQ(out, "9999-12-31");
+  EXPECT_FALSE(formatLocalIsoDate(out, sizeof(out), 253402300800LL, 0));
+  EXPECT_FALSE(formatLocalIsoDate(out, sizeof(out), INT64_MAX, 720));
+  EXPECT_FALSE(formatLocalIsoDate(out, sizeof(out), INT64_MIN, -720));
 }
 
 TEST(GlanceDate, ValidatesIsoDates) {

@@ -315,7 +315,9 @@ TEST_F(ContentStore, RetirementKeepsBothRecoverySlotsAndReclaimsOnlyEvictedRevis
     install(false);
     revisions[i] = revision;
     ASSERT_EQ(activateRevision(revision.c_str(), 3, active, nullptr, &retired), ActiveResult::Ok);
-    if (i < 2) EXPECT_STREQ(retired.revision, "");
+    if (i < 2) {
+      EXPECT_STREQ(retired.revision, "");
+    }
   }
   ASSERT_STREQ(retired.revision, revisions[0].c_str());
   const auto before = FakeSD::files;
@@ -417,7 +419,9 @@ TEST_F(ContentStore, RepeatedActivationAndRetirementRetainsTwoRevisionsWithoutGr
     files["sun.pbm"][7] = static_cast<uint8_t>(i);
     install(false);
     ASSERT_EQ(activateRevision(revision.c_str(), 3, active, nullptr, &retired), ActiveResult::Ok);
-    if (retired.revision[0]) ASSERT_EQ(retireRevision(retired.revision, "", 3), RetirementResult::Ok);
+    if (retired.revision[0]) {
+      ASSERT_EQ(retireRevision(retired.revision, "", 3), RetirementResult::Ok);
+    }
     EXPECT_LE(FakeSD::files.size(), 8u);  // two slots + two (manifest/card/image) revisions
     ASSERT_EQ(recoverActiveRevision(3, active), ActiveResult::Ok);
     EXPECT_STREQ(active.revision, revision.c_str());

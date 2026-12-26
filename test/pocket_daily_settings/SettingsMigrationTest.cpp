@@ -10,7 +10,9 @@ TEST(ClickSleepMigration, UpgradesOnlyLegacyIgnoreOnce) {
   EXPECT_FALSE(adoptClickSleep(false, false, 0));
   for (uint8_t action = 0; action <= 5; ++action) {
     EXPECT_FALSE(adoptClickSleep(true, true, action));
-    if (action) EXPECT_FALSE(adoptClickSleep(true, false, action));
+    if (action) {
+      EXPECT_FALSE(adoptClickSleep(true, false, action));
+    }
   }
 }
 

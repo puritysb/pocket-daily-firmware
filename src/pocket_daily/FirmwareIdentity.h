@@ -1,7 +1,8 @@
 #pragma once
 
-#include <cstdio>
 #include <cstring>
+
+#include "TextBuffer.h"
 
 namespace PocketDaily::FirmwareIdentity {
 
@@ -23,25 +24,25 @@ inline constexpr char CROSSPOINT_COMMIT[] = "67cd59b8ee37008f0d766fd36ee4be4cebf
 //   developer 1.0.0-dev-<branch>-<commit>[-w<worktree>]       -> "Pocket 1.0.0 dev <commit>"
 inline void displayVersion(const char* full, char* out, size_t cap) {
   if (!out || cap == 0) return;
-  out[0] = '\0';
+  Text::Buffer label(out, cap);
   if (!full) return;
+  label.append("Pocket ");
   const char* dev = strstr(full, "-dev-");
   if (!dev) {
-    snprintf(out, cap, "Pocket %s", full);
+    label.append(full);
     return;
   }
+  label.append({full, static_cast<size_t>(dev - full)});
+  label.append(" dev");
   const char* end = full + strlen(full);
   const char* last = strrchr(full, '-');
   // Drop the worktree fingerprint ("-w" + 8 hex) when present.
   if (last && last > dev + 4 && last[1] == 'w' && end - last == 10) end = last;
   const char* commit = end;
   while (commit > dev + 5 && commit[-1] != '-') --commit;
-  if (commit <= dev + 5 || end - commit < 7) {
-    snprintf(out, cap, "Pocket %.*s dev", static_cast<int>(dev - full), full);
-    return;
-  }
-  snprintf(out, cap, "Pocket %.*s dev %.*s", static_cast<int>(dev - full), full, static_cast<int>(end - commit),
-           commit);
+  if (commit <= dev + 5 || end - commit < 7) return;
+  label.append(" ");
+  label.append({commit, static_cast<size_t>(end - commit)});
 }
 
 }  // namespace PocketDaily::FirmwareIdentity

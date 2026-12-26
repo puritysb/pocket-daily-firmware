@@ -97,6 +97,21 @@ TEST_F(DailyWordTest, LightReadRejectsMissingMalformedOrTruncatedPacks) {
   EXPECT_FALSE(PocketDaily::LearningPack::readDayRecord(4, header, record));
 }
 
+TEST_F(DailyWordTest, LongExampleStopsBeforeAnIncompleteJapaneseCharacter) {
+  strcpy(record.glyph, "字");
+  strcpy(record.primaryWord, "語");
+  strcpy(record.wordReading, "ご");
+  strcpy(record.meaningEn, "word");
+  std::string example;
+  for (int i = 0; i < 63; ++i) example += "語";
+  strcpy(record.example, example.c_str());
+  PocketDaily::Card card{};
+  PocketDaily::Home::packDailyWord(record, 12, card);
+  const std::string prefix = "語（ご） · word · ";
+  const size_t complete = (sizeof(card.context) - 1 - prefix.size()) / 3;
+  EXPECT_EQ(card.context, prefix + example.substr(0, 3 * complete));
+}
+
 TEST_F(DailyWordTest, LightDailyWordComposesThePackCardLikeTheReader) {
   install(pack(4, 7));
   PocketDaily::Card card{};

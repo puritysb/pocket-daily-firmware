@@ -594,7 +594,7 @@ int drawMonthGrid(const GfxRenderer& r, const HomeView& view, const Env& env, co
     target.days = days;
     target.month = date / 100 * 100;
   }
-  for (int d = 1; d <= days; ++d) {
+  for (int d = 1; d <= days && d <= 31; ++d) {
     const int index = first + d - 1, bx = x + (index % 7) * cellW, by = gridTop + smallH + 8 + (index / 7) * cellH;
     const bool today = static_cast<unsigned>(d) == highlightedDay;
     if (today) r.fillRect(bx + 2, by - 3, cellW - 4, lineH + 6, true);
@@ -788,7 +788,7 @@ void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& deviceEn
   const bool newInterface = n > 0 && (rows[cursor].shelfIndex >= 0 || rows[cursor].calendarPage);
   uint8_t groups[16]{};
   const int boundedCount = std::min(n, 16);
-  int groupCount = 0, groupPosition = 0;
+  uint8_t groupCount = 0, groupPosition = 0;
   for (int i = 0; i < boundedCount; ++i) {
     groups[i] = static_cast<uint8_t>(
         homeSection(rows[i].reading, rows[i].shelfIndex >= 0, rows[i].clockPage, rows[i].calendarPage));
@@ -825,6 +825,7 @@ void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& deviceEn
     const auto& book = view.recentBooks[selectedShelf];
     renderReadingSnapshot = {book.valid, book.title, book.author, book.percent};
   }
+  const int readingPercent = std::clamp(renderReadingSnapshot.percent, -1, 100);
   auto fontForText = [&](int uiFontId, const char* text) { return env.text.resolve(text, uiFontId); };
   auto drawReadingCover = [&](int x, int y, int width, int height) {
     if (selectedShelf >= 0 && env.drawRecentCover &&
@@ -1008,14 +1009,14 @@ void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& deviceEn
     }
 
     auto drawProgress = [&](int textX, int textW, int bottom) {
-      if (renderReadingSnapshot.percent < 0) {
+      if (readingPercent < 0) {
         if (carouselPosition[0])
           renderer.drawText(SMALL_FONT_ID, textX + textW - renderer.getTextWidth(SMALL_FONT_ID, carouselPosition),
                             bottom - line10 - 10, carouselPosition, true);
         return;
       }
       char pct[8];
-      snprintf(pct, sizeof(pct), "%d%%", renderReadingSnapshot.percent);
+      snprintf(pct, sizeof(pct), "%d%%", readingPercent);
       const int progressY = bottom - line12 - 24;
       renderer.drawText(UI_12_FONT_ID, textX, progressY, pct, true, EpdFontFamily::BOLD);
       const char* resume = carouselPosition;
@@ -1024,7 +1025,7 @@ void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& deviceEn
                         EpdFontFamily::BOLD);
       const int barY = bottom - 10;
       renderer.drawLine(textX, barY, textX + textW, barY);
-      const int fillW = textW * renderReadingSnapshot.percent / 100;
+      const int fillW = textW * readingPercent / 100;
       if (fillW > 0) renderer.drawLine(textX, barY - 2, textX + fillW, barY - 2, 4, true);
     };
 
@@ -1040,7 +1041,7 @@ void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& deviceEn
                                                            EpdFontFamily::BOLD);
       const int authorFont = fontForText(SMALL_FONT_ID, renderReadingSnapshot.author);
       const int authorH = renderReadingSnapshot.author[0] ? renderer.getLineHeight(authorFont) + 6 : 0;
-      const int progressH = renderReadingSnapshot.percent >= 0 ? line12 + 34 : 0;
+      const int progressH = readingPercent >= 0 ? line12 + 34 : 0;
       const int textBlock = titleAdvance * titleLines + authorH + progressH + 12;
       const int coverH = std::max(0, std::min(panelBottom - ty - textBlock, (textW - 12) * 3 / 2));
       const int coverW = coverH * 2 / 3;
@@ -1079,7 +1080,7 @@ void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& deviceEn
     const int authorLineH = renderReadingSnapshot.author[0] ? renderer.getLineHeight(authorFont) : 0;
     const int authorH = authorLineH ? authorLineH + 4 : 0;
     const int smallH = renderer.getLineHeight(SMALL_FONT_ID);
-    const int progressBlockH = renderReadingSnapshot.percent >= 0 ? (compactStrip ? smallH + 12 : line12 + 36) : padY;
+    const int progressBlockH = readingPercent >= 0 ? (compactStrip ? smallH + 12 : line12 + 36) : padY;
     const int textTop = y + padY;
     const int textBottom = std::max(textTop + titleAdvance, wideBottom - progressBlockH);
     const int availableTextH = std::max(titleAdvance, textBottom - textTop);
@@ -1101,17 +1102,16 @@ void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& deviceEn
                         renderer.truncatedText(authorFont, renderReadingSnapshot.author, textW).c_str(), true);
     }
     if (compactStrip) {
-      if (renderReadingSnapshot.percent >= 0) {
+      if (readingPercent >= 0) {
         char pct[8];
-        snprintf(pct, sizeof(pct), "%d%%", renderReadingSnapshot.percent);
+        snprintf(pct, sizeof(pct), "%d%%", readingPercent);
         const int py = wideBottom - smallH - 4;
         const int pctW = renderer.getTextWidth(SMALL_FONT_ID, pct, EpdFontFamily::BOLD);
         renderer.drawText(SMALL_FONT_ID, textX + textW - pctW, py, pct, true, EpdFontFamily::BOLD);
         const int barW = std::max(1, textW - pctW - 10);
         const int barY = py + smallH / 2;
         renderer.drawLine(textX, barY, textX + barW, barY, 1, true);
-        if (renderReadingSnapshot.percent > 0)
-          renderer.drawLine(textX, barY, textX + barW * renderReadingSnapshot.percent / 100, barY, 4, true);
+        if (readingPercent > 0) renderer.drawLine(textX, barY, textX + barW * readingPercent / 100, barY, 4, true);
       } else if (carouselPosition[0]) {
         renderer.drawText(SMALL_FONT_ID, textX + textW - renderer.getTextWidth(SMALL_FONT_ID, carouselPosition),
                           wideBottom - smallH - 4, carouselPosition, true);
@@ -1404,9 +1404,9 @@ void renderHome(GfxRenderer& renderer, const HomeView& view, const Env& deviceEn
             const char* title = renderReadingSnapshot.valid ? renderReadingSnapshot.title : s.library;
             const int font = env.text.resolve(title, UI_12_FONT_ID);
             renderer.drawText(font, pad, wy, renderer.truncatedText(font, title, width).c_str(), true);
-            if (renderReadingSnapshot.valid && renderReadingSnapshot.percent >= 0) {
+            if (renderReadingSnapshot.valid && readingPercent >= 0) {
               char pct[12];
-              snprintf(pct, sizeof(pct), "%d%%", int(renderReadingSnapshot.percent));
+              snprintf(pct, sizeof(pct), "%d%%", readingPercent);
               renderer.drawText(SMALL_FONT_ID, pad, wy + h - smallH, pct, true);
             }
           } else
@@ -1684,6 +1684,7 @@ void renderBrief(GfxRenderer& renderer, const BriefView& view, const Env& device
   // Local names match the activity members this body was moved from.
   const PocketDaily::Glance& g = *view.glance;
   const Reading& renderReadingSnapshot = view.reading;
+  const int readingPercent = std::clamp(renderReadingSnapshot.percent, -1, 100);
   const PocketDaily::Card& renderPocketSnapshot = *view.pocketCard;
   auto fontForText = [&](int uiFontId, const char* text) { return env.text.resolve(text, uiFontId); };
   auto drawReadingCover = [&](int x, int y, int width, int height) {
@@ -1842,14 +1843,14 @@ void renderBrief(GfxRenderer& renderer, const BriefView& view, const Env& device
                           renderer.truncatedText(authorFont, renderReadingSnapshot.author, textW).c_str(), true);
       }
 
-      if (renderReadingSnapshot.percent >= 0) {
+      if (readingPercent >= 0) {
         char pct[8];
-        snprintf(pct, sizeof(pct), "%d%%", renderReadingSnapshot.percent);
+        snprintf(pct, sizeof(pct), "%d%%", readingPercent);
         const int progressY = y + coverH - line12 - 23;
         renderer.drawText(UI_12_FONT_ID, textX, progressY, pct, true, EpdFontFamily::BOLD);
         const int barY = y + coverH - 10;
         renderer.drawLine(textX, barY, textX + textW, barY);
-        const int fillW = textW * renderReadingSnapshot.percent / 100;
+        const int fillW = textW * readingPercent / 100;
         if (fillW > 0) renderer.drawLine(textX, barY - 2, textX + fillW, barY - 2, 4, true);
       }
       return y + coverH + 17;
@@ -1857,9 +1858,9 @@ void renderBrief(GfxRenderer& renderer, const BriefView& view, const Env& device
 
     const int tf = fontForText(UI_12_FONT_ID, renderReadingSnapshot.title);
     int titleW = cw;
-    if (renderReadingSnapshot.percent >= 0) {
+    if (readingPercent >= 0) {
       char pct[8];
-      snprintf(pct, sizeof(pct), "%d%%", renderReadingSnapshot.percent);
+      snprintf(pct, sizeof(pct), "%d%%", readingPercent);
       const int pw = renderer.getTextWidth(UI_12_FONT_ID, pct);
       renderer.drawText(UI_12_FONT_ID, x + cw - pw, y, pct, true);
       titleW = cw - pw - 8;
@@ -1876,9 +1877,9 @@ void renderBrief(GfxRenderer& renderer, const BriefView& view, const Env& device
       renderer.drawText(sf, x, y, renderer.truncatedText(sf, sub, cw).c_str(), true);
       y += lineS + 4;
     }
-    if (renderReadingSnapshot.percent >= 0) {
+    if (readingPercent >= 0) {
       renderer.drawRect(x, y + 2, cw, 7);
-      const int fillW = (cw - 4) * renderReadingSnapshot.percent / 100;
+      const int fillW = (cw - 4) * readingPercent / 100;
       if (fillW > 0) renderer.fillRect(x + 2, y + 4, fillW, 3);
       y += 13;
     }

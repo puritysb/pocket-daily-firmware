@@ -4,6 +4,7 @@
 #include <cstring>
 
 #include "PocketAgenda.h"
+#include "home/GlanceFormat.h"
 namespace PocketDaily::Agenda {
 namespace {
 template <size_t N>
@@ -85,8 +86,7 @@ bool writeJson(const Snapshot& s, char* bytes, size_t cap, size_t& size) {
     const auto& d = s.days[i];
     auto day = days.add<JsonObject>();
     char iso[11];
-    snprintf(iso, sizeof(iso), "%04u-%02u-%02u", unsigned(d.date / 10000), unsigned(d.date / 100 % 100),
-             unsigned(d.date % 100));
+    if (!GlanceFormat::formatIsoDate(iso, sizeof(iso), d.date / 10000, d.date / 100 % 100, d.date % 100)) return false;
     day["date"] = iso;
     day["omittedEventCount"] = d.omittedEventCount;
     auto events = day["events"].to<JsonArray>();

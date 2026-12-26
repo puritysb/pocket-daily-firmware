@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "pocket_daily/TextBuffer.h"
 #include "pocket_daily/models.h"
 
 namespace PocketDaily::GlanceFormat {
@@ -64,54 +65,83 @@ inline bool formatWeekday(char* out, size_t cap, const char* isoDate) {
   return true;
 }
 
-// "28° Rain · 22–30°" (parts drop out when unknown). Returns chars written.
+// "28° Rain · 22–30°" (parts drop out when unknown). Returns bytes written.
 inline int formatWeatherNow(char* out, size_t cap, const Weather& w) {
-  int o = 0;
-  out[0] = '\0';
-  if (w.tempC != GLANCE_TEMP_NONE) o += snprintf(out + o, cap - o, "%d\xC2\xB0", (int)w.tempC);
-  if (w.summary[0]) o += snprintf(out + o, cap - o, "%s%s", o ? " " : "", w.summary);
-  if (w.todayMinC != GLANCE_TEMP_NONE && w.todayMaxC != GLANCE_TEMP_NONE) {
-    o += snprintf(out + o, cap - o, "%s%d\xE2\x80\x93%d\xC2\xB0", o ? " \xC2\xB7 " : "", (int)w.todayMinC,
-                  (int)w.todayMaxC);
+  Text::Buffer line(out, cap);
+  if (w.tempC != GLANCE_TEMP_NONE) {
+    line.appendNumber(w.tempC);
+    line.append("°");
   }
-  return o;
+  if (w.summary[0]) {
+    if (line.size()) line.append(" ");
+    line.append(w.summary);
+  }
+  if (w.todayMinC != GLANCE_TEMP_NONE && w.todayMaxC != GLANCE_TEMP_NONE) {
+    if (line.size()) line.append(" · ");
+    line.appendNumber(w.todayMinC);
+    line.append("–");
+    line.appendNumber(w.todayMaxC);
+    line.append("°");
+  }
+  return line.size();
 }
 
 // "Rain ~15:00–17:00 70%" / "Rain ~15:00 70%". Empty when no window.
 inline int formatRainLine(char* out, size_t cap, const Weather& w) {
-  out[0] = '\0';
+  Text::Buffer line(out, cap);
   if (!w.rainStartHm[0]) return 0;
-  int o = snprintf(out, cap, "Rain ~%s", w.rainStartHm);
-  if (w.rainEndHm[0]) o += snprintf(out + o, cap - o, "\xE2\x80\x93%s", w.rainEndHm);
-  if (w.rainProbability >= 0) o += snprintf(out + o, cap - o, " %d%%", (int)w.rainProbability);
-  return o;
+  line.append("Rain ~");
+  line.append(w.rainStartHm);
+  if (w.rainEndHm[0]) {
+    line.append("–");
+    line.append(w.rainEndHm);
+  }
+  if (w.rainProbability >= 0) {
+    line.append(" ");
+    line.appendNumber(w.rainProbability);
+    line.append("%");
+  }
+  return line.size();
 }
 
 // "09:30–10:00 Standup" / "09:30 Standup" / "Standup" (all-day, no times).
-// Returns chars written; empty when the event has no title.
 inline int formatEventLine(char* out, size_t cap, const Event& e) {
-  out[0] = '\0';
+  Text::Buffer line(out, cap);
   if (!e.title[0]) return 0;
-  int o = 0;
   if (e.startHm[0]) {
-    o += snprintf(out + o, cap - o, "%s", e.startHm);
-    if (e.endHm[0]) o += snprintf(out + o, cap - o, "\xE2\x80\x93%s", e.endHm);
-    o += snprintf(out + o, cap - o, " ");
+    line.append(e.startHm);
+    if (e.endHm[0]) {
+      line.append("–");
+      line.append(e.endHm);
+    }
+    line.append(" ");
   }
-  o += snprintf(out + o, cap - o, "%s", e.title);
-  return o;
+  line.append(e.title);
+  return line.size();
 }
 
 // "Tomorrow Clear 22–31° · rain 10%". Empty when nothing is known.
 inline int formatTomorrowLine(char* out, size_t cap, const DayWeather& t) {
-  out[0] = '\0';
+  Text::Buffer line(out, cap);
   if (!t.summary[0] && t.minC == GLANCE_TEMP_NONE) return 0;
-  int o = snprintf(out, cap, "Tomorrow");
-  if (t.summary[0]) o += snprintf(out + o, cap - o, " %s", t.summary);
-  if (t.minC != GLANCE_TEMP_NONE && t.maxC != GLANCE_TEMP_NONE)
-    o += snprintf(out + o, cap - o, " %d\xE2\x80\x93%d\xC2\xB0", (int)t.minC, (int)t.maxC);
-  if (t.rainProbability > 0) o += snprintf(out + o, cap - o, " \xC2\xB7 rain %d%%", (int)t.rainProbability);
-  return o;
+  line.append("Tomorrow");
+  if (t.summary[0]) {
+    line.append(" ");
+    line.append(t.summary);
+  }
+  if (t.minC != GLANCE_TEMP_NONE && t.maxC != GLANCE_TEMP_NONE) {
+    line.append(" ");
+    line.appendNumber(t.minC);
+    line.append("–");
+    line.appendNumber(t.maxC);
+    line.append("°");
+  }
+  if (t.rainProbability > 0) {
+    line.append(" · rain ");
+    line.appendNumber(t.rainProbability);
+    line.append("%");
+  }
+  return line.size();
 }
 
 // Strict "YYYY-MM-DD" with plausible month/day bounds (calendar validity beyond
@@ -127,13 +157,20 @@ inline bool validIsoDate(const char* isoDate) {
   return year >= 1970 && month >= 1 && month <= 12 && day >= 1 && day <= 31;
 }
 
+inline bool formatIsoDate(char* out, size_t cap, int year, int month, int day) {
+  if (!out || cap < 11 || year < 1970 || year > 9999 || month < 1 || month > 12 || day < 1 || day > 31) return false;
+  return snprintf(out, cap, "%04d-%02d-%02d", year, month, day) == 10;
+}
+
 // Local calendar date of a unix time shifted by the app's UTC offset, as
 // "YYYY-MM-DD" (civil-from-days; no timezone database). False before 1970.
 inline bool formatLocalIsoDate(char* out, size_t cap, int64_t epochSec, int utcOffsetMinutes) {
   if (!out || cap < 11) return false;
   out[0] = '\0';
-  const int64_t local = epochSec + static_cast<int64_t>(utcOffsetMinutes) * 60;
-  if (local < 0) return false;
+  constexpr int64_t LAST_SECOND = 253402300799LL;  // 9999-12-31 at 23:59:59
+  const int64_t offset = static_cast<int64_t>(utcOffsetMinutes) * 60;
+  if (epochSec < -offset || epochSec > LAST_SECOND - offset) return false;
+  const int64_t local = epochSec + offset;
   int64_t z = local / 86400 + 719468;
   const int64_t era = z / 146097;
   const int64_t doe = z - era * 146097;
@@ -143,9 +180,7 @@ inline bool formatLocalIsoDate(char* out, size_t cap, int64_t epochSec, int utcO
   const int day = static_cast<int>(doy - (153 * mp + 2) / 5 + 1);
   const int month = static_cast<int>(mp < 10 ? mp + 3 : mp - 9);
   const int year = static_cast<int>(yoe + era * 400 + (month <= 2 ? 1 : 0));
-  if (year > 9999) return false;
-  snprintf(out, cap, "%04d-%02d-%02d", year, month, day);
-  return true;
+  return formatIsoDate(out, cap, year, month, day);
 }
 
 // Moves a glance saved on an earlier local day onto `todayIso`: today's

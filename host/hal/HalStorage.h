@@ -62,7 +62,9 @@ class HalFile {
     return seek(position_ + count);
   }
   int read(void* output, size_t count) {
-    if (!open_ || (!output && count)) return -1;
+    if (!open_) return -1;
+    if (!count) return 0;
+    if (!output) return -1;
     const size_t length = std::min({count, bytes_.size() - position_, size_t(INT_MAX)});
     if (length) std::memcpy(output, bytes_.data() + position_, length);
     position_ += length;

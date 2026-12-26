@@ -28,8 +28,10 @@ EpdFont ui12Bold(&ubuntu_12_bold);
 EpdFontFamily ui12Family(&ui12Regular, &ui12Bold);
 
 void copy(char* out, size_t cap, const char* text) {
-  strncpy(out, text, cap - 1);
-  out[cap - 1] = '\0';
+  if (!cap) return;
+  const size_t length = strnlen(text, cap - 1);
+  memcpy(out, text, length);
+  memset(out + length, 0, cap - length);
 }
 
 // Built-in UI fonts cover Latin (incl. Latin-1 punctuation such as the middle

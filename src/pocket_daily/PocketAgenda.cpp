@@ -16,13 +16,10 @@ bool text(const char* s, size_t n, bool required = false) {
   return true;
 }
 bool dateValid(uint32_t date) {
-  char iso[11];
   if (date < 19700101 || date > 99991231) return false;
-  snprintf(iso, sizeof(iso), "%04u-%02u-%02u", unsigned(date / 10000), unsigned(date / 100 % 100),
-           unsigned(date % 100));
   const unsigned y = date / 10000, m = date / 100 % 100, d = date % 100;
   static constexpr unsigned lengths[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
-  if (!GlanceFormat::validIsoDate(iso) || m < 1 || m > 12) return false;
+  if (m < 1 || m > 12) return false;
   const unsigned maxDay = lengths[m - 1] + (m == 2 && y % 4 == 0 && (y % 100 != 0 || y % 400 == 0));
   return d >= 1 && d <= maxDay;
 }

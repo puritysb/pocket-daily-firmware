@@ -7,6 +7,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <memory>
 
 #include "ContentActiveStore.h"
 #include "ContentCard.h"
@@ -14,6 +15,12 @@
 
 namespace PocketDaily::Content {
 namespace {
+// Value-initialize in the existing storage without a second multi-kilobyte stack object.
+void clearCards(RevisionCards& cards) {
+  std::destroy_at(&cards);
+  std::construct_at(&cards);
+}
+
 struct Workspace {
   ContentCard card;
   ManifestEntry entry;
@@ -242,19 +249,19 @@ static RevisionResult verifyAtRoot(const char* root, const char* revision, uint1
 }
 RevisionResult loadRevisionCards(const char* revision, uint16_t capabilities, RevisionCards& cards,
                                  void (*progress)()) {
-  memset(&cards, 0, sizeof(cards));
+  clearCards(cards);
   RevisionInfo info;
   const auto result = verifyAtRoot(CONTENT_ROOT, revision, capabilities, info, progress, &cards);
   if (result == RevisionResult::Ok) {
     cards.count = info.cardCount;
   } else {
-    memset(&cards, 0, sizeof(cards));
+    clearCards(cards);
   }
   return result;
 }
 RevisionResult verifyRevision(const char* revision, uint16_t supportedCapabilities, RevisionInfo& info,
                               void (*progress)(), std::unique_ptr<RevisionCards>* cards) {
-  if (cards && *cards) memset(cards->get(), 0, sizeof(RevisionCards));
+  if (cards && *cards) clearCards(**cards);
   const auto result = verifyAtRoot(CONTENT_ROOT, revision, supportedCapabilities, info, progress, nullptr, cards);
   if (cards) {
     if (result == RevisionResult::Ok && info.cardCount) {

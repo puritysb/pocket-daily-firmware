@@ -51,7 +51,8 @@ target_sources(pdui_host PRIVATE
   ${REPO_ROOT}/freeink-sdk/libs/font/FreeInkFont/src/FontAlloc.c
   ${REPO_ROOT}/lib/Memory/BuildScratch.cpp)
 
-target_include_directories(pdui_host PUBLIC
+# Keep project warnings enabled for host code while consuming the pinned SDK as an external dependency.
+target_include_directories(pdui_host SYSTEM PUBLIC
   ${REPO_ROOT}/freeink-sdk/libs/ui/FreeInkUI/include
   ${REPO_ROOT}/freeink-sdk/libs/assets/Icons/include)
 
