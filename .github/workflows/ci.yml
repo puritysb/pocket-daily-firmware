@@ -13,6 +13,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
+        # Checkout initializes an empty repository before fetching the requested ref.
+        env: &checkout_git
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: init.defaultBranch
+          GIT_CONFIG_VALUE_0: main
         with:
           submodules: recursive
           fetch-depth: 0
@@ -46,6 +51,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
+        env: *checkout_git
         with:
           submodules: recursive
 
@@ -82,6 +88,7 @@ jobs:
       # of depending on the bundled binary's runtime loader on ubuntu-latest.
       - name: Check out cppcheck 2.11
         uses: actions/checkout@v6
+        env: *checkout_git
         with:
           repository: cppcheck-opensource/cppcheck
           ref: f156b1ecb20af834d6d70a20b9485533e2b5bdaf
@@ -130,6 +137,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
+        env: *checkout_git
         with:
           submodules: recursive
 
@@ -237,6 +245,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
+        env: *checkout_git
         with:
           submodules: recursive
           fetch-depth: 0
