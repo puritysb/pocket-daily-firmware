@@ -33,6 +33,7 @@ import argparse
 from collections import namedtuple
 
 from cpfont_version import CPFONT_VERSION
+from sd_font_catalog import validate_style_counts
 import shaping_blob
 
 # --- Unicode interval presets ---
@@ -131,10 +132,13 @@ def resolve_intervals(preset_str):
     # Always add replacement character
     all_intervals.append((0xFFFD, 0xFFFD))
 
-    # Sort and merge overlapping/adjacent intervals
-    all_intervals.sort()
+    return merge_intervals(all_intervals)
+
+
+def merge_intervals(intervals):
+    """Merge adjacent ranges, including any extra ligature slots."""
     merged = []
-    for start, end in all_intervals:
+    for start, end in sorted(intervals):
         if merged and start <= merged[-1][1] + 1:
             merged[-1] = (merged[-1][0], max(merged[-1][1], end))
         else:
@@ -198,14 +202,7 @@ def apply_coverage(intervals: list[tuple[int, int]],
                     run_start = None
         if run_start is not None:
             out.append((run_start, end))
-    # Merge adjacent runs that the per-interval split may have left abutting.
-    merged = []
-    for start, end in out:
-        if merged and start <= merged[-1][1] + 1:
-            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
-        else:
-            merged.append((start, end))
-    return merged
+    return merge_intervals(out)
 
 
 GlyphProps = namedtuple("GlyphProps", [
@@ -275,14 +272,35 @@ STANDARD_LIGATURE_MAP = {
 }
 
 
-def extract_ligature_glyph_indices_fonttools(font_path):
-    """Map standard ligature codepoints without a cmap entry to their glyph IDs.
+def is_ligature_input(cp):
+    # Match EpdFont::getLigature. MiniBidi already handled presentation forms.
+    return cp <= 0xFFFF and not (0xFB50 <= cp < 0xFDD0 or 0xFDEF < cp <= 0xFDFF or 0xFE70 <= cp <= 0xFEFF)
 
-    Most fonts use unencoded glyphs such as ``f_f`` for standard ligatures.
-    The reader represents those substitutions with the Unicode compatibility
-    codepoints, so rasterize the GSUB target directly instead of falling back
-    to another font for a codepoint that the primary cmap does not contain.
+
+def assign_ligature_slots(unencoded, intervals, cmap):
+    """Give unencoded substitutions a font-local bitmap address.
+
+    Use unused BMP noncharacters so we cannot replace a book's private-use
+    symbols. The slots are internal to one style and never enter the text.
     """
+    def requested(cp):
+        return any(start <= cp <= end for start, end in intervals)
+
+    free = (cp for cp in range(0xFDD0, 0xFDF0) if cp not in cmap and not requested(cp))
+    slots = {}
+    for seq in sorted(unencoded):
+        if not all(is_ligature_input(cp) and requested(cp) for cp in seq):
+            continue
+        slot = next(free, None)
+        if slot is None:
+            print(f"ligatures: WARNING: cannot encode unassigned ligature {seq}", file=sys.stderr)
+            continue
+        slots[seq] = slot
+    return slots
+
+
+def extract_ligatures_fonttools(font_path, intervals):
+    """Resolve the substitution and the actual bitmap glyph in the same GSUB pass."""
     from fontTools.ttLib import TTFont
 
     font = TTFont(font_path)
@@ -290,6 +308,8 @@ def extract_ligature_glyph_indices_fonttools(font_path):
     glyph_to_cp = {gname: cp for cp, gname in cmap.items()}
     glyph_indices = {gname: index for index, gname in enumerate(font.getGlyphOrder())}
     overrides = {}
+    rules = {}
+    unencoded = {}
 
     if 'GSUB' in font:
         gsub = font['GSUB'].table
@@ -299,7 +319,7 @@ def extract_ligature_glyph_indices_fonttools(font_path):
                 if fr.FeatureTag in ('liga', 'rlig'):
                     liga_lookup_indices.update(fr.Feature.LookupListIndex)
 
-        for li in liga_lookup_indices:
+        for li in sorted(liga_lookup_indices):
             lookup = gsub.LookupList.Lookup[li]
             for st in lookup.SubTable:
                 actual = st.ExtSubTable if lookup.LookupType == 7 and hasattr(st, 'ExtSubTable') else st
@@ -312,12 +332,24 @@ def extract_ligature_glyph_indices_fonttools(font_path):
                         if any(component not in glyph_to_cp for component in lig.Component):
                             continue
                         seq = tuple([glyph_to_cp[first_glyph]] + [glyph_to_cp[component] for component in lig.Component])
-                        lig_cp = STANDARD_LIGATURE_MAP.get(seq)
-                        if lig_cp is not None and lig_cp not in cmap:
-                            overrides[lig_cp] = glyph_indices[lig.LigGlyph]
+                        if lig.LigGlyph in glyph_to_cp:
+                            rules[seq] = glyph_to_cp[lig.LigGlyph]
+                        elif seq in STANDARD_LIGATURE_MAP:
+                            lig_cp = STANDARD_LIGATURE_MAP[seq]
+                            rules[seq] = lig_cp
+                            if lig_cp not in cmap:
+                                overrides[lig_cp] = glyph_indices[lig.LigGlyph]
+                        else:
+                            unencoded[seq] = glyph_indices[lig.LigGlyph]
 
     font.close()
-    return overrides
+    # A mapped substitution wins over an alternate from another lookup.
+    for seq in rules:
+        unencoded.pop(seq, None)
+    slots = assign_ligature_slots(unencoded, intervals, cmap)
+    rules.update(slots)
+    overrides.update({cp: unencoded[seq] for seq, cp in slots.items()})
+    return rules, overrides, slots.values()
 
 
 def _extract_pairpos_subtable(subtable, glyph_to_cp, raw_kern):
@@ -528,76 +560,8 @@ def derive_kern_classes(kern_map):
             kern_left_class_count, kern_right_class_count)
 
 
-def extract_ligatures_fonttools(font_path, codepoints):
-    """Extract ligature substitution pairs from a font file using fonttools.
-
-    Returns list of (packed_pair, ligature_codepoint) for the given codepoints.
-    Multi-character ligatures are decomposed into chained pairs.
-    """
-    from fontTools.ttLib import TTFont
-
-    font = TTFont(font_path)
-    cmap = font.getBestCmap() or {}
-
-    # Build glyph_name -> codepoint and codepoint -> glyph_name maps
-    glyph_to_cp = {}
-    cp_to_glyph = {}
-    for cp, gname in cmap.items():
-        glyph_to_cp[gname] = cp
-        cp_to_glyph[cp] = gname
-
-    # Collect raw ligature rules: (sequence_of_codepoints) -> ligature_codepoint
-    raw_ligatures = {}  # tuple of codepoints -> ligature codepoint
-
-    if 'GSUB' in font:
-        gsub = font['GSUB'].table
-
-        LIGATURE_FEATURES = ('liga', 'rlig')
-        liga_lookup_indices = set()
-        if gsub.FeatureList:
-            for fr in gsub.FeatureList.FeatureRecord:
-                if fr.FeatureTag in LIGATURE_FEATURES:
-                    liga_lookup_indices.update(fr.Feature.LookupListIndex)
-
-        for li in liga_lookup_indices:
-            lookup = gsub.LookupList.Lookup[li]
-            for st in lookup.SubTable:
-                actual = st
-                # Unwrap Extension (lookup type 7) wrappers
-                if lookup.LookupType == 7 and hasattr(st, 'ExtSubTable'):
-                    actual = st.ExtSubTable
-                # LigatureSubst is lookup type 4
-                if not hasattr(actual, 'ligatures'):
-                    continue
-                for first_glyph, ligature_list in actual.ligatures.items():
-                    if first_glyph not in glyph_to_cp:
-                        continue
-                    first_cp = glyph_to_cp[first_glyph]
-                    for lig in ligature_list:
-                        component_cps = []
-                        valid = True
-                        for comp_glyph in lig.Component:
-                            if comp_glyph not in glyph_to_cp:
-                                valid = False
-                                break
-                            component_cps.append(glyph_to_cp[comp_glyph])
-                        if not valid:
-                            continue
-                        seq = tuple([first_cp] + component_cps)
-                        if lig.LigGlyph in glyph_to_cp:
-                            lig_cp = glyph_to_cp[lig.LigGlyph]
-                        elif seq in STANDARD_LIGATURE_MAP:
-                            lig_cp = STANDARD_LIGATURE_MAP[seq]
-                        else:
-                            seq_str = ', '.join(f'U+{cp:04X}' for cp in seq)
-                            print(f"ligatures: WARNING: dropping ligature ({seq_str}) -> "
-                                  f"glyph '{lig.LigGlyph}': output glyph has no cmap entry "
-                                  f"and input sequence is not in STANDARD_LIGATURE_MAP",
-                                  file=sys.stderr)
-                            continue
-                        raw_ligatures[seq] = lig_cp
-
-    font.close()
+def build_ligature_pairs(raw_ligatures, codepoints):
+    """Decompose the available ligatures into sorted pairs for the reader."""
 
     # Filter: only keep ligatures where all input and output codepoints are
     # in our generated glyph set, and all codepoints fit in 16 bits.
@@ -613,7 +577,7 @@ def extract_ligatures_fonttools(font_path, codepoints):
     for seq, lig_cp in raw_ligatures.items():
         if lig_cp not in codepoints_set or lig_cp > 0xFFFF:
             continue
-        if any(cp > 0xFFFF for cp in seq):
+        if not all(is_ligature_input(cp) for cp in seq):
             continue
         if all(cp in codepoints_set for cp in seq):
             filtered[seq] = lig_cp
@@ -767,7 +731,9 @@ def rasterize_font_style(fontfile, size, intervals, style_id=0, force_autohint=F
     # it before set_char_size() would waste work at the default size and risk
     # Invalid_Size_Handle on some fonts.
     face.set_char_size(size << 6, size << 6, 150, 150)
-    ligature_glyph_indices = extract_ligature_glyph_indices_fonttools(fontfile)
+    rules, ligature_glyph_indices, slots = extract_ligatures_fonttools(fontfile, intervals)
+    if slots:
+        intervals = merge_intervals(intervals + [(cp, cp) for cp in slots])
     fallback_faces = []
     for fallback_fontfile in fallback_fontfiles or []:
         fallback_face = freetype.Face(fallback_fontfile)
@@ -883,9 +849,8 @@ def rasterize_font_style(fontfile, size, intervals, style_id=0, force_autohint=F
               f"{matrix_size + entries_size} bytes", file=sys.stderr)
 
     # SMP codepoints in ligature inputs / outputs are filtered inside
-    # extract_ligatures_fonttools (see the codepoints_set filter), so every
-    # entry returned here is already 16-bit safe.
-    ligature_pairs = extract_ligatures_fonttools(fontfile, all_cps)
+    # build_ligature_pairs, so every entry returned here is 16-bit safe.
+    ligature_pairs = build_ligature_pairs(rules, all_cps)
     if len(ligature_pairs) > 255:
         print(f"  [{style_label}] WARNING: {len(ligature_pairs)} ligature pairs exceeds uint8_t max (255), truncating",
               file=sys.stderr)
@@ -993,6 +958,10 @@ def generate_cpfont_multistyle(style_fonts, size, intervals, output_path,
     # Pack binary sections for each style
     packed_sections = {}  # style_id -> tuple of section bytearrays
     for style_id, sd in raster_data.items():
+        validate_style_counts(
+            f"{style_fonts[style_id]} {size}pt", len(sd.intervals), len(sd.all_glyphs),
+            len(sd.kern_left_classes), len(sd.kern_right_classes),
+        )
         packed_sections[style_id] = pack_style_sections(sd)
 
     # Calculate data offsets (after header + TOC)

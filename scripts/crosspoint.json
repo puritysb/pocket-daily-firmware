@@ -235,7 +235,7 @@
     },
     "lib/EpdFont/EpdFont.cpp": {
       "upstream": "c4f4eaaf5e1149b01be50d0e1babeb3d4221aca7",
-      "reason": "Retained fork kerning/ligature callbacks and ported PR #4609 glyphAt lookup overloads."
+      "reason": "Retained the PR #4609 glyphAt overloads. Apply the Arabic presentation guard to cached and disk-backed ligatures, reserving noncharacters for font-local glyphs."
     },
     "lib/EpdFont/EpdFont.h": {
       "upstream": "b46632eb2f3d019ee6022dca0488125b10e548c1",
@@ -427,7 +427,7 @@
     },
     "lib/EpdFont/scripts/build-sd-fonts.py": {
       "upstream": "a172965b3790a0e4d1601e36965be7f44e03edc6",
-      "reason": "Retained fork reader/font engine per 2.0.0/2.1.0 boundary; upstream engine rewrites and PSRAM-only optimizations deferred."
+      "reason": "Adopted CrossPoint 2.1.0 per-style fallbacks alongside the default Noto Sans. Kept archive extraction and reject duplicate family outputs before cleaning."
     },
     "lib/EpdFont/scripts/convert-builtin-fonts.sh": {
       "upstream": "e6cbfbff3f78d49531ae8793e68bfffcbfd49bef",
@@ -439,11 +439,11 @@
     },
     "lib/EpdFont/scripts/fontconvert_sdcard.py": {
       "upstream": "b3788d8f4cf392e512dec9aea7673ef8a870a709",
-      "reason": "Retained fork reader/font engine per 2.0.0/2.1.0 boundary; upstream engine rewrites and PSRAM-only optimizations deferred."
+      "reason": "Preserve book-specific coverage and shaping. Use BMP noncharacters for unmapped ligature bitmaps and check the fork’s SD reader limits."
     },
     "lib/EpdFont/scripts/sd-fonts.yaml": {
       "upstream": "082007eacc50812698e43702f5031f5ef4a09f99",
-      "reason": "Retained fork reader/font engine per 2.0.0/2.1.0 boundary; upstream engine rewrites and PSRAM-only optimizations deferred."
+      "reason": "Keep fork CJK families with pinned regional fallbacks. Use one entry per family, including separate upstream Pretendard Regular and Medium choices."
     },
     "lib/Epub/Epub.cpp": {
       "upstream": "5563865e6b115dd52c5016e519d4d9d36c59e78d",

@@ -12,6 +12,7 @@
 #   intervals:   Comma-separated Unicode interval presets for fontconvert_sdcard.py
 #   sizes:       Point sizes to generate
 #   force_autohint: (optional) Force FreeType auto-hinter instead of native hinting
+#   fallback:    Optional matching style sources to try before the default Noto Sans
 #   styles:      Map of style name -> font source
 #                  path: relative to lib/EpdFont (for committed fonts)
 #                  url:  download URL (for fonts not in the repo)
@@ -58,45 +59,40 @@ scriptGroups:
 families:
   # ── Korean ─────────────────────────────────────────────────────────────
 
-  - name: RIDIBatang
-    description: "리디바탕 — e-ink 최적화 한국어 세리프 (RIDI, OFL)"
-    intervals: reading,hangul
-    sizes: [12, 14, 16, 18]
-    styles:
-      regular: {url: "https://cdn.jsdelivr.net/gh/fonts-archive/RIDIBatang/RIDIBatang.otf"}
-    # bold/italic not distributed by RIDI; reader falls back to regular for
-    # those styles (typical for Korean body text anyway).
-
   - name: NotoSansKR
     description: "Noto Sans KR - readable Korean sans-serif with Hangul and Hanja coverage (Google, OFL)"
+    scripts: [hangul, cjk]
     intervals: reading,hangul,cjk
     sizes: [12, 14, 16, 18]
+    # Fill missing ideographs to keep each CJK style within the 4096 interval limit.
+    fallback:
+      regular: {url: "https://raw.githubusercontent.com/notofonts/noto-cjk/165c01b46ea533872e002e0785ff17e44f6d97d8/Sans/OTF/Korean/NotoSansCJKkr-Regular.otf"}
+      bold:    {url: "https://raw.githubusercontent.com/notofonts/noto-cjk/165c01b46ea533872e002e0785ff17e44f6d97d8/Sans/OTF/Korean/NotoSansCJKkr-Bold.otf"}
     styles:
       regular: {url: "https://raw.githubusercontent.com/google/fonts/main/ofl/notosanskr/NotoSansKR%5Bwght%5D.ttf", variable: {wght: 500}}
       bold:    {url: "https://raw.githubusercontent.com/google/fonts/main/ofl/notosanskr/NotoSansKR%5Bwght%5D.ttf", variable: {wght: 700}}
-
-  - name: Pretendard
-    description: "Pretendard - compact Korean UI/body sans-serif (OFL)"
-    intervals: reading,hangul
-    sizes: [12, 14, 16, 18]
-    styles:
-      regular: {url: "https://raw.githubusercontent.com/orioncactus/pretendard/main/packages/pretendard/dist/public/static/Pretendard-Medium.otf"}
-      bold:    {url: "https://raw.githubusercontent.com/orioncactus/pretendard/main/packages/pretendard/dist/public/static/Pretendard-Bold.otf"}
 
   # ── Japanese ────────────────────────────────────────────────────────────
 
   - name: BIZUDGothic
     description: "BIZ UD Gothic - Japanese universal-design gothic for small displays (Morisawa/Google, OFL)"
+    scripts: [cjk]
     intervals: reading,cjk
     sizes: [12, 14, 16, 18]
+    fallback:
+      regular: {url: "https://raw.githubusercontent.com/notofonts/noto-cjk/165c01b46ea533872e002e0785ff17e44f6d97d8/Sans/OTF/Japanese/NotoSansCJKjp-Regular.otf"}
+      bold:    {url: "https://raw.githubusercontent.com/notofonts/noto-cjk/165c01b46ea533872e002e0785ff17e44f6d97d8/Sans/OTF/Japanese/NotoSansCJKjp-Bold.otf"}
     styles:
       regular: {url: "https://raw.githubusercontent.com/google/fonts/main/ofl/bizudgothic/BIZUDGothic-Regular.ttf"}
       bold:    {url: "https://raw.githubusercontent.com/google/fonts/main/ofl/bizudgothic/BIZUDGothic-Bold.ttf"}
 
   - name: IPAexMincho
     description: "IPAex Mincho — readable Japanese Mincho font (IPA, IPA Font License)"
+    scripts: [cjk]
     intervals: reading,cjk
     sizes: [12, 14, 16, 18]
+    fallback:
+      regular: {url: "https://raw.githubusercontent.com/notofonts/noto-cjk/165c01b46ea533872e002e0785ff17e44f6d97d8/Sans/OTF/Japanese/NotoSansCJKjp-Regular.otf"}
     styles:
       regular:
         url: "https://moji.or.jp/wp-content/ipafont/IPAexfont/ipaexm00401.zip"
@@ -104,8 +100,12 @@ families:
 
   - name: NotoSansJP
     description: "Noto Sans JP - broad Japanese gothic fallback with Kanji coverage (Google, OFL)"
+    scripts: [cjk]
     intervals: reading,cjk
     sizes: [12, 14, 16, 18]
+    fallback:
+      regular: {url: "https://raw.githubusercontent.com/notofonts/noto-cjk/165c01b46ea533872e002e0785ff17e44f6d97d8/Sans/OTF/Japanese/NotoSansCJKjp-Regular.otf"}
+      bold:    {url: "https://raw.githubusercontent.com/notofonts/noto-cjk/165c01b46ea533872e002e0785ff17e44f6d97d8/Sans/OTF/Japanese/NotoSansCJKjp-Bold.otf"}
     styles:
       regular: {url: "https://raw.githubusercontent.com/google/fonts/main/ofl/notosansjp/NotoSansJP%5Bwght%5D.ttf", variable: {wght: 500}}
       bold:    {url: "https://raw.githubusercontent.com/google/fonts/main/ofl/notosansjp/NotoSansJP%5Bwght%5D.ttf", variable: {wght: 700}}
@@ -259,6 +259,7 @@ families:
 
   - name: Chivo
     description: "Chivo - sturdy sans-serif for high-contrast small-screen Latin reading (OFL)"
+    scripts: [latin]
     intervals: latin-ext,greek,cyrillic
     sizes: [12, 14, 16, 18]
     styles:

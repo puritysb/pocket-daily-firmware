@@ -177,19 +177,18 @@ int8_t EpdFont::getKerning(const uint32_t leftCp, const uint32_t rightCp) const 
 // wrongly re-collapse into FEFB/FEFC — transposing the letters (e.g. کسالت →
 // کسلات). Latin ligatures (ff/fi/fl) key off ASCII and are unaffected.
 static inline bool isArabicPresentationForm(const uint32_t cp) {
-  return (cp >= 0xFB50 && cp <= 0xFDFF) || (cp >= 0xFE70 && cp <= 0xFEFF);
+  // U+FDD0..FDEF are noncharacters used as font-local ligature slots.
+  return (cp >= 0xFB50 && cp < 0xFDD0) || (cp > 0xFDEF && cp <= 0xFDFF) || (cp >= 0xFE70 && cp <= 0xFEFF);
 }
 
 uint32_t EpdFont::getLigature(const uint32_t leftCp, const uint32_t rightCp) const {
+  if (leftCp > 0xFFFF || rightCp > 0xFFFF || isArabicPresentationForm(leftCp) || isArabicPresentationForm(rightCp)) {
+    return 0;
+  }
   if (data->ligatureLookup) return data->ligatureLookup(data->glyphMissCtx, leftCp, rightCp);
   const auto* pairs = data->ligaturePairs;
   const auto count = data->ligaturePairCount;
-  if (!pairs || count == 0 || leftCp > 0xFFFF || rightCp > 0xFFFF) {
-    return 0;
-  }
-  if (isArabicPresentationForm(leftCp) || isArabicPresentationForm(rightCp)) {
-    return 0;
-  }
+  if (!pairs || count == 0) return 0;
 
   const uint32_t key = (leftCp << 16) | rightCp;
   const auto* end = pairs + count;

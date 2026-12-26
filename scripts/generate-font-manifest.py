@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import struct
 import sys
 import zlib
@@ -29,16 +28,16 @@ from pathlib import Path
 # Import canonical version constants from the shared file in lib/EpdFont/scripts/.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib" / "EpdFont" / "scripts"))
 from cpfont_version import CPFONT_VERSION, FONTS_MANIFEST_VERSION
+from sd_font_catalog import validate_families, validate_style_counts
 
 # --- .cpfont binary format constants ---
 # Global header: 8s magic, H version, H flags, B styleCount, 19x reserved
 GLOBAL_HEADER_FORMAT = "<8sHHB19x"
 GLOBAL_HEADER_SIZE = struct.calcsize(GLOBAL_HEADER_FORMAT)  # 32 bytes
 
-# Style TOC entry: B styleId, 3x pad, I intervalCount, I glyphCount, ...
-# We only need the first byte (styleId) from each 32-byte entry.
-STYLE_TOC_ENTRY_SIZE = 32
-STYLE_TOC_ENTRY_FORMAT = "<B31x"
+# Style ID, interval and glyph counts, left and right kerning counts.
+STYLE_TOC_ENTRY_FORMAT = "<B3xII5xHH11x"
+STYLE_TOC_ENTRY_SIZE = struct.calcsize(STYLE_TOC_ENTRY_FORMAT)
 
 CPFONT_MAGIC = b"CPFONT\x00\x00"
 
@@ -77,6 +76,7 @@ def load_catalog_from_yaml(
         groups.append((tag, label))
 
     families = config.get("families", [])
+    validate_families(families)
     descriptions = {f["name"]: f["description"] for f in families if "description" in f}
     family_scripts = {}
     for family in families:
@@ -100,35 +100,25 @@ def read_cpfont_styles(filepath: Path) -> list[str]:
     """Read style names from a .cpfont file's binary header."""
     with open(filepath, "rb") as f:
         header_data = f.read(GLOBAL_HEADER_SIZE)
-        if len(header_data) < GLOBAL_HEADER_SIZE:
-            print(f"  WARNING: {filepath.name} too small, skipping", file=sys.stderr)
-            return []
+        if len(header_data) != GLOBAL_HEADER_SIZE:
+            raise ValueError(f"{filepath.name}: truncated font header")
 
-        magic, version, _flags, style_count = struct.unpack(
-            GLOBAL_HEADER_FORMAT, header_data
-        )
-
-        if magic != CPFONT_MAGIC:
-            print(
-                f"  WARNING: {filepath.name} bad magic {magic!r}, skipping",
-                file=sys.stderr,
-            )
-            return []
-
-        if version != CPFONT_VERSION:
-            print(
-                f"  WARNING: {filepath.name} version {version} != {CPFONT_VERSION}, skipping",
-                file=sys.stderr,
-            )
-            return []
+        magic, version, _flags, style_count = struct.unpack(GLOBAL_HEADER_FORMAT, header_data)
+        if magic != CPFONT_MAGIC or version != CPFONT_VERSION:
+            raise ValueError(f"{filepath.name}: invalid magic or unsupported version {version}")
+        if not 1 <= style_count <= len(STYLE_NAMES):
+            raise ValueError(f"{filepath.name}: invalid style count {style_count}")
 
         styles = []
         for _ in range(style_count):
             toc_data = f.read(STYLE_TOC_ENTRY_SIZE)
-            if len(toc_data) < STYLE_TOC_ENTRY_SIZE:
-                break
-            (style_id,) = struct.unpack(STYLE_TOC_ENTRY_FORMAT, toc_data)
-            name = STYLE_NAMES.get(style_id, f"unknown({style_id})")
+            if len(toc_data) != STYLE_TOC_ENTRY_SIZE:
+                raise ValueError(f"{filepath.name}: truncated style table")
+            style_id, intervals, glyphs, left, right = struct.unpack(STYLE_TOC_ENTRY_FORMAT, toc_data)
+            if style_id not in STYLE_NAMES or STYLE_NAMES[style_id] in styles:
+                raise ValueError(f"{filepath.name}: invalid or duplicate style {style_id}")
+            name = STYLE_NAMES[style_id]
+            validate_style_counts(f"{filepath.name} {name}", intervals, glyphs, left, right)
             styles.append(name)
 
         return styles
@@ -190,9 +180,11 @@ def build_manifest(
     for family_name in sorted(families.keys()):
         files = families[family_name]
 
-        # Read styles from the first file (all files in a family have the
-        # same styles since they're generated from the same source fonts).
-        styles = read_cpfont_styles(files[0]) if files else []
+        # A single style list applies to all sizes the reader can download.
+        styles = read_cpfont_styles(files[0])
+        for path in files[1:]:
+            if set(read_cpfont_styles(path)) != set(styles):
+                raise ValueError(f"{path.name}: styles differ from {files[0].name}")
 
         # Get description
         description = FAMILY_DESCRIPTIONS.get(family_name)
@@ -316,4 +308,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except ValueError as error:
+        sys.exit(f"ERROR: {error}")

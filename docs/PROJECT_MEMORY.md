@@ -8,7 +8,7 @@
 
 2026-12-13. Follow EPUB spine progression before script and language for touch page turns. Fork metadata cache v128 rebuilds older entries. See [multilingual checks](reader-fonts-v1.md#multilingual-checks).
 
-2026-12-13. [Korean EPUB defaults](reader-fonts-v1.md#reader-behavior) use an offline starter, size-specific SD fonts and language-based alignment. Preserve the OFL notices when rebuilding.
+[Korean EPUB defaults](reader-fonts-v1.md#reader-behavior) use an offline starter, size-specific SD fonts and language-based alignment. Keep [SD family names](../lib/EpdFont/scripts/sd-fonts.yaml) unique. Use the pinned regional fallbacks for sparse CJK coverage to stay within the reader’s 4,096 intervals per style. Preserve the font notices when rebuilding.
 
 The 2026-12-12 [enrolled validation workflow](developer-pipeline.md#enrolled-reader-validation) is local only. Never distribute images containing enrollment data.
 

@@ -41,6 +41,8 @@ from pathlib import Path
 
 import yaml
 
+from sd_font_catalog import validate_families
+
 SCRIPT_DIR = Path(__file__).parent
 FONTCONVERT = SCRIPT_DIR / "fontconvert_sdcard.py"
 EPDFONTS_DIR = SCRIPT_DIR.parent  # lib/EpdFont
@@ -207,11 +209,25 @@ def resolve_font_path(style_spec: dict, family_name: str, style_name: str) -> Pa
     return resolved
 
 
+def resolve_family(family: dict) -> tuple[dict[str, Path], dict[str, Path]]:
+    name = family["name"]
+    styles = {
+        style: resolve_font_path(spec, name, style)
+        for style, spec in family["styles"].items()
+    }
+    fallbacks = {
+        style: resolve_font_path(spec, name, f"fallback-{style}")
+        for style, spec in family.get("fallback", {}).items()
+    }
+    return styles, fallbacks
+
+
 def _stream_pipe(pipe, prefix: str, dest: list[str]):
     """Read lines from a pipe, print with prefix, and accumulate into dest."""
-    for line in pipe:
-        dest.append(line)
-        print(f"  [{prefix}] {line}", end="", flush=True)
+    with pipe:
+        for line in pipe:
+            dest.append(line)
+            print(f"  [{prefix}] {line}", end="", flush=True)
 
 
 def build_family(
@@ -222,35 +238,33 @@ def build_family(
     output_dir = output_base / name
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    styles = family.get("styles", {})
     intervals = family["intervals"]
     sizes = ",".join(str(s) for s in family["sizes"])
 
     # Resolve all font file paths (downloads as needed)
     try:
-        resolved_styles = {}
-        for style_name, style_spec in styles.items():
-            resolved_styles[style_name] = resolve_font_path(style_spec, name, style_name)
-    except (FileNotFoundError, RuntimeError) as e:
+        resolved_styles, fallbacks = resolve_family(family)
+    except (FileNotFoundError, RuntimeError, ValueError) as e:
         return name, False, str(e)
 
     # Build the fontconvert_sdcard.py command
     cmd = [sys.executable, str(FONTCONVERT)]
 
-    multi_style = len(resolved_styles) > 1 or "regular" not in resolved_styles
-    has_any_multi = any(k in resolved_styles for k in ("regular", "bold", "italic", "bolditalic"))
-
-    if has_any_multi and len(resolved_styles) > 1:
+    if len(resolved_styles) > 1:
         # Multi-style mode
         for style_name, font_path in resolved_styles.items():
             cmd.extend([f"--{style_name}", str(font_path)])
-            cmd.extend([f"--fallback-{style_name}", str(DEFAULT_FALLBACK_FONT)])
     else:
         # Single-style mode
         style_name = next(iter(resolved_styles))
         font_path = resolved_styles[style_name]
         cmd.append(str(font_path))
         cmd.extend(["--style", style_name])
+
+    # Use the family-specific fallback first, then fill remaining gaps as before.
+    for style_name in resolved_styles:
+        if style_name in fallbacks:
+            cmd.extend([f"--fallback-{style_name}", str(fallbacks[style_name])])
         cmd.extend([f"--fallback-{style_name}", str(DEFAULT_FALLBACK_FONT)])
 
     cmd.extend(["--intervals", intervals])
@@ -303,7 +317,9 @@ def build_family(
     except subprocess.TimeoutExpired as e:
         elapsed = time.monotonic() - start
         tail = ""
-        captured = getattr(e, "stderr", None) or getattr(e, "stdout", None)
+        captured = e.stderr or e.stdout
+        if isinstance(captured, bytes):
+            captured = captured.decode(errors="replace")
         if captured:
             lines = captured.strip().splitlines()
             tail = "\n    Last output:\n" + "\n".join(f"    | {l}" for l in lines[-20:])
@@ -338,8 +354,7 @@ def generate_manifest(
     manifest_path.parent.mkdir(parents=True, exist_ok=True)
     result = subprocess.run(cmd, capture_output=True, text=True)
     if result.returncode != 0:
-        print(f"ERROR: Manifest generation failed:\n{result.stderr}", file=sys.stderr)
-        return
+        sys.exit(f"ERROR: Manifest generation failed:\n{result.stderr}")
     print(result.stdout, end="")
     print(f"Manifest written: {manifest_path}")
 
@@ -383,12 +398,17 @@ def main():
         sys.exit(1)
 
     with open(config_path) as f:
-        config = yaml.safe_load(f)
+        config = yaml.safe_load(f) or {}
 
     families = config.get("families", [])
     if not families:
         print("ERROR: No families defined in config", file=sys.stderr)
         sys.exit(1)
+
+    try:
+        validate_families(families)
+    except ValueError as e:
+        sys.exit(f"ERROR: {e}")
 
     if not DEFAULT_FALLBACK_FONT.exists() or not DEFAULT_FALLBACK_FONT.is_file():
         print(
@@ -421,13 +441,10 @@ def main():
     # Download phase (sequential — avoids hammering servers)
     print(f"\n=== Resolving {len(families)} font families ===\n")
     for family in families:
-        for style_name, style_spec in family.get("styles", {}).items():
-            if "url" in style_spec:
-                try:
-                    resolve_font_path(style_spec, family["name"], style_name)
-                except Exception as e:
-                    print(f"ERROR: {e}", file=sys.stderr)
-                    sys.exit(1)
+        try:
+            resolve_family(family)
+        except Exception as e:
+            sys.exit(f"ERROR: {e}")
 
     # Build phase (parallel)
     max_workers = args.jobs or len(families)
@@ -474,14 +491,12 @@ def main():
 
     if failed:
         print(f"\nFailed families: {', '.join(failed)}", file=sys.stderr)
+        sys.exit(1)
 
     # Manifest
     if args.manifest:
         manifest_path = Path(args.manifest_output) if args.manifest_output else output_base / "fonts.json"
         generate_manifest(config_path, output_base, args.base_url, manifest_path)
-
-    if failed:
-        sys.exit(1)
 
 
 if __name__ == "__main__":

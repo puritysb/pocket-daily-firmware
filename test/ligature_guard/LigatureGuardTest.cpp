@@ -54,6 +54,45 @@ TEST(LigatureGuard, ArabicPresentationFormPairSuppressed) {
   EXPECT_EQ(font.getLigature(0xFEDF, 0xFE8E), 0u);
 }
 
+TEST(LigatureGuard, DiskLookupRejectsShapedFormsBeforeReading) {
+  EpdFontData data{};
+  data.ligatureLookup = [](void*, uint32_t left, uint32_t right) -> uint32_t {
+    if (left == 0x0066 && right == 0x0066) return 0xFB00;
+    return 0xFEFB;
+  };
+  const EpdFont font(&data);
+  EXPECT_EQ(font.getLigature(0x0066, 0x0066), 0xFB00u);
+  EXPECT_EQ(font.getLigature(0xFEDF, 0xFE8E), 0u);
+  EXPECT_EQ(font.getLigature(0xFDCF, 'a'), 0u);
+  EXPECT_EQ(font.getLigature('a', 0xFDF0), 0u);
+  EXPECT_EQ(font.getLigature(0x10066, 'f'), 0u);
+}
+
+TEST(LigatureGuard, FontLocalNoncharactersCanChainInBothModes) {
+  static constexpr EpdLigaturePair pairs[] = {
+      {('f' << 16) | 't', 0xFDD0u},
+      {(0xFDD0u << 16) | 'a', 0xFDEFu},
+      {(0xFDEFu << 16) | 'b', 0xFDD1u},
+  };
+  EpdFontData data{};
+  data.ligaturePairs = pairs;
+  data.ligaturePairCount = 3;
+  const EpdFont font(&data);
+  for (const bool disk : {false, true}) {
+    if (disk) {
+      data.ligatureLookup = [](void*, uint32_t left, uint32_t right) -> uint32_t {
+        for (const auto& pair : pairs) {
+          if (pair.pair == ((left << 16) | right)) return pair.ligatureCp;
+        }
+        return 0;
+      };
+    }
+    const char* tail = "tab!";
+    EXPECT_EQ(font.applyLigatures('f', tail), 0xFDD1u);
+    EXPECT_STREQ(tail, "!");
+  }
+}
+
 // Base-codepoint Arabic ligatures (operands below the presentation-form
 // ranges) are NOT shaper output and must still apply — the guard is not
 // over-broad. Alef + combining maddah composes to precomposed آ (U+0622).

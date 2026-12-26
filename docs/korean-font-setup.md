@@ -1,71 +1,43 @@
 # Korean Font Setup (RIDIBatang)
 
-CrossPoint's built-in fonts (Noto Serif / Noto Sans) only carry Latin glyphs —
-Korean text renders as tofu (□) on a stock device. This guide installs
-**RIDIBatang** (리디바탕, RIDI Corp, SIL OFL) as an SD card font so EPUBs with
-Korean (translated novels, original Korean works) render cleanly on the X3/X4
-e-ink panel. RIDIBatang is widely regarded as one of the most readable Korean
-serifs on e-ink.
+Pocket Daily includes a Korean starter font. To use RIDIBatang for Korean
+EPUBs, build the optional SD card family and select it in the reader.
 
 ## What gets installed
 
-Four `.cpfont` files covering sizes 12 / 14 / 16 / 18 pt, all regular style
-(RIDIBatang ships regular only; bold/italic fall back to regular, which is the
-norm for Korean body text):
+The [SD font catalog](../lib/EpdFont/scripts/sd-fonts.yaml) defines six
+regular sizes for RIDIBatang. Bold and italic use the regular face.
 
-```
-.fonts/RIDIBatang/RIDIBatang_12.cpfont   (~1.6 MB)
-.fonts/RIDIBatang/RIDIBatang_14.cpfont   (~2.2 MB)
-.fonts/RIDIBatang/RIDIBatang_16.cpfont   (~2.8 MB)
-.fonts/RIDIBatang/RIDIBatang_18.cpfont   (~3.5 MB)
-```
-
-Each file bundles ~11,940 glyphs across the `reading` preset (Latin, Greek,
-Cyrillic, punctuation, symbols, etc.) plus the `hangul` preset (Hangul Syllables
-U+AC00–U+D7AF, Jamo U+1100–U+11FF, Compatibility Jamo U+3130–U+318F). One font
-family covers every script the reader is likely to encounter.
-
-## Source
-
-- Font: <https://cdn.jsdelivr.net/gh/fonts-archive/RIDIBatang/RIDIBatang.otf>
-- License: SIL Open Font License 1.1 (저작권 — 리디주식회사)
-- Conversion: `lib/EpdFont/scripts/fontconvert_sdcard.py` with `--intervals reading,hangul`
-
-The family is also registered in `lib/EpdFont/scripts/sd-fonts.yaml`, so running
-`build-sd-fonts.py` regenerates the four files from source on demand.
-
-## Installation (UI path — recommended)
-
-1. Copy the four `.cpfont` files into `/SD/.fonts/RIDIBatang/` (create the
-   folder if missing). macOSAppleDouble files (`._*`) are auto-ignored by
-   `SdCardFontRegistry::scanDirectory`.
-2. Eject the SD, insert into the X3 / X4, boot.
-3. **Settings → Manage Fonts** → wait for the scan to pick up `RIDIBatang`.
-4. **Settings → Reader → Font Family** → select `RIDIBatang`.
-5. Open any EPUB with Korean text; it should render cleanly.
-
-## Installation (manual, when Manage Fonts is unavailable)
-
-If the UI doesn't list `RIDIBatang` after the scan, force a re-scan by deleting
-the registry cache on the SD card:
-
-```
-/SD/.crosspoint/font_registry.bin   ← delete and reboot
+```text
+.fonts/RIDIBatang/RIDIBatang_8.cpfont
+.fonts/RIDIBatang/RIDIBatang_10.cpfont
+.fonts/RIDIBatang/RIDIBatang_12.cpfont
+.fonts/RIDIBatang/RIDIBatang_14.cpfont
+.fonts/RIDIBatang/RIDIBatang_16.cpfont
+.fonts/RIDIBatang/RIDIBatang_18.cpfont
 ```
 
-The next boot re-scans `.fonts/` from scratch.
+The builder downloads the [pinned font source](https://raw.githubusercontent.com/fonts-archive/RIDIBatang/f1628238e56fd41c12451dfc7d975527b61ebfc7/RIDIBatang.otf).
+It converts the `hangul,latin-ext,punctuation,reading,symbols` presets and
+fills missing characters from the default fallback where available.
+
+## Installation
+
+1. [Build the files](#rebuilding-from-source) and copy the RIDIBatang folder
+   into `.fonts/` at the root of the SD card.
+2. Safely eject the card, insert it into the reader and start the reader.
+   It scans the font directories during startup.
+3. Select **Settings → Reader → Font Family → RIDIBatang**.
 
 ## Verification
 
 Open an EPUB with both Korean and Latin text. With Font Family set to
 `RIDIBatang`, Hangul syllables and Latin letters both render.
 
-If Korean still shows tofu after switching to RIDIBatang:
-1. Confirm the SD path is exactly `/SD/.fonts/RIDIBatang/RIDIBatang_*.cpfont`.
-2. Run `python3 scripts/debugging_monitor.py` for `SDFONT` log lines — they
-   list families found during scan.
-3. Re-generate from source with `python3 lib/EpdFont/scripts/build-sd-fonts.py
-   --only RIDIBatang`.
+If Korean characters still appear as boxes, check the directory and file
+names above. On a development build, run `python3 scripts/debugging_monitor.py`
+from the repository root. Look for `SDREG` messages about discovery and
+`SDCF` messages about loading the selected file.
 
 ## License attribution
 
@@ -84,5 +56,5 @@ Source: https://github.com/fonts-archive/RIDIBatang
 cd lib/EpdFont/scripts
 python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python build-sd-fonts.py --only RIDIBatang
-# → output/RIDIBatang/RIDIBatang_{12,14,16,18}.cpfont
+# → output/RIDIBatang/RIDIBatang_{8,10,12,14,16,18}.cpfont
 ```
