@@ -138,17 +138,17 @@ def generate_hyphenation_data(
     print(f"Writing to: {output_file}")
     with open(output_file, "w", encoding="utf-8") as f:
         # Write header with metadata
-        f.write(f"# Hyphenation Test Data\n")
+        f.write("# Hyphenation Test Data\n")
         f.write(f"# Source: {Path(input_file).name}\n")
         f.write(f"# Language: {language}\n")
         f.write(f"# Min prefix: {min_prefix}\n")
         f.write(f"# Min suffix: {min_suffix}\n")
         f.write(f"# Total words: {len(hyphenation_data)}\n")
-        f.write(f"# Format: word | hyphenated_form | frequency_in_source\n")
-        f.write(f"#\n")
-        f.write(f"# Hyphenation points are marked with '='\n")
-        f.write(f"# Example: Silbentrennung -> Sil=ben=tren=nung\n")
-        f.write(f"#\n\n")
+        f.write("# Format: word | hyphenated_form | frequency_in_source\n")
+        f.write("#\n")
+        f.write("# Hyphenation points are marked with '='\n")
+        f.write("# Example: Silbentrennung -> Sil=ben=tren=nung\n")
+        f.write("#\n\n")
 
         # Write data
         for item in hyphenation_data:
