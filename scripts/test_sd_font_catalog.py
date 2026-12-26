@@ -114,6 +114,15 @@ class SdCatalogTests(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("last diagnostic", message)
 
+    def test_arabic_preset_keeps_letters_and_leaves_font_local_slots_available(self):
+        ranges = converter.resolve_intervals("arabic,latin-ext")
+        for cp in (0xFDCF, 0xFDF0, 0xFDF9, 0xFE8E):
+            self.assertTrue(any(first <= cp <= last for first, last in ranges))
+        with redirect_stderr(io.StringIO()) as errors:
+            slots = converter.assign_ligature_slots({(102, 98): 3, (102, 102, 98): 7}, ranges, {})
+        self.assertEqual(slots, {(102, 98): 0xFDD0, (102, 102, 98): 0xFDD1})
+        self.assertEqual(errors.getvalue(), "")
+
     def test_chains_use_the_prefix_glyph_and_never_rejoin_arabic_forms(self):
         f, t = ord("f"), ord("t")
         sequences = {(f, f, t): 3, (0xFEDF, 0xFE8E): 5, (0x0061, 0xFDF0): 6}
