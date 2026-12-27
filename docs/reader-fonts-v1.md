@@ -92,6 +92,14 @@ of v10 simulators exercises cache migration and reopening. The gallery
 records page turns, glyph coverage and restored page bodies. It cannot
 measure physical contrast or establish typographic quality in each language.
 
+Use a fresh output folder for every run. Each simulated SD card gets
+independently writable fonts. Where supported on macOS, identical font
+data shares disk blocks through copy-on-write. The gallery uses PNG files.
+After all checks pass, the runner verifies the dimensions and every RGBA
+pixel of each PNG before removing the matching temporary BMP. Failed runs
+and captures without a PNG keep their raw files. Use `--keep-bmp` to keep
+the raw set for a successful run as well.
+
 For paired screen checks pass `--before` with the previous seven executables.
 Run `scripts/simulator/check_script_ink.py <output>` with NumPy and Pillow
 to count the renderer's dotted fallback rectangles and top or side edge ink.

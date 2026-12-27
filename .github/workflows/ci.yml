@@ -270,6 +270,7 @@ jobs:
           python3 scripts/check_seam.py
           python3 test/test_side_button_orientation.py
           python3 -m unittest discover -s scripts -p test_build_beta.py
+          python3 -m unittest discover -s scripts -p test_reading_artifacts.py
           python3 -m unittest discover -s scripts -p test_dev_ble_cycle.py
           python3 -m unittest discover -s scripts -p test_pocket_put.py
           python3 -m unittest discover -s scripts -p test_check_seam.py

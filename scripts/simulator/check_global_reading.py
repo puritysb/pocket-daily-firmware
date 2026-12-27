@@ -7,11 +7,12 @@ import json
 import os
 from pathlib import Path
 import shutil
+import stat
 import struct
 import subprocess
+import sys
+import tempfile
 import zipfile
-
-from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
 MODELS = (
@@ -157,9 +158,126 @@ def uncovered(path, text):
     )
 
 
+def clone_file(source, target):
+    if sys.platform != "darwin":
+        return False
+    import ctypes
+
+    # CLONE_NOFOLLOW_ANY from sys/clonefile.h. A clone never falls back to a
+    # second full copy and is independently writable.
+    clone = ctypes.CDLL(None).clonefile
+    return clone(os.fsencode(source), os.fsencode(target), 0x0008) == 0
+
+
+def copy_fixture(source, target):
+    """Stage private, independently writable font data on each simulated SD."""
+    if Path(source).suffix != ".cpfont":
+        return shutil.copy2(source, target)
+    if clone_file(source, target):
+        return target
+    with open(source, "rb") as original, open(target, "xb") as fresh:
+        shutil.copyfileobj(original, fresh)
+    return target
+
+
+def attributes(path):
+    """Read small macOS extended attributes. Preserve the original on any error."""
+    import ctypes
+
+    lib = ctypes.CDLL(None)
+    lib.listxattr.restype = lib.getxattr.restype = ctypes.c_ssize_t
+    name = os.fsencode(path)
+    buf = ctypes.create_string_buffer(4096)
+    size = lib.listxattr(name, buf, len(buf), 0)
+    if size < 0:
+        return None
+    values = {}
+    for key in buf.raw[:size].split(b"\0"):
+        if not key:
+            continue
+        count = lib.getxattr(name, key, buf, len(buf), 0, 0)
+        if count < 0:
+            return None
+        values[key] = buf.raw[:count]
+    return values
+
+
+def share_starter_fonts(out, results):
+    """Boot writes two starter fonts on every fresh card. Only touch this run."""
+    if sys.platform != "darwin":
+        return 0
+    sources = {}
+    shared = 0
+    for row in results:
+        base = out / row["model"] / row["language"] / "sd/.fonts"
+        for family in ("PocketHangul", "PocketSansJP"):
+            dest = base / family / (family + "_12.cpfont")
+            if not dest.is_file() or dest.resolve() != dest:
+                continue
+            info = dest.lstat()
+            if info.st_uid != os.getuid() or info.st_nlink != 1 or info.st_flags:
+                continue
+            source = sources.setdefault(family, dest)
+            if source == dest:
+                continue
+            parent = dest.parent.stat()
+            try:
+                with tempfile.TemporaryDirectory(dir=dest.parent) as temp:
+                    copy = Path(temp) / "clone"
+                    if not clone_file(source, copy):
+                        continue
+                    copy.chmod(stat.S_IMODE(info.st_mode))
+                    os.utime(copy, ns=(info.st_atime_ns, info.st_mtime_ns))
+                    attrs = attributes(dest)
+                    if (attrs is None or attrs != attributes(copy) or copy.stat().st_gid != info.st_gid
+                            or copy.read_bytes() != dest.read_bytes()
+                            or dest.lstat().st_ino != info.st_ino
+                            or dest.lstat().st_ctime_ns != info.st_ctime_ns):
+                        continue
+                    os.replace(copy, dest)
+                    shared += 1
+            finally:
+                os.utime(dest.parent, ns=(parent.st_atime_ns, parent.st_mtime_ns))
+    return shared
+
+
+def compact_frames(out, results, before=False):
+    """Keep the entire input set if any saved PNG has lost a pixel."""
+    from PIL import Image
+
+    verified = {}
+    for row in results:
+        folder = out / row["model"] / row["language"]
+        names = ["first", "next", "return"]
+        if before and row["language"] in SCRIPT_BOOKS:
+            names.append("before")
+        for name in names:
+            raw = folder / (name + ".bmp")
+            png = raw.with_suffix(".png")
+            for file in (raw, png):
+                if file.resolve() != file or not file.is_file() or file.stat().st_nlink != 1:
+                    raise ValueError(f"Expected a fresh frame at {file}")
+                info = file.stat()
+                verified[file] = (info.st_ino, info.st_mtime_ns, info.st_ctime_ns, info.st_size)
+            with Image.open(raw) as source, Image.open(png) as saved:
+                if (saved.format != "PNG" or source.size != saved.size
+                        or source.convert("RGBA").tobytes() != saved.convert("RGBA").tobytes()):
+                    raise ValueError(f"PNG verification failed for {raw}")
+    for file, previous in verified.items():
+        info = file.lstat()
+        if (info.st_ino, info.st_mtime_ns, info.st_ctime_ns, info.st_size) != previous:
+            raise ValueError(f"Frame changed during verification at {file}")
+    for file in verified:
+        if file.suffix == ".bmp":
+            file.unlink()
+
+
 def run(args, model, tag):
     order, rtl, text = BOOKS[tag]
     folder = args.out / model / tag
+    folder.mkdir(parents=True, exist_ok=False)
+    from PIL import Image
+
     sd = folder / "sd"
     cp = sd / ".crosspoint"
     cp.mkdir(parents=True)
@@ -176,7 +294,7 @@ def run(args, model, tag):
     for path in paths:
         dest = sd / ".fonts" / path.stem.split("_")[0]
         dest.mkdir(parents=True)
-        shutil.copyfile(path, dest / path.name)
+        copy_fixture(path, dest / path.name)
     missing = uncovered(paths[-1], text)
     settings = dict(fontSize=14, screenMargin=10, fontFamily=0)
     taps = model in TOUCH and tag in ("he-IL", "he", "ja", "en")
@@ -218,7 +336,7 @@ def run(args, model, tag):
             "simulator" if model == "x4" else "simulator_" + model
         )
         old_sd = folder / "before-sd"
-        shutil.copytree(sd, old_sd)
+        shutil.copytree(sd, old_sd, copy_function=copy_fixture)
         with (folder / "before.log").open("w") as log:
             subprocess.run(
                 [old],
@@ -397,6 +515,9 @@ if __name__ == "__main__":
         help="Directory of v10 simulator executables to verify cache migration",
     )
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument(
+        "--keep-bmp", action="store_true", help="retain raw captures alongside the PNGs"
+    )
     parser.add_argument("--models", nargs="+", choices=MODELS, default=MODELS)
     parser.add_argument("--tags", nargs="+", choices=BOOKS, default=BOOKS)
     args = parser.parse_args()
@@ -416,12 +537,14 @@ if __name__ == "__main__":
         json.dumps(results, ensure_ascii=False, indent=2)
     )
     if args.before and not failed and any(t in SCRIPT_BOOKS for t in args.tags):
-        import sys
-
         subprocess.run(
             [sys.executable, Path(__file__).with_name("check_script_ink.py"), args.out],
             check=True,
         )
     gallery(args.out, results, failed)
+    if not failed:
+        if not args.keep_bmp:
+            compact_frames(args.out, results, bool(args.before))
+        print("Shared starter font copies:", share_starter_fonts(args.out, results))
     print(len(results), "cases,", len(failed), "failures", failed[:3])
     raise SystemExit(bool(failed))

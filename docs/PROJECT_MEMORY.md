@@ -260,6 +260,7 @@ defer the base (`displayGrayscaleBase`) and mark book pages
   Simulators pack the built-in fonts like reader images and report the mapped
   upload port. Their build checks directory cleanup, read/write errors and
   concurrent serial events used by WAIT. Hardware USB logging stays nonblocking.
+  The [multilingual gallery](reader-fonts-v1.md) uses independent font clones where available. Use `--keep-bmp` for raw copies of verified PNGs.
 - Developer-update return: the origin marker routes a reboot back to Sync or the
   matching chooser (`docs/dev-update-return.md`).
 
