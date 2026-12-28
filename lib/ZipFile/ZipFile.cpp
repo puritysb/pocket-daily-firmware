@@ -22,6 +22,9 @@ constexpr uint16_t ZIP_METHOD_DEFLATED = 8;
 // Central directory header excluding the filename, extra field, and comment.
 constexpr size_t CENTRAL_HEADER_BYTES = 46;
 constexpr uint32_t CENTRAL_HEADER_SIGNATURE = 0x02014b50;
+constexpr size_t END_RECORD_BYTES = 22;
+constexpr size_t END_SCAN_BYTES = 1024;
+constexpr size_t MAX_END_RANGE = END_RECORD_BYTES + UINT16_MAX;
 
 uint16_t readLe16(const uint8_t* bytes) {
   uint16_t value;
@@ -34,6 +37,23 @@ uint32_t readLe32(const uint8_t* bytes) {
   uint32_t value;
   memcpy(&value, bytes, sizeof(value));
   return value;
+}
+
+// A signature can also occur in the archive comment. For a single-disk
+// ZIP32 file the directory ends here, and the declared comment ends at EOF.
+ZipFile::ZipDetails parseEndRecord(const uint8_t* record, const size_t position, const size_t commentBytes) {
+  if (readLe32(record) != 0x06054b50 || readLe16(record + 20) != commentBytes) return {};
+  const uint16_t count = readLe16(record + 10);
+  if (readLe16(record + 4) != 0 || readLe16(record + 6) != 0 || readLe16(record + 8) != count || count == UINT16_MAX) {
+    return {};
+  }
+  const uint32_t size = readLe32(record + 12);
+  const uint32_t offset = readLe32(record + 16);
+  if (offset > position || size != position - offset || size > UINT32_MAX - offset ||
+      count > size / CENTRAL_HEADER_BYTES || (count == 0 && position != 0)) {
+    return {};
+  }
+  return {offset, offset + size, count, true};
 }
 
 constexpr size_t MAX_ENTRY_NAME = 255;
@@ -255,36 +275,36 @@ bool ZipFile::loadZipDetails() {
   if (!zip) return false;
 
   const size_t fileSize = file.size();
-  if (fileSize < 22) {
+  if (fileSize < END_RECORD_BYTES) {
     LOG_ERR("ZIP", "File too small to be a valid zip");
-    return false;  // Minimum EOCD size is 22 bytes
+    return false;
   }
 
-  // We scan the last 1KB (or the whole file if smaller) for the EOCD signature
-  // 0x06054b50 is stored as 0x50, 0x4b, 0x05, 0x06 in little-endian
-  const int scanRange = fileSize > 1024 ? 1024 : fileSize;
-  auto buffer = makeUniqueNoThrow<uint8_t[]>(scanRange);
+  const size_t first = fileSize - std::min(fileSize, MAX_END_RANGE);
+  auto buffer = makeUniqueNoThrow<uint8_t[]>(std::min(fileSize, END_SCAN_BYTES));
   if (!buffer) {
     LOG_ERR("ZIP", "Failed to allocate memory for EOCD scan buffer");
     return false;
   }
 
-  if (!file.seek(fileSize - scanRange) || file.read(buffer.get(), scanRange) != scanRange) {
-    LOG_ERR("ZIP", "Failed to read end of directory");
-    return false;
-  }
-  for (int i = scanRange - 22; i >= 0; --i) {
-    const uint8_t* record = buffer.get() + i;
-    if (readLe32(record) != 0x06054b50 || readLe16(record + 20) > scanRange - i - 22) continue;
-    const uint16_t count = readLe16(record + 10);
-    const uint32_t size = readLe32(record + 12);
-    const uint32_t offset = readLe32(record + 16);
-    const size_t endRecord = fileSize - scanRange + i;
-    if (offset > endRecord || size > endRecord - offset || size > UINT32_MAX - offset ||
-        count > size / CENTRAL_HEADER_BYTES)
-      continue;
-    zipDetails = {offset, offset + size, count, true};
-    return true;
+  size_t end = fileSize;
+  while (true) {
+    const size_t length = std::min(end - first, END_SCAN_BYTES);
+    const size_t start = end - length;
+    if (!file.seek(start) || file.read(buffer.get(), length) != static_cast<int>(length)) {
+      LOG_ERR("ZIP", "Failed to read end of directory");
+      return false;
+    }
+    for (size_t i = length - END_RECORD_BYTES + 1; i > 0; --i) {
+      const uint8_t* record = buffer.get() + i - 1;
+      if (*record != 0x50) continue;
+      const size_t position = start + i - 1;
+      zipDetails = parseEndRecord(record, position, fileSize - position - END_RECORD_BYTES);
+      if (zipDetails.isSet) return true;
+    }
+    if (start == first) break;
+    // Overlap by 21 bytes so every possible record start is examined once.
+    end = start + END_RECORD_BYTES - 1;
   }
   LOG_ERR("ZIP", "Missing or invalid end of directory");
   return false;

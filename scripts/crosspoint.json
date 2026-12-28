@@ -835,7 +835,7 @@
     },
     "lib/ZipFile/ZipFile.cpp": {
       "upstream": "34867d78c674901fa1039c2da0e9e909af558074",
-      "reason": "Retained fork ZipFile alongside upstream fixes."
+      "reason": "Read up to 65,535 ZIP comment bytes in overlapping 1 KiB windows. Validate single-disk offsets and the comment length against EOF. This local scan is separate from upstream PR #2614."
     },
     "lib/ZipFile/ZipFile.h": {
       "upstream": "87eee8d65453d5d9a89d43e7dbdc7558a6e1f8b9",

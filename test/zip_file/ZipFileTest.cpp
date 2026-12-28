@@ -384,4 +384,82 @@ TEST_F(ZipFileTest, RejectsArchivesWithoutAnEndOfCentralDirectoryRecord) {
   EXPECT_FALSE(tiny.getInflatedFileSize("anything", &size));
 }
 
+TEST_F(ZipFileTest, FindsTheEndOfCentralDirectoryRecordBehindAnyCommentLength) {
+  // Keep the recovered 4 KiB cases and cover every possible split in the first
+  // two 1 KiB scan windows. The end record itself is 22 bytes.
+  std::vector<size_t> commentLengths = {0, 1002, 1003, 65535};
+  for (size_t length = 1003; length <= 1024; length++) commentLengths.push_back(length);
+  for (size_t length = 2005; length <= 2027; length++) commentLengths.push_back(length);
+  for (size_t length = 4074; length <= 4096; length++) commentLengths.push_back(length);
+  for (size_t length = 8149; length <= 8171; length++) commentLengths.push_back(length);
+
+  ZipBuilder builder;
+  builder.addStored("padding.bin", std::string(10000, 'p')).addStored("chapter.xhtml", "chapter text");
+  const std::vector<uint8_t> archive = builder.build();
+  for (const size_t length : commentLengths) {
+    SCOPED_TRACE(length);
+    std::vector<uint8_t> bytes = archive;
+    bytes[bytes.size() - 2] = static_cast<uint8_t>(length);
+    bytes[bytes.size() - 1] = static_cast<uint8_t>(length >> 8);
+    bytes.insert(bytes.end(), length, 'c');
+    Storage.setFile(path, std::move(bytes));
+    ZipFile zip(path);
+    EXPECT_EQ(extract(zip, "chapter.xhtml"), "chapter text");
+  }
+}
+
+TEST_F(ZipFileTest, IgnoresEndRecordSignaturesInsideAnArchiveComment) {
+  ZipBuilder builder;
+  builder.addStored("chapter.xhtml", "chapter text");
+  std::vector<uint8_t> bytes = builder.build();
+  std::vector<uint8_t> fakeEnd = {0x50, 0x4b, 0x05, 0x06};
+  fakeEnd.resize(22);
+  bytes[bytes.size() - 2] = 0x16;
+  bytes[bytes.size() - 1] = 0x10;
+  bytes.insert(bytes.end(), 4096, 'c');
+  // Even an extra 22-byte signature at EOF cannot point back past the true record.
+  bytes.insert(bytes.end(), fakeEnd.begin(), fakeEnd.end());
+  Storage.setFile(path, std::move(bytes));
+  ZipFile zip(path);
+  EXPECT_EQ(extract(zip, "chapter.xhtml"), "chapter text");
+}
+
+TEST_F(ZipFileTest, RejectsTruncatedCommentsTrailingJunkAndInconsistentDirectoryPositions) {
+  ZipBuilder builder;
+  builder.addStored("chapter.xhtml", "chapter text");
+  const auto archive = builder.build();
+  const auto rejects = [this](std::vector<uint8_t> bytes) {
+    Storage.setFile(path, std::move(bytes));
+    ZipFile zip(path);
+    size_t size = 0;
+    EXPECT_FALSE(zip.getInflatedFileSize("chapter.xhtml", &size));
+  };
+
+  for (const size_t field : {4, 6, 8, 12, 16, 20}) {
+    SCOPED_TRACE(field);
+    auto bytes = archive;
+    ++bytes[bytes.size() - 22 + field];
+    rejects(std::move(bytes));
+  }
+  auto trailing = archive;
+  trailing.push_back('x');
+  rejects(std::move(trailing));
+  auto tooLong = archive;
+  tooLong.insert(tooLong.end(), 65536, 'x');
+  rejects(std::move(tooLong));
+}
+
+TEST_F(ZipFileTest, ScansOnlyTheMaximumEndRecordRange) {
+  constexpr size_t fileSize = 100000;
+  Storage.setFile(path, std::vector<uint8_t>(fileSize, 'x'));
+  HalFile::readOffsets.clear();
+  ZipFile zip(path);
+  size_t size = 0;
+  EXPECT_FALSE(zip.getInflatedFileSize("missing", &size));
+  ASSERT_FALSE(HalFile::readOffsets.empty());
+  EXPECT_EQ(HalFile::readOffsets.front(), fileSize - 1024);
+  EXPECT_EQ(HalFile::readOffsets.back(), fileSize - 65535 - 22);
+  EXPECT_LE(HalFile::readOffsets.size(), 66u);
+}
+
 }  // namespace
