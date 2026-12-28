@@ -443,7 +443,7 @@
     },
     "lib/EpdFont/scripts/sd-fonts.yaml": {
       "upstream": "082007eacc50812698e43702f5031f5ef4a09f99",
-      "reason": "Keep fork CJK families with pinned regional fallbacks. Use one entry per family, including separate upstream Pretendard Regular and Medium choices."
+      "reason": "Keep fork CJK families with pinned regional fallbacks. Use one entry per family, including separate upstream Pretendard Regular and Medium choices. Advertise only the Latin, Greek and Cyrillic samples supplied by NotoSansExtended."
     },
     "lib/Epub/Epub.cpp": {
       "upstream": "5563865e6b115dd52c5016e519d4d9d36c59e78d",

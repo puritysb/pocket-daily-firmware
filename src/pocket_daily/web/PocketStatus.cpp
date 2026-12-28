@@ -133,6 +133,7 @@ String buildStatusJson(const StatusInputs& in) {
     doc["readerFonts"] = 1;
     doc["scriptFonts"] = 1;
 #if CROSSPOINT_VECTOR_FONTS
+    static_assert(FREEINK_FONT_ENABLE_CFF == 1, "vectorFonts requires the FreeType CFF driver for OpenType files");
     doc["vectorFonts"] = 1;  // reads .ttf/.otf families from the card
 #endif
   }

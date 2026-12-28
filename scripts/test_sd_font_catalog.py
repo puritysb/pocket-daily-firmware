@@ -39,6 +39,18 @@ def header(*entries):
     return struct.pack("<8sHHB19x", b"CPFONT\0\0", manifest.CPFONT_VERSION, 1, len(entries)) + b"".join(entries)
 
 
+def tagged_font(*, codepoint="A", glyph=0, width=1, length=1, offset=0, bitmap=b"\xc0", start=125, shaping=0):
+    """A Latin regular and a configurable bold style in the v4 layout."""
+    def entry(style, base):
+        return struct.pack("<B3xIIBhhHHBBBII", style, 1, 1, 17, 14, -3, 0, 0, 0, 0, 0, base, shaping if style else 0)
+
+    def record(char, index, width, length, offset):
+        return struct.pack("<III", ord(char), ord(char), index) + struct.pack("<BBHhhH2xI", width, 1, 16, 0, 1, length, offset)
+
+    regular = record("A", 0, 1, 1, 0) + b"\xc0"
+    return header(entry(0, 96), entry(1, start)) + regular + record(codepoint, glyph, width, length, offset) + bitmap
+
+
 class SdCatalogTests(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -93,6 +105,31 @@ class SdCatalogTests(unittest.TestCase):
             second.write_bytes(data)
             with self.assertRaisesRegex(ValueError, "Reader_14"):
                 manifest.build_manifest({"Reader": [first, second]}, "https://example.invalid/")
+
+    def test_each_advertised_script_needs_ink_in_every_size_and_style(self):
+        first = self.out / "Reader_12.cpfont"
+        second = self.out / "Reader_14.cpfont"
+        first.write_bytes(tagged_font())
+        second.write_bytes(tagged_font())
+        with patch.dict(manifest.FAMILY_SCRIPTS, {"Reader": ["latin"]}), redirect_stderr(io.StringIO()):
+            def build():
+                return manifest.build_manifest({"Reader": [first, second]}, "https://example.invalid/")
+
+            self.assertEqual(build()["families"][0]["scripts"], ["latin"])
+            for change in (dict(codepoint="B"), dict(glyph=1), dict(width=0), dict(length=0), dict(width=5),
+                           dict(offset=1), dict(bitmap=b""), dict(bitmap=b"\0"), dict(start=96), dict(shaping=153)):
+                with self.subTest(change=change):
+                    second.write_bytes(tagged_font(**change))
+                    with self.assertRaisesRegex(ValueError, "Reader_14.cpfont"):
+                        build()
+
+    def test_missing_script_or_unchecked_tag_cannot_be_published(self):
+        font = self.out / "Reader_12.cpfont"
+        font.write_bytes(tagged_font())
+        for tag in ("georgian", "armenian", "ethiopic", "new-script"):
+            with self.subTest(tag=tag), patch.dict(manifest.FAMILY_SCRIPTS, {"Reader": ["latin", tag]}):
+                with self.assertRaisesRegex(ValueError, tag):
+                    manifest.build_manifest({"Reader": [font]}, "https://example.invalid/")
 
     def test_manifest_failure_fails_build(self):
         failure = subprocess.CompletedProcess([], 1, "", "invalid font")

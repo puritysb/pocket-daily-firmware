@@ -24,6 +24,7 @@ import struct
 import sys
 import zlib
 from pathlib import Path
+from typing import BinaryIO, NamedTuple
 
 # Import canonical version constants from the shared file in lib/EpdFont/scripts/.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib" / "EpdFont" / "scripts"))
@@ -35,9 +36,21 @@ from sd_font_catalog import validate_families, validate_style_counts
 GLOBAL_HEADER_FORMAT = "<8sHHB19x"
 GLOBAL_HEADER_SIZE = struct.calcsize(GLOBAL_HEADER_FORMAT)  # 32 bytes
 
-# Style ID, interval and glyph counts, left and right kerning counts.
-STYLE_TOC_ENTRY_FORMAT = "<B3xII5xHH11x"
+# cpfont v4, matching SdCardFont::computeStyleFileOffsets.
+STYLE_TOC_ENTRY_FORMAT = "<B3xII5xHHBBBII"
 STYLE_TOC_ENTRY_SIZE = struct.calcsize(STYLE_TOC_ENTRY_FORMAT)
+
+INTERVAL = struct.Struct("<III")
+GLYPH = struct.Struct("<BB6xH2xI")  # width, height, byte count, bitmap offset
+
+# Smoke-test the actual bitmap for each advertised script. A range alone
+# may include empty placeholders. Samples cannot prove complete language support.
+SCRIPT_SAMPLES = {
+    "latin": "A", "hebrew": "א", "arabic": "ا", "greek": "Α", "cyrillic": "Я",
+    "hangul": "한", "cjk": "日本語", "georgian": "ა", "armenian": "Ա", "ethiopic": "ሀ",
+    "bengali": "ক", "devanagari": "क", "gujarati": "ક", "gurmukhi": "ਕ", "kannada": "ಕ",
+    "malayalam": "ക", "oriya": "କ", "sinhala": "ක", "tamil": "க", "telugu": "క",
+}
 
 CPFONT_MAGIC = b"CPFONT\x00\x00"
 
@@ -96,8 +109,54 @@ def load_catalog_from_yaml(
     return descriptions, family_scripts, groups
 
 
-def read_cpfont_styles(filepath: Path) -> list[str]:
-    """Read style names from a .cpfont file's binary header."""
+class StyleEntry(NamedTuple):
+    style_id: int
+    intervals: int
+    glyphs: int
+    left: int
+    right: int
+    left_classes: int
+    right_classes: int
+    ligatures: int
+    start: int
+    shaping: int
+
+
+def check_samples(f: BinaryIO, label: str, entry: StyleEntry, end: int, scripts: list[str]) -> None:
+    glyph_table = entry.start + entry.intervals * INTERVAL.size
+    bitmap = (glyph_table + entry.glyphs * GLYPH.size + (entry.left + entry.right) * 3
+              + entry.left_classes * entry.right_classes + entry.ligatures * 8)
+    if bitmap >= end:
+        raise ValueError(f"{label}: no bitmap data inside style")
+
+    f.seek(entry.start)
+    ranges = list(INTERVAL.iter_unpack(f.read(entry.intervals * INTERVAL.size)))
+    previous = -1
+    for low, high, first in ranges:
+        if low <= previous or high < low or first + high - low >= entry.glyphs:
+            raise ValueError(f"{label}: invalid glyph interval")
+        previous = high
+
+    for tag in scripts:
+        if tag not in SCRIPT_SAMPLES:
+            raise ValueError(f"{label}: no sample for script '{tag}'")
+        for char in SCRIPT_SAMPLES[tag]:
+            cp = ord(char)
+            missing = f"{label}: missing {tag} bitmap for U+{cp:04X}"
+            index = next((first + cp - low for low, high, first in ranges if low <= cp <= high), None)
+            if index is None:
+                raise ValueError(missing)
+            f.seek(glyph_table + index * GLYPH.size)
+            width, height, length, offset = GLYPH.unpack(f.read(GLYPH.size))
+            if not length or length != (width * height + 3) // 4 or bitmap + offset + length > end:
+                raise ValueError(missing)
+            f.seek(bitmap + offset)
+            if not any(f.read(length)):
+                raise ValueError(missing)
+
+
+def read_cpfont_styles(filepath: Path, scripts: list[str] | None = None) -> list[str]:
+    """Validate the style table and any advertised scripts before publication."""
     with open(filepath, "rb") as f:
         header_data = f.read(GLOBAL_HEADER_SIZE)
         if len(header_data) != GLOBAL_HEADER_SIZE:
@@ -110,16 +169,31 @@ def read_cpfont_styles(filepath: Path) -> list[str]:
             raise ValueError(f"{filepath.name}: invalid style count {style_count}")
 
         styles = []
+        entries = []
         for _ in range(style_count):
             toc_data = f.read(STYLE_TOC_ENTRY_SIZE)
             if len(toc_data) != STYLE_TOC_ENTRY_SIZE:
                 raise ValueError(f"{filepath.name}: truncated style table")
-            style_id, intervals, glyphs, left, right = struct.unpack(STYLE_TOC_ENTRY_FORMAT, toc_data)
-            if style_id not in STYLE_NAMES or STYLE_NAMES[style_id] in styles:
-                raise ValueError(f"{filepath.name}: invalid or duplicate style {style_id}")
-            name = STYLE_NAMES[style_id]
-            validate_style_counts(f"{filepath.name} {name}", intervals, glyphs, left, right)
+            entry = StyleEntry(*struct.unpack(STYLE_TOC_ENTRY_FORMAT, toc_data))
+            if entry.style_id not in STYLE_NAMES or STYLE_NAMES[entry.style_id] in styles:
+                raise ValueError(f"{filepath.name}: invalid or duplicate style {entry.style_id}")
+            name = STYLE_NAMES[entry.style_id]
+            validate_style_counts(f"{filepath.name} {name}", entry.intervals, entry.glyphs, entry.left, entry.right)
+            entries.append(entry)
             styles.append(name)
+
+        if scripts:
+            # All style bitmaps precede the optional shaping sections. A
+            # sample must never borrow bytes from another style or section.
+            header_end = f.tell()
+            file_size = f.seek(0, 2)
+            starts = sorted(entry.start for entry in entries)
+            limit = min([file_size] + [entry.shaping for entry in entries if entry.shaping])
+            if starts[0] < header_end or len(set(starts)) != len(starts) or starts[-1] >= limit:
+                raise ValueError(f"{filepath.name}: invalid style offsets")
+            ends = dict(zip(starts, starts[1:] + [limit]))
+            for name, entry in zip(styles, entries):
+                check_samples(f, f"{filepath.name} {name}", entry, ends[entry.start], scripts)
 
         return styles
 
@@ -181,9 +255,10 @@ def build_manifest(
         files = families[family_name]
 
         # A single style list applies to all sizes the reader can download.
-        styles = read_cpfont_styles(files[0])
+        scripts = FAMILY_SCRIPTS.get(family_name, [])
+        styles = read_cpfont_styles(files[0], scripts)
         for path in files[1:]:
-            if set(read_cpfont_styles(path)) != set(styles):
+            if set(read_cpfont_styles(path, scripts)) != set(styles):
                 raise ValueError(f"{path.name}: styles differ from {files[0].name}")
 
         # Get description
@@ -196,7 +271,6 @@ def build_manifest(
             )
             description = family_name
 
-        scripts = FAMILY_SCRIPTS.get(family_name, [])
         used_script_tags.update(scripts)
 
         file_entries = []

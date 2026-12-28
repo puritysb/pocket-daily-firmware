@@ -236,9 +236,9 @@ families:
   # ── Sans-serif ─────────────────────────────────────────────────────────
 
   - name: NotoSansExtended
-    description: "Sans-serif (Latin, Greek, Cyrillic, Georgian, Armenian, Ethiopic)"
-    scripts: [latin, cyrillic, greek, georgian, armenian, ethiopic]
-    intervals: latin-ext,greek,cyrillic,georgian,armenian,ethiopic,ipa-chars
+    description: "Sans-serif (Latin, Greek, Cyrillic)"
+    scripts: [latin, cyrillic, greek]
+    intervals: latin-ext,greek,cyrillic,ipa-chars
     sizes: [12, 14, 16, 18]
     styles:
       regular:    {path: "builtinFonts/source/NotoSans/NotoSans-Regular.ttf"}
