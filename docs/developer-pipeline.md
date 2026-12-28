@@ -754,6 +754,15 @@ python3 scripts/dev_reader_walk.py plan --config build/dev-pipeline.json \
   --output build/dev-reader-walk-<fresh-run>
 ```
 
+A bitmap font may expose only a subset of sizes. On first book open, the
+reader persists the nearest available point size. For a run on X3 or original
+X4 that reports `currentReaderFontPoints`, the walker now checks that size
+against the installed family before staging the book. It reads the family
+list and selection without saving either response. A mismatch stops the run
+before upload. Choose a size present in the family, take a fresh backup and
+use a new plan. Older builds without the point value retain the final state
+comparison only. The runner never edits preferences to force a match.
+
 The authorized hardware executor uses `run --plan <plan.json> --execute
 --backup-receipt <private-original-backup-receipt.json> --backup-confirmed
 --no-unrecovered-transfers`. These acknowledgements require actual saved backup

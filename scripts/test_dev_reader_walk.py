@@ -42,6 +42,8 @@ class FakeClient:
                        'mode': 'STA', 'firmwareLineage': 2, 'readerFiles': 2, 'readingProgress': 1,
                        'uploadStreamPort': 82, 'transferState': {'phase': 'idle'}}
         self.original = [{'name': 'original.epub', 'directory': False, 'size': 5, 'deletable': True}]
+        self.font_points = None
+        self.families, self.settings = [], []
         self.book = False
         self.posted = 0
         self.uploaded = 0
@@ -76,6 +78,8 @@ class FakeClient:
             if self.posted and self.mismatch_after_post:
                 status['deviceID'] = 'OTHER001'
             return status
+        if path == '/api/fonts':
+            return {'families': self.families}
         if path == walk.API + 'dev/reader-capture':
             result = self.result if self.posted and not self.always_absent else {
                 'protocolVersion': 1, 'run': 0, 'state': 'absent', 'historyIsolated': True}
@@ -83,6 +87,7 @@ class FakeClient:
                     'completed': True, 'walk': copy.deepcopy(result),
                     'walkVersion': 1, 'maxWalkPages': 128,
                     'walkReceiptPresent': bool(self.posted), 'walkReceiptRun': 123 if self.posted else 0,
+                    **({'currentReaderFontPoints': self.font_points} if self.font_points is not None else {}),
                     **(copy.deepcopy(self.terminal_metadata) if self.posted else {})}
         if path == walk.API + 'files':
             entries = self.original + ([{'name': self.fixture['target'][1:], 'directory': False,
@@ -101,6 +106,8 @@ class FakeClient:
         query = query or {}
         if method != 'GET':
             self.mutations.append((method, path))
+        if method == 'GET' and path == '/api/settings':
+            return json.dumps(self.settings).encode(), {}
         if path == walk.API + 'dev/build-failure':
             if query.get('run') and self.walk_error:
                 return self.walk_error, {'X-Build-Failure-Run': str(query['run'])}
@@ -435,6 +442,49 @@ class WalkTests(unittest.TestCase):
         self.client.book = True
         self.assert_preserved_failure()
         self.assertEqual(self.client.uploaded, 0)
+
+    def test_font_size_change_on_first_open_refused_before_upload(self):
+        self.client.font_points = 16
+        self.client.families = [{'name': 'JP', 'sizes': [12]}]
+        self.client.settings = [{'key': 'fontFamily', 'type': 'enum', 'options': ['Serif', 'Sans', 'JP'], 'value': 2}]
+        with self.assertRaisesRegex(walk.WalkError, 'Choose an installed size'):
+            self.execute()
+        self.assertEqual(self.client.uploaded, 0)
+        self.assertEqual(self.client.mutations, [])
+        report = walk.load_json(self.root / 'en/report.json')
+        self.assertEqual(report['stageAtFailure'], 'preflight')
+        self.assertFalse(report['submitted'])
+        self.assertNotIn('JP', json.dumps(report))
+
+    def test_selected_bitmap_with_exact_point_size_can_walk(self):
+        self.client.font_points = 12
+        self.client.families = [{'name': 'JP', 'sizes': [12]}]
+        self.client.settings = [{'key': 'fontFamily', 'type': 'enum', 'options': ['Serif', 'Sans', 'JP'], 'value': 2}]
+        self.assertTrue(self.execute()['passed'])
+
+    def test_builtin_size_check_does_not_use_unselected_family(self):
+        self.client.families = [{'name': 'JP', 'sizes': [12]}]
+        self.client.settings = [{'key': 'fontFamily', 'type': 'enum', 'options': ['Serif', 'Sans', 'JP'], 'value': 0}]
+        walk.check_walk_font(self.client, {'currentReaderFontPoints': 16})
+        with self.assertRaises(walk.WalkError):
+            walk.check_walk_font(self.client, {'currentReaderFontPoints': 15})
+        self.client.families = []
+        walk.check_walk_font(self.client, {'currentReaderFontPoints': 14})
+
+    def test_ambiguous_or_malformed_font_catalog_fails_closed(self):
+        jp = {'name': 'JP', 'sizes': [12]}
+        setting = {'key': 'fontFamily', 'type': 'enum', 'options': ['Serif', 'JP'], 'value': 1}
+        for families, settings in [([jp], []), ([jp], [setting, setting]), ([jp, jp], [setting]),
+                                   ([jp], [dict(setting, value=True)]), ([jp], [dict(setting, value=2)]),
+                                   ([jp], [dict(setting, options=['Sans', 'Other'])]),
+                                   ([dict(jp, sizes=[True])], [setting]), ([dict(jp, sizes=[0])], [setting])]:
+            with self.subTest(families=families, settings=settings), self.assertRaises(walk.WalkError):
+                self.client.families, self.client.settings = families, settings
+                walk.check_walk_font(self.client, {'currentReaderFontPoints': 12})
+        for points in [0, 256, True, '12', None]:
+            with self.subTest(points=points), self.assertRaises(walk.WalkError):
+                walk.check_walk_font(self.client, {'currentReaderFontPoints': points})
+        self.assertEqual(self.client.mutations, [])
 
     def test_unrelated_or_invalid_walk_receipt_blocks_preflight(self):
         ready = self.client.get_json(walk.API + 'dev/reader-capture', {'run': 123})

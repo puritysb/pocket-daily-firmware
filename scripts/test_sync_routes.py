@@ -260,6 +260,27 @@ class SyncRoutesTest(unittest.TestCase):
         census = (root / "src/pocket_daily/web/TcpCensus.cpp").read_text()
         self.assertTrue(census.startswith('#include "TcpCensus.h"\n\n#ifdef ENABLE_DEV_REMOTE_FLASH'))
 
+    def test_dev_home_sleep_reuses_saved_reader_origin(self):
+        root = Path(__file__).resolve().parents[1]
+        main = (root / "src/main.cpp").read_text()
+        trial = main.split("if (Pocket::NearbySync::DevSleepCycle::begin())", 1)[1].split("#endif", 1)[0]
+        self.assertIn("standbyRequested()", trial)
+        self.assertIn("else if (activityManager.goToPocketDaily())", trial)
+        self.assertIn("APP_STATE.savedReaderNavigation.value_or", trial)
+        self.assertIn("wakeReaderOrigin(saved, APP_STATE.lastSleepFromReader)", trial)
+        self.assertIn("activityManager.restoreReaderNavigation", trial)
+
+    def test_sync_masks_reuse_the_checked_layout_cover_route(self):
+        root = Path(__file__).resolve().parents[1]
+        endpoint = (root / "src/pocket_daily/web/PocketEndpoints.cpp").read_text()
+        cover = endpoint.split("void handleLayoutCover(", 1)[1].split("\n}", 1)[0]
+        for prerequisite in ("admitContentOperation", "d.screen.busy", "d.presentation.busy", "index >= Home::RECENT_CAP",
+                             "Home::coverPathKey(path) != key", "file.size() != size", "Invalid mask slot"):
+            self.assertLess(cover.index(prerequisite), cover.index("SyncCover::readPiece"))
+        self.assertIn("firmware_flash::sharedStagingBuffer()", cover)
+        self.assertNotIn('server.arg("path")', cover)
+        self.assertIn('doc["syncCoverMasks"] = 1;', (root / "src/pocket_daily/web/PocketStatus.cpp").read_text())
+
     def test_pocket_profile_drives_home_sleep_and_is_loaded_before_use(self):
         root = Path(__file__).resolve().parents[1]
         activity = (root / "src/activities/pocket_daily/PocketDailyActivity.cpp").read_text()

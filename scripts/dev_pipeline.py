@@ -236,15 +236,18 @@ def check_home_interfaces(detail):
     comparisons = detail.get('nativeRenderComparisons')
     version = detail.get('homeInterfaceVersion', 2)
     layouts = {'readingShelf', 'readingList', 'calendar'}
-    if version == 3:
+    if type(version) is not int or not 2 <= version <= 10:
+        raise RuntimeError('unknown rich Home capability revision')
+    # Capability revisions describe layout behavior. The PDLI wire format
+    # is negotiated separately and version 6 adds reader clock fields.
+    if version >= 3:
         layouts |= {'readingShelfClock', 'readingShelfAgenda', 'readingShelfWeather'}
     if (type(books) is not int or not 1 <= books <= 4
             or type(covers) is not int or not 1 <= covers <= books
-            or type(detail.get('snapshotSchema')) is not int or detail['snapshotSchema'] != 5
+            or type(detail.get('snapshotSchema')) is not int or detail['snapshotSchema'] not in (5, 6)
             or detail.get('datedAgendaReadback') is not True
             or detail.get('orderedShelfReadback') is not True
             or detail.get('originalRecordsAndReadingRestored') is not True
-            or type(version) is not int or version not in (2, 3)
             or not isinstance(comparisons, list) or len(comparisons) != len(layouts)
             or any(not isinstance(item, dict) for item in comparisons)
             or {item.get('layout') for item in comparisons} != layouts

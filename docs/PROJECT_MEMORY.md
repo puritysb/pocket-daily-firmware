@@ -1,6 +1,8 @@
 # Pocket Daily Firmware Project Memory
 
-2026-12-15. [Fitted covers](file-formats.md#fitted-covers) use independent panel and slot BMPs built from the source. Sync losslessly repacks legacy grayscale rows on SD before Wi-Fi starts and caches up to four final-size dithered masks per book and panel. [Presentation receipts](pocket-screen-present-v1.md) report the last cover’s file sizes and mask reuse. Migrate on use and keep old thumbnails for fallback. Do not clear the book cache to update covers.
+2026-12-27. Keep the complete 1–160 byte version token across scanner chunks and the companion validator. The [font settings route](reader-fonts-v1.md#routes-companion-profile) validates both indices before saving. Settings serialization walks the shared board filter without duplicating the menu. X3 `wd84e3c31` aborted in `getSettingsList` during `CrossPointSettings::toJson` (local `build/reader-app-20261227/X3-fault-pre4.decoded`). Check [explicit diagnostics](nearby-sync-v1.md#crash-diagnostics) even when Sync advertises no report.
+
+2026-12-15. [Fitted covers](file-formats.md#fitted-covers) use independent panel and slot BMPs built from the source. Sync losslessly repacks legacy grayscale rows on SD before Wi-Fi starts and caches up to four final-size dithered masks per book and panel. [Presentation receipts](pocket-screen-present-v1.md) report the last cover’s file sizes and mask reuse. With `syncCoverMasks: 1`, the [layout preview](layout-inputs-v1.md) can read the same masks. Migrate on use and keep old thumbnails for fallback. Do not clear the book cache to update covers.
 
 2026-12-15. [Reading tools](reader-tools-v1.md) extends private Sync to EPUB time logs, StarDict installation and passage questions. All seven models and the companion edit [Home widgets](pocket-profile-v1.md#home-widgets) through one profile. Two independent photo files survive a template reset. C3 uses shared RISC-V prologues to fit the unchanged OTA slot. Hardware acceptance pending.
 
@@ -66,46 +68,27 @@ defer the base (`displayGrayscaleBase`) and mark book pages
   Dropped 2.1.0 fixes were ported later in fork-owned files (section cache v144,
   PR list in that document). The CrossPoint gate only checks that a reason exists,
   so write the PR numbers into `scripts/crosspoint.json`, not a general reason.
-- Previous base (merged 2026-11-06, PRs #29/#31/#32): CrossPoint 2.0.0
-  `42d58daa`, FreeInk SDK `5e94fe74`. Established the fork engine/settings/web
-  boundary, default-off `pluginsEnabled` migration, origin-bound OPDS 2.0,
-  no wolfSSL/LCP, bold-italic fallback to bold (owner-confirmed 2026-11-06),
-  and plugin distribution layers A/B/C (`distribution/crosspoint-plugin/`).
-  `docs/upstream-integration-2.0.0.md`. [CrossPoint port checks](crosspoint-compatibility.md)
+- Previous base (merged 2026-11-06, PRs #29/#31/#32): CrossPoint 2.0.0 `42d58daa`, FreeInk SDK `5e94fe74`. Established the fork engine/settings/web boundary, default-off `pluginsEnabled` migration, origin-bound OPDS 2.0,
+  no wolfSSL/LCP, bold-italic fallback to bold (owner-confirmed 2026-11-06), and plugin distribution layers A/B/C (`distribution/crosspoint-plugin/`). `docs/upstream-integration-2.0.0.md`. [CrossPoint port checks](crosspoint-compatibility.md)
   now pin 2.1.0; `scripts/check_crosspoint.py` passes with 366/429 markers and
   0 findings. All seven native simulators compiled without warnings on 2026-12-26.
 - Previous base: CrossPoint 1.6.5 (`93e98bb7`) on `main` at `ee188fe7` (PR #4);
   `docs/upstream-integration-1.6.5.md`. The 2026-10-28 develop audit and reader
   A/B pilots are archived in `docs/history/PROJECT_MEMORY-before-2.0.0-2026-11-06.md`.
-- `docs/SEAM.md` is the source of truth for the Pocket/inherited boundary: hook
-  inventory, exceptions, carried-patch register, include rules and the mirror
-  obligations (status base fields, silent-reboot magic `0xC1EAB007`,
-  reboot-target numbering, hidden-file rule, radio watch). Register any new
-  Pocket touchpoint in an inherited file in the same change.
+- `docs/SEAM.md` is the source of truth for the Pocket/inherited boundary: hook inventory, exceptions, carried-patch register, include rules and the mirror obligations (status base fields, silent-reboot magic `0xC1EAB007`,
+  reboot-target numbering, hidden-file rule, radio watch). Register any new Pocket touchpoint in an inherited file in the same change.
 - `docs/fork-delta-register.md` classifies every modified inherited file
   (upstream candidate, device patch, product hook, duplicate, regression). A
   candidate is not submission-ready because code or a benchmark exists here.
-- Upstream PR rules live in the `fork-sync` skill. Lessons from #3813/#3814
-  (2026-10-01): never argue heap safety without an allocation measurement,
-  state "not verified on hardware" when true, and keep the AI-usage line
-  accurate. #3813 merged; we closed #3814 on 2026-10-30 because `develop` rewrote
-  the gap rules. U-EPUB-7 is next but its patch
-  needs rework; U-ZIP-1 is covered by upstream #2614. See the register.
-- A book returns to the shell that opened it. CrossPoint Home, Library and
-  File Browser host no BLE window. The CrossPoint launcher retains its
-  Pocket Daily entry. [Model defaults](pocket-profile-v1.md#reading-interfaces-and-explicit-views-2026-11-13)
-  apply only without a stored profile (2026-12-15). Display owns the Home clock
-  style and header time. Empty photo slots draw a cat. Sleep defaults to a full-panel book cover. Library includes EPUBs under `/Articles`.
-- 2026-12-13. The EPUB touch toolbar offers Go Home and Library above
-  the scrubber. The list menu also offers both. Sticky retains its upward
-  swipe from the bottom edge. A tap on a page with multiple links to open
-  an unanchored chapter listed in the TOC saves the destination on exit.
-  Explicit footnote navigation still saves the origin.
-- 2026-12-12. Library defaults to a single centered cover. The reader and
-  companion share the persisted `libraryView` preference (0 single, 1 list).
-  Search uses a list. Back on button readers focuses Sort. Confirm cycles
-  Recent, Title and Author there. On touch, tap the current order to cycle,
-  a side cover to browse or the center to read. See [preferences](nearby-sync-v1.md).
+- Upstream PR rules live in the `fork-sync` skill. Lessons from #3813/#3814 (2026-10-01): never argue heap safety without an allocation measurement, state "not verified on hardware" when true, and keep the AI-usage line
+  accurate. #3813 merged; we closed #3814 on 2026-10-30 because `develop` rewrote the gap rules. U-EPUB-7 is next but its patch
+  needs rework. U-ZIP-1 overlaps upstream #2614. The [register](fork-delta-register.md) distinguishes the local comment scan from that proposal.
+- A book returns to the shell that opened it. CrossPoint Home, Library and File Browser host no BLE window. The CrossPoint launcher retains its Pocket Daily entry. [Model defaults](pocket-profile-v1.md#reading-interfaces-and-explicit-views-2026-11-13)
+  apply only without a stored profile (2026-12-15). Display owns the Home clock style and header time. Empty photo slots draw a cat. Sleep defaults to a full-panel book cover. Library includes EPUBs under `/Articles`.
+- 2026-12-13. The EPUB touch toolbar offers Go Home and Library above the scrubber. The list menu also offers both. Sticky retains its upward swipe from the bottom edge. A tap on a page with multiple links to open
+  an unanchored chapter listed in the TOC saves the destination on exit. Explicit footnote navigation still saves the origin.
+- 2026-12-12. Library defaults to a single centered cover. The reader and companion share the persisted `libraryView` preference (0 single, 1 list). Search uses a list. Back on button readers focuses Sort. Confirm cycles
+  Recent, Title and Author there. On touch, tap the current order to cycle, a side cover to browse or the center to read. See [preferences](nearby-sync-v1.md).
 - 2026-12-13. Short power press defaults to Sleep on X3/X4, Classic, Pro,
   Sticky and both A4s. Legacy Ignore is indistinguishable from the old default.
   Migrate it once, disabling the Pro light double-click delay in that case.
@@ -117,14 +100,9 @@ defer the base (`displayGrayscaleBase`) and mark book pages
   headers for Home and Pocket Daily sleep frames. Revision 6 adds solid weather
   icons and adaptive forecasts. Earlier revisions keep
   their original connected preview path. See `docs/pocket-profile-v1.md`.
-- Owner decision 2026-12-12: Pocket Daily is the default Home after setup.
-  Saved `startupApp` still selects cold boot and explicit Go Home. More opens
-  settings, files, CrossPoint and any other configured sections.
-  Touch Home uses revision 10, physical keys use revision 7.
-  Both advertise homeNavigation 1. Back held during boot remains available.
-  The 2026-10-31 Long-press Menu default remains Disabled. Saved
-  settings keep their values. The bilingual view mode was removed the same day:
-  translated books ship as one standard EPUB per language.
+- Owner decision 2026-12-12: Pocket Daily is the default Home after setup. Saved `startupApp` still selects cold boot and explicit Go Home. More opens settings, files, CrossPoint and any other configured sections.
+  Touch Home uses revision 10, physical keys use revision 7. Both advertise homeNavigation 1. Back held during boot remains available. The 2026-10-31 Long-press Menu default remains Disabled. Saved
+  settings keep their values. The bilingual view mode was removed the same day: translated books ship as one standard EPUB per language.
 - Removed features (do not resurrect without a product decision): AgentDeck
   daemon and its settings/OTA paths (2026-09-25), games (2026-09-24), UI packs,
   live frame capture and saved screen preview (2026-10-01). The WebSocket
@@ -137,23 +115,14 @@ defer the base (`displayGrayscaleBase`) and mark book pages
   [product versioning](product-versioning.md) for tag and version rules.
 - On 2026-12-26 the latest stable release was [1.3.0](https://github.com/puritysb/pocket-daily-firmware/releases/tag/pocket-v1.3.0) for X3 and original X4.
   The three S3 development attachments were removed from 1.7.0-beta.1.
-  Build future betas with `scripts/build_beta.py` and verify all five embedded versions before publishing.
+  Build future betas with `scripts/build_beta.py` and verify all five embedded versions before publishing. The [app](product-versioning.md#companion-update-checks) verifies the official tag, board and digest, rechecks the running version before upload and requires an ID, model and version match to confirm installation.
 - 2026-12-10: the seven-reader release targets 1.7.0 on the app and
   firmware. The 1.4.0 candidate remains a hardware evidence baseline. Stable
   publication of 1.7.0 requires new CI images and exact-image acceptance.
-- GitHub releases are the production OTA source. X3 and original X4 use
-  `firmware.bin`. Classic, Pro and Sticky have
-  [board-specific CI assets](release-checklist.md#x4-classic-x4-pro-and-reterminal-sticky-release-preparation)
-  that require their own signed-off digest in the stable tag. A4 Frontlight
-  and Lite share [one CI asset](release-checklist.md#eegoread-a4-release-preparation)
-  and need physical sign-off on both variants for the same digest. X4 Pro
-  CI run 47869826210 passed Wi-Fi staging and owner-confirmed installation.
-  Its Home input and clock failed owner checks. A corrected local revision 8
-  image passed touch Exit, Sync re-entry and clock retention. The local
-  frontlight build also passed lamp recovery in both Sync transitions and
-  verified left-hold CrossPoint and right-hold Sync. Stable
-  release also requires exact-artifact X3/X4 sign-off in
-  `docs/release-checklist.md`. `firmware/LATEST_BUILD.txt` names the locally
+- GitHub releases are the production OTA source. X3 and original X4 use `firmware.bin`. Classic, Pro and Sticky have [board-specific CI assets](release-checklist.md#x4-classic-x4-pro-and-reterminal-sticky-release-preparation)
+  that require their own signed-off digest in the stable tag. A4 Frontlight and Lite share [one CI asset](release-checklist.md#eegoread-a4-release-preparation) and need physical sign-off on both variants for the same digest. X4 Pro
+  CI run 47869826210 passed Wi-Fi staging and owner-confirmed installation. Its Home input and clock failed owner checks. A corrected local revision 8 image passed touch Exit, Sync re-entry and clock retention. The local
+  frontlight build also passed lamp recovery in both Sync transitions and verified left-hold CrossPoint and right-hold Sync. Stable release also requires exact-artifact X3/X4 sign-off in `docs/release-checklist.md`. `firmware/LATEST_BUILD.txt` names the locally
   staged (ignored) artifact; take artifact identity from it.
 - Dev images report `<version>-dev-<branch>-<sha>[-<env>]-w<fingerprint>`.
   Build after committing so the version matches the commit; verify an install
@@ -163,12 +132,8 @@ defer the base (`displayGrayscaleBase`) and mark book pages
 
 ## Hardware constraints
 
-- On 2026-11-21, X3 restored offline wake time from its external RTC after the
-  Wi-Fi join code repaired an invalid clock. X4's reported two-minute offset
-  did not recur in the short or 35-minute sleep trial. On 2026-11-22 a
-  battery-only X4 woke with a power-on reset and zero system time, then
-  restored its saved time. Home omitted roughly 42 minutes asleep. See the
-  [wake-clock hardware results](release-checklist.md#x3-and-x4-wake-clock-hardware-results--2026-11-21).
+- On 2026-11-21, X3 restored offline wake time from its external RTC after the Wi-Fi join code repaired an invalid clock. X4's reported two-minute offset did not recur in the short or 35-minute sleep trial. On 2026-11-22 a
+  battery-only X4 woke with a power-on reset and zero system time, then restored its saved time. Home omitted roughly 42 minutes asleep. See the [wake-clock hardware results](release-checklist.md#x3-and-x4-wake-clock-hardware-results--2026-11-21).
 
 - X3 and X4 are no-PSRAM ESP32-C3 readers. X3 panel 528x792. Host builds and
   tests never satisfy hardware sign-off.
@@ -209,100 +174,64 @@ defer the base (`displayGrayscaleBase`) and mark book pages
 
 ## App–reader contracts (all v1 unless noted)
 
-- Connected inputs: `docs/layout-inputs-v1.md`, capability1/2, PDLI≤8KiB with
-  CRC/UTF-8 validation and same-reader active cards. Schema2 adds bounded current
-  book cover chunks and asleep/WAKE labels for actual Home/Brief; schema1 keeps
-  Sync placeholder/footer. Paint-time header receipt≤192B, no persistent scene
-  or framebuffer. Actual UI uses canonical World12 Cached/fallback independently
-  of the reading font; cards/legacy Sync use BoundedUI. Native ABI1 additive.
+- Connected inputs: `docs/layout-inputs-v1.md`, capability1/2, PDLI≤8KiB with CRC/UTF-8 validation and same-reader active cards. Schema2 adds bounded current book cover chunks and asleep/WAKE labels for actual Home/Brief; schema1 keeps
+  Sync placeholder/footer. Paint-time header receipt≤192B, no persistent scene or framebuffer. Actual UI uses canonical World12 Cached/fallback independently of the reading font; cards/legacy Sync use BoundedUI. Native ABI1 additive.
 - BoundedUI font reads retain two HAL handles and a 2 KiB metadata cache while
   loaded (total owned read state ≤2,816 B, excluding HAL internals). Bitmaps
   bypass it; I/O faults latch invalid state. Cached mode is unchanged.
   `docs/bounded-ui-fonts.md` owns measurements and limits.
-- Nearby Sync and preferences: `docs/nearby-sync-v1.md`. Preferences GET/POST
-  validate the whole body and roll back every field on a failed save; absent keys
-  mean unsupported and the app sends only keys GET reported. Fields include
-  `sideButtonLayout` (0..2), `frontButtonFollowOrientation`, `sleepWakeIndicator`,
-  orientation 0..3, line spacing 0..3, margins 5..40.
+- Nearby Sync and preferences: `docs/nearby-sync-v1.md`. Preferences GET/POST validate the whole body and roll back every field on a failed save; absent keys mean unsupported and the app sends only keys GET reported. Fields include
+  `sideButtonLayout` (0..2), `frontButtonFollowOrientation`, `sleepWakeIndicator`, orientation 0..3, line spacing 0..3, margins 5..40.
 - Status: `/api/status` carries `deviceID` matching BLE, lineage/base, optional
   `totalHeap`, capability flags below, `readerPerf` and `lastBuildError`
   (`docs/reader-perf.md`, `docs/build-failure-log.md`).
-- Upload stream `POCKET-PUT/1` on port 82: `uploadStreamWindow:4096` with ACK
+- Upload stream `POCKET-PUT/1` on port 82: 4 KiB on C3 and up to 32 KiB on S3 when advertised, with ACK
   per SD-accepted block, `Resume: 1` → `RESUME <n>`; resume state is RAM-only.
   `publicationReceipt:1` is a bounded latest-only SD receipt with idempotent
   commit; a missing receipt stays unknown. Not general SD atomicity.
-- `transferControl:1` (`docs/transfer-control-v1.md`), `readerFiles:4`
-  (Nov9 ordinary-file moves/deletion, protected paths retained; `docs/reader-files.md`), `readingProgress:1` (`docs/reading-progress-v1.md`,
-  app `docs/READING_PROGRESS.md`), BLE reading sync READ1
-  (`docs/reading-sync-ble-v1.md`), `pocketProfile:1`
-  (`docs/pocket-profile-v1.md`), `pocketGlance:1` (`docs/pocket-glance-v1.md`),
-  screen presentation (`docs/pocket-screen-present-v1.md`), articles
+- `transferControl:1` (`docs/transfer-control-v1.md`), `readerFiles:4` (Nov9 ordinary-file moves/deletion, protected paths retained; `docs/reader-files.md`), `readingProgress:1` (`docs/reading-progress-v1.md`,
+  app `docs/READING_PROGRESS.md`), BLE reading sync READ1 (`docs/reading-sync-ble-v1.md`), `pocketProfile:1` (`docs/pocket-profile-v1.md`), `pocketGlance:1` (`docs/pocket-glance-v1.md`), screen presentation (`docs/pocket-screen-present-v1.md`), articles
   (`docs/articles-v1.md`), live status push (`docs/live-studio-v1.md`).
 - Reading lists advertise `offerVersion:2`; optional `readerSeq` binds an offer
   to the observed record. PDRO writes v2 and reads v1/v2; PDRP is v1.
-- Positions are crengine-style XPointers. Section page records carry the text
-  offset of their first character, so exits record exact positions and accepted
-  offers map back exactly. Shared fixture
-  `test/reading_progress/fixtures/firmware-xpointers.json` must resolve to the
-  same text in the app's `testFirmwareXPointersResolveToTheSameText`.
+- Positions are crengine-style XPointers. Section page records carry the text offset of their first character, so exits record exact positions and accepted offers map back exactly. Shared fixture
+  `test/reading_progress/fixtures/firmware-xpointers.json` must resolve to the same text in the app's `testFirmwareXPointersResolveToTheSameText`.
 - App content cards: PDCM manifest, PDCT cards (v2 adds ImageFirst/SideBySide),
   canonical PBM images, prepare/state/activate/read endpoints
   (`docs/content-*.md`, `docs/content-card-layout-v2.md`). Published revisions
   are immutable; activation uses two CRC/generation slots.
-- Host renderer: `host/` builds `PocketUIHost` (C ABI) and an Apple XCFramework
-  with provenance JSON; the app imports it under the approved binary exception
-  (app `docs/HOST_RENDERER.md`). Re-import after renderer changes. Classic key
-  placement is independent of geometry and revision. Home, recent books and
-  sleep share a signed progress range of −1 (unknown) through 100.
-  Run the app's `scripts/verify_simulated_readers.py` against `scripts/simulator/build.py`.
-  The simulator mirrors A4's 40px lower corner radius and 6px status offset.
-  The wake separator ends at width minus one. Both were caught by lifecycle checks.
-  Simulators pack the built-in fonts like reader images and report the mapped
-  upload port. Their build checks directory cleanup, read/write errors and
-  concurrent serial events used by WAIT. Hardware USB logging stays nonblocking.
+- Host renderer: `host/` builds `PocketUIHost` (C ABI) and an Apple XCFramework with provenance JSON; the app imports it under the approved binary exception (app `docs/HOST_RENDERER.md`). Re-import after renderer changes. Classic key
+  placement is independent of geometry and revision. Home, recent books and sleep share a signed progress range of −1 (unknown) through 100. Run the app's `scripts/verify_simulated_readers.py` against `scripts/simulator/build.py`.
+  The simulator mirrors A4's 40px lower corner radius and 6px status offset. The wake separator ends at width minus one. Both were caught by lifecycle checks. Simulators pack the built-in fonts like reader images and report the mapped
+  upload port. Their build checks directory cleanup, read/write errors and concurrent serial events used by WAIT. Hardware USB logging stays nonblocking.
   The [multilingual gallery](reader-fonts-v1.md) uses independent font clones where available. Use `--keep-bmp` for raw copies of verified PNGs.
 - Developer-update return: the origin marker routes a reboot back to Sync or the
   matching chooser (`docs/dev-update-return.md`).
 
 ## BLE standby and app wake (developer `ble_standby` env)
 
-- 2026-11-03: default-OFF Home app connection passed Mac/X3/X4. Resumable panel
-  restoration, release-before-repaint and bounded actual-style SD title warming
-  fixed the regression; X4 physical Back7172→1910ms (owner1–2s). On that date developer
-  wdd553a3b ran on both: automatic Home X3 1006/X4 1071ms, original state
-  and staging restored. Owner reports strong overall improvement; per-menu results
-  remain unspecified. Keep phase-specific memory gates/shaping/pinned ownership.
-  Lessons/evidence: `docs/menu-navigation-audit.md` (Lessons learned) and
-  `build/home-connect-20261102/`. No extra wall-clock/battery claim.
+- 2026-11-03: default-OFF Home app connection passed Mac/X3/X4. Resumable panel restoration, release-before-repaint and bounded actual-style SD title warming fixed the regression; X4 physical Back7172→1910ms (owner1–2s). On that date developer
+  wdd553a3b ran on both: automatic Home X3 1006/X4 1071ms, original state and staging restored. Owner reports strong overall improvement; per-menu results remain unspecified. Keep phase-specific memory gates/shaping/pinned ownership.
+  Lessons/evidence: `docs/menu-navigation-audit.md` (Lessons learned) and `build/home-connect-20261102/`. No extra wall-clock/battery claim.
 
-- `scripts/pio_ble_standby.sh` builds env `ble_standby` (extends `default`, adds
-  PM/tickless/BT modem sleep in an isolated SDK copy). It is SDK automatic light
-  sleep. `default`/`gh_release` keep bounded BLE windows before terminal sleep. The 2026-11-02 opt-in extension admits original C3 X3/X4 via HAL;
-  w02b1fbaf passed Mac/X3 and Mac/X4 bonded BLE→Same Wi-Fi plus settings restoration;
+- `scripts/pio_ble_standby.sh` builds env `ble_standby` (extends `default`, adds PM/tickless/BT modem sleep in an isolated SDK copy). It is SDK automatic light
+  sleep. `default`/`gh_release` keep bounded BLE windows before terminal sleep. The 2026-11-02 opt-in extension admits original C3 X3/X4 via HAL; w02b1fbaf passed Mac/X3 and Mac/X4 bonded BLE→Same Wi-Fi plus settings restoration;
   short light-sleep samples only, no energy/overnight claim. Review: `docs/ble-standby-review.md`.
-- 2026-11-21 Home BLE policy: default on for new preferences, idle Home only
-  for production app connection. Auto-sleep ends Home BLE. Never sleep caps
-  it at 30 minutes per local input period. A visible Home clock refreshes
-  once per minute without extending the deadline. Terminal BLE standby
-  remains an experimental build path. Battery impact needs measurement.
-- In the terminal standby experiment, after the sleep frame is saved and the
-  framebuffer released, a bonded X3 advertises `WAKE1` and accepts authenticated `START_WIFI <id>`, then restarts
-  once into saved Wi-Fi. Buttons route to reading. Falls back to deep sleep for
-  disabled sync, no bond, failed memory admission or low battery (>5% with
-  confirmed charging, otherwise >10%); exit reason `low-battery` is distinct.
+- 2026-11-21 Home BLE policy: default on for new preferences, idle Home only for production app connection. Auto-sleep ends Home BLE. Never sleep caps it at 30 minutes per local input period. A visible Home clock refreshes
+  once per minute without extending the deadline. Terminal BLE standby remains an experimental build path. Battery impact needs measurement.
+- In the terminal standby experiment, after the sleep frame is saved and the framebuffer released, a bonded X3 advertises `WAKE1` and accepts authenticated `START_WIFI <id>`, then restarts
+  once into saved Wi-Fi. Buttons route to reading. Falls back to deep sleep for disabled sync, no bond, failed memory admission or low battery (>5% with confirmed charging, otherwise >10%); exit reason `low-battery` is distinct.
 - App Connect checks LAN first, requests BLE wake only when needed, validates
   identity on LAN, and suspends periodic BLE/LAN exchange during idle tests.
-- Fresh X3 without settings offers authenticated BLE setup once, with Read
-  offline and a five-minute idle exit. First boot after stock CrossPoint
-  (settings file without fork markers) opens Sync once on X3/X4: saved Wi-Fi
-  joins, the app reconnects; Read offline or 5 min idle returns to reading.
-  `lineHeight`/`NotoSerif` carry over. X4 stock 2.0 passed 2026-11-06
-  (`docs/stock-crosspoint-migration-test.md`); X3 not run. Never recommend Pocket Daily via CrossPoint's
+- Fresh X3 without settings offers authenticated BLE setup once, with Read offline and a five-minute idle exit. First boot after stock CrossPoint (settings file without fork markers) opens Sync once on X3/X4: saved Wi-Fi
+  joins, the app reconnects; Read offline or 5 min idle returns to reading. `lineHeight`/`NotoSerif` carry over. X4 stock 2.0 passed 2026-11-06 (`docs/stock-crosspoint-migration-test.md`); X3 not run. Never recommend Pocket Daily via CrossPoint's
   unlocker on locked units (see app `docs/READER_FIRST_USE.md`).
 - Wake cue replaces the old refresh with no animation dwell; an active panel
   waveform cannot be cancelled; input during BUSY is not established.
 
 ## Reader engine facts
+
+- 2026-12-26 · [Download catalog](reader-fonts-v1.md#download-catalog) checks representative glyph bitmaps in every size and style. NotoSansExtended advertises Latin, Greek and Cyrillic only. The app also filters the three obsolete tags on older manifests.
 
 - Section cache v140 (`lib/Epub/Epub/Section.cpp`; 2026-12-13, bound justified Hangul spacing and keep the footer independent of reader scale); cache formats, version
   bytes and invalidation rules are in `lib/Epub/AGENTS.md`. Partials carry a
@@ -330,19 +259,12 @@ defer the base (`displayGrayscaleBase`) and mark book pages
 
 ## Developer pipeline, flashing and recovery
 
-- `scripts/dev_pipeline.py` (`docs/developer-pipeline.md`) enrolls one Same-Wi-Fi
-  developer reader in ignored local config, runs gates (`--checks` = full host
-  suite, every Python test, strict analysis, builds), freezes the candidate,
-  optionally installs with `--flash`, and drives the sibling app's real Debug
-  model through shared opt-in XCTest scenarios. Evidence stays in ignored
-  `build/dev-pipeline-runs/<run>/report.json`. Pass `--app` explicitly.
+- `scripts/dev_pipeline.py` (`docs/developer-pipeline.md`) enrolls one Same-Wi-Fi developer reader in ignored local config, runs gates (`--checks` = full host suite, every Python test, strict analysis, builds), freezes the candidate,
+  optionally installs with `--flash`, and drives the sibling app's real Debug model through shared opt-in XCTest scenarios. Evidence stays in ignored `build/dev-pipeline-runs/<run>/report.json`. Pass `--app` explicitly.
 - Stale addresses are recovered through the app's normal discovery with an
   enrolled-identity gate. Close normal companion instances before a run.
-- Use `--flash` for a developer installation authorized in the active task.
-  Developer routes (`dev/flash`, `dev/ble-cycle`, `dev/network-fault`, capture,
-  reset) exist only with `ENABLE_DEV_REMOTE_FLASH`/dev flags; `gh_release`
-  strings must contain none of them. Shipping installation always needs the
-  reader's Confirm; staging is not installation.
+- Use `--flash` for a developer installation authorized in the active task. Developer routes (`dev/flash`, `dev/ble-cycle`, `dev/network-fault`, capture, reset) exist only with `ENABLE_DEV_REMOTE_FLASH`/dev flags; `gh_release`
+  strings must contain none of them. Shipping installation always needs the reader's Confirm; staging is not installation.
 - Developer reset archives settings, Wi-Fi and bonds and preserves book bytes;
   it is excluded from shipping builds and requires identity plus
   acknowledgement. Archives exist; do not reset blindly.
@@ -357,11 +279,8 @@ defer the base (`displayGrayscaleBase`) and mark book pages
 
 ## Open limitations
 
-- Not established: physical buttons beyond these suites, iPhone
-  flows, measured current draw, overnight or battery-only standby, long-term
-  leak absence, optical panel quality, input during the panel waveform,
-  image-rich EPUBs, BLE-only exchange outside developer standby (book close,
-  wake, pre-sleep windows), remote-frame playback.
+- Not established: physical buttons beyond these suites, iPhone flows, measured current draw, overnight or battery-only standby, long-term leak absence, optical panel quality, input during the panel waveform,
+  image-rich EPUBs, BLE-only exchange outside developer standby (book close, wake, pre-sleep windows), remote-frame playback.
 - Unexplained: the historical app download timeout and the historical RF
   advertising delay; router reboot/DHCP changes are untested.
 - Storage: aggregate SD quota, free-space admission/reservation and durable
@@ -371,19 +290,10 @@ defer the base (`displayGrayscaleBase`) and mark book pages
 
 ## Toolchain and host notes
 
-- Host tests: `cmake -S test -B build/host-tests && cmake --build
-  build/host-tests && ctest --test-dir build/host-tests`.
-- CI checks compiler warnings in both host and firmware builds. Run
-  `scripts/ci_local.sh` with clang-format 21.1.8 and native cppcheck 2.11
-  (`build/native-cppcheck/cppcheck`, upstream `f156b1ec`). The adapter in
-  `scripts/check_firmware.py` rejects missing include paths or board defines.
-  A frontlight-free Home menu omits the light action without renumbering saved
-  actions. Both starter fonts check Adler-32 over the full uncompressed stream.
-- ZIP lookups, batch size queries and enumeration share bounded header reads.
-  Page cache transfers fail on short reads or writes. The binary layouts
-  remain unchanged (book 128, section 144).
-- macOS Local Network privacy can block Homebrew and `/usr/bin/python3` LAN
-  access while `/usr/bin/curl` works; an empty Python scan is not evidence that
-  the reader is absent.
+- CI checks compiler warnings in both host and firmware builds. Run `scripts/ci_local.sh` with clang-format 21.1.8 and native cppcheck 2.11 (`build/native-cppcheck/cppcheck`, upstream `f156b1ec`). The adapter in
+  `scripts/check_firmware.py` rejects missing include paths or board defines. A frontlight-free Home menu omits the light action without renumbering saved actions. Both starter fonts check Adler-32 over the full uncompressed stream.
+- 2026-12-26 · The app and firmware accept up to 65,535 comment bytes in a single-disk EPUB ZIP. The reader scans backward in 1 KiB windows with 21 bytes of overlap. ZIP lookups, batch size queries and enumeration share bounded header reads.
+  Page cache checks short reads and writes. The layouts remain book 128 and section 144.
+- macOS Local Network privacy can block Python while curl works. A failed Python scan alone cannot establish reader absence.
 
 Follow AGENTS for memory maintenance; working-tree evidence is not a committed baseline.

@@ -212,7 +212,9 @@ packs and live frame capture leave the firmware and the themes return to stock.
   timer return requires HAL-confirmed external USB power on X4; its ordinary
   battery-latch shutdown is preserved. The normal activity's Home/Brief frames
   and bounded PDLI inputs are saved before sleep; run/CRC-bound SD evidence is
-  consumed only by the opted-in developer scenario. No production remote input
+  consumed only by the opted-in developer scenario. The forced Home cycle
+  uses the saved book or shell return target across a developer restart.
+  No production remote input
   path, second framebuffer or battery-only timer guarantee is added.
 - **Serial log backpressure** (2026-10-18, working tree,
   `lib/Logging/Logging.cpp`): only write a complete diagnostic record when the

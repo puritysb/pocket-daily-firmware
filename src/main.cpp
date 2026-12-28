@@ -1013,10 +1013,16 @@ void setup() {
       if (!PocketDaily::DevCapture::beginReader()) activityManager.goToPocketNearbySync(true);
     } else if (devBootReturn == DevBootReturn::BleSleepCycle) {
       if (Pocket::NearbySync::DevSleepCycle::begin()) {
-        if (Pocket::NearbySync::DevSleepCycle::standbyRequested())
+        if (Pocket::NearbySync::DevSleepCycle::standbyRequested()) {
           activityManager.goToPocketNearbySync(true);
-        else
-          activityManager.goToPocketDaily();
+        } else if (activityManager.goToPocketDaily()) {
+          // A developer cycle opens Pocket Daily even when cold boots normally
+          // open Home. Do not persist that unrelated cold-boot book origin.
+          const auto saved =
+              APP_STATE.savedReaderNavigation.value_or(legacyReaderNavigation(APP_STATE.lastSleepInPocketDaily));
+          activityManager.restoreReaderNavigation(
+              {wakeReaderOrigin(saved, APP_STATE.lastSleepFromReader), ReaderReturn::PocketDaily});
+        }
       } else
         activityManager.goToPocketNearbySync(true);
     } else

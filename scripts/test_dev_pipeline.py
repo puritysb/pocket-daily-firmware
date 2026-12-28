@@ -322,8 +322,24 @@ class PipelineTest(unittest.TestCase):
         for index in range(6):
             broken = json.loads(json.dumps(detail)); broken['nativeRenderComparisons'].pop(index)
             with self.assertRaises(RuntimeError): pipeline.check_home_interfaces(broken)
-        detail['homeInterfaceVersion'] = 4
-        with self.assertRaises(RuntimeError): pipeline.check_home_interfaces(detail)
+        for revision in range(3, 11):
+            detail['homeInterfaceVersion'] = revision
+            for schema in (5, 6):
+                detail['snapshotSchema'] = schema
+                with self.subTest(revision=revision, schema=schema):
+                    pipeline.check_home_interfaces(detail)
+                    for bad in [dict(detail, snapshotSchema=7),
+                                dict(detail, originalRecordsAndReadingRestored=False),
+                                dict(detail, nativeRenderComparisons=detail['nativeRenderComparisons'][:3])]:
+                        with self.assertRaises(RuntimeError):
+                            pipeline.check_home_interfaces(bad)
+                    mismatch = json.loads(json.dumps(detail))
+                    mismatch['nativeRenderComparisons'][-1]['pixelDifferences'] = 1
+                    with self.assertRaises(RuntimeError):
+                        pipeline.check_home_interfaces(mismatch)
+        for invalid in [1, 11, True, '7', None]:
+            with self.assertRaises(RuntimeError):
+                pipeline.check_home_interfaces(dict(detail, homeInterfaceVersion=invalid))
 
     def test_interface_run_ids_reserve_capture_and_reboot_offsets(self):
         args = SimpleNamespace(interface_suite=True)

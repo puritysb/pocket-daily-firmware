@@ -34,7 +34,7 @@ MAX_RESPONSE = 1024 * 1024
 MAX_ERROR_BODY = 256
 # Exact fixed server responses only. Queries (file names/run/identity) never enter
 # diagnostics, and an unknown response body is not safe to print even when short.
-SAFE_HTTP_PATHS = frozenset(['/api/status'] + [API + p for p in (
+SAFE_HTTP_PATHS = frozenset(['/api/status', '/api/fonts', '/api/settings'] + [API + p for p in (
     'files', 'files/content', 'commit', 'reading', 'preferences', 'profile',
     'content/state', 'dev/build-failure', 'dev/reader-capture', 'dev/screen-capture')])
 DRAWING_GET_MESSAGES = {
@@ -352,6 +352,49 @@ def fresh_readiness(result, run):
     require(result.get('bookReady') is False, 'Run fixture already exists; refusing replacement')
 
 
+def selected_sd_font(client, names):
+    # The settings endpoint mixes unrelated values. Never log or store its body.
+    raw, _ = client.request('GET', '/api/settings')
+    try:
+        settings = json.loads(raw)
+    except (ValueError, UnicodeError):
+        raise WalkError('Invalid reader settings response') from None
+    require(isinstance(settings, list), 'Invalid reader settings list')
+    entries = [x for x in settings if isinstance(x, dict) and x.get('key') == 'fontFamily']
+    require(len(entries) == 1 and entries[0].get('type') == 'enum', 'Missing or ambiguous font selection')
+    options, selected = entries[0].get('options'), entries[0].get('value')
+    require(isinstance(options, list) and len(names) < len(options) <= 160
+            and options[-len(names):] == names and type(selected) is int and 0 <= selected < len(options),
+            'Font catalog and selection disagree')
+    index = selected - (len(options) - len(names))
+    return index if index >= 0 else None
+
+
+def check_walk_font(client, ready):
+    # Older builds lack the precise point size. A legacy preference bucket
+    # cannot tell us whether a particular SD bitmap can be used unchanged.
+    if 'currentReaderFontPoints' not in ready:
+        return
+    points = ready['currentReaderFontPoints']
+    require(type(points) is int and 1 <= points <= 255, 'Invalid reader font size')
+    families = client.get_json('/api/fonts').get('families')
+    require(isinstance(families, list) and len(families) <= 128, 'Invalid font catalog')
+    names = [f.get('name') for f in families if isinstance(f, dict)]
+    require(len(names) == len(families) and all(isinstance(n, str) and n for n in names)
+            and len(set(names)) == len(names), 'Invalid font family names')
+    sizes = [12, 14, 16, 18]
+    if families:
+        index = selected_sd_font(client, names)
+        if index is not None:
+            sizes = families[index].get('sizes')
+            require(isinstance(sizes, list) and sizes and all(type(n) is int and 1 <= n <= 255 for n in sizes),
+                    'Expected bitmap font sizes on X3 or original X4')
+    # SdCardFontSystem::ensureLoaded persists the nearest size when a book opens.
+    # Refuse before staging a book. Never rewrite preferences to make a walk pass.
+    require(points in sizes, 'Selected font lacks the saved point size. '
+            'Choose an installed size and take a fresh backup before a new walk.')
+
+
 def validate_result(walk, fixture, pages):
     require(type(walk.get('run')) is int and walk['run'] == fixture['run']
             and walk.get('state') == 'completed', 'Walk did not complete successfully')
@@ -596,7 +639,9 @@ class Walker:
             data = (self.root / fixture['local']).read_bytes()
             require(len(data) == fixture['bytes'] and digest(data) == fixture['sha256'], 'Frozen fixture changed')
             status = verify_status(self.client.get_json('/api/status'), self.plan)
-            fresh_readiness(readiness(self.client, fixture['run']), fixture['run'])
+            ready = readiness(self.client, fixture['run'])
+            fresh_readiness(ready, fixture['run'])
+            check_walk_font(self.client, ready)
             before = snapshot(self.client, self.plan)
             require(not any('/' + x['name'] == fixture['target'] for x in before['inventory']),
                     'Reader fixture conflict; no overwrite allowed')
