@@ -54,10 +54,12 @@ bool shouldOffer(const OfferInput& input);
 // Streams bytes of an image and extracts the value of its
 // "CrossPoint version: <version>\0" marker (the same marker the companion
 // requires before publishing). The first well-formed occurrence wins; a
-// malformed candidate (non-printable, unterminated or over-long) is skipped.
+// malformed candidate (invalid token, unterminated or over-long) is skipped.
 class VersionScanner {
  public:
-  static constexpr size_t kMaxVersion = 47;
+  // Match pocket_put.developer_version and the companion. The branch,
+  // commit and worktree suffix are all part of the build identity.
+  static constexpr size_t kMaxVersion = 160;
 
   void reset();
   void feed(const uint8_t* bytes, size_t count);
@@ -68,8 +70,9 @@ class VersionScanner {
  private:
   enum class State : uint8_t { Matching, Reading, Found };
   State state = State::Matching;
-  size_t matched = 0;
-  size_t length = 0;
+  static_assert(kMaxVersion <= UINT8_MAX);
+  uint8_t matched = 0;
+  uint8_t length = 0;
   char value[kMaxVersion + 1] = {};
 };
 

@@ -62,7 +62,11 @@ def get_embedded_version(firmware_bin):
     ))
     if len(versions) != 1:
         raise ValueError("firmware image must contain exactly one embedded version")
-    return next(iter(versions)).decode("ascii")
+    version = next(iter(versions))
+    # The companion, developer installer and SD confirmation read one complete token.
+    if len(version) > 160:
+        raise ValueError("firmware version exceeds the 160-byte reader limit")
+    return version.decode("ascii")
 
 
 def get_custom_staging_dir(env):

@@ -20,6 +20,14 @@ class EmbeddedVersionTest(unittest.TestCase):
         dev = self.image(b"CrossPoint version: 1.0.0-dev-main-abcd-w123\0")
         self.assertEqual(get_embedded_version(dev), "1.0.0-dev-main-abcd-w123")
 
+    def test_version_limit_matches_reader_and_companion(self):
+        version = b"1.7.0-dev-" + b"a" * 150
+        accepted = self.image(b"CrossPoint version: " + version + b"\0")
+        self.assertEqual(get_embedded_version(accepted), version.decode("ascii"))
+        rejected = self.image(b"CrossPoint version: " + version + b"b\0")
+        with self.assertRaises(ValueError):
+            get_embedded_version(rejected)
+
     def test_s3_image_does_not_replace_the_universal_staged_update(self):
         candidate = self.image(b"CrossPoint version: 1.3.1\0")
         staging = candidate.parent / "firmware"

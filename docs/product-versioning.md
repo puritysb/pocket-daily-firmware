@@ -18,11 +18,11 @@ Each published release gets a new version; one version is never reused for a
 different image. Do not publish `1.0.0-beta.*`: the companion treats those
 names as retired lineage-1 test releases and never offers them.
 
-Its CrossPoint source baseline is **2.0.0**
-(`42d58daaabcf469a2e5e1ba871714fb9dcf51d29`); the pinned FreeInk SDK and
+The current source baseline is CrossPoint **2.1.0**
+(`67cd59b8ee37008f0d766fd36ee4be4cebf0fb50`). The pinned FreeInk SDK and
 selected upstream ports are tracked independently in Git. Product versions
 describe the Pocket Daily release and never claim to be a CrossPoint release
-number. `/api/status` reports `firmwareLineage` and `crossPointBase: "2.0.0"`;
+number. `/api/status` reports `firmwareLineage` and `crossPointBase: "2.1.0"`.
 About shows the CrossPoint base.
 
 ## Display
@@ -74,9 +74,33 @@ embedded image version, including development suffixes
 (`1.0.0-dev-<branch>-<sha>-w<fingerprint>`). Verify the manifest and SHA-256 of
 `update.bin` before installing a local image.
 
+## Companion update checks
+
 As of 2026-12-26, X3 and original X4 have stable 1.3.0 and beta 1.7.0-beta.1.
 The three S3 development images attached to beta.1 were withdrawn because
 their embedded versions differed from the release tag.
+
+For each supported board, supply exactly one asset with the expected name,
+the matching GitHub tag download URL, a bounded positive size and a GitHub
+`sha256:` digest. The companion validates the bytes, board and embedded version.
+It distinguishes X3 and original X4 as targets even though they share one image.
+Both A4 variants use one reported board. A missing optional image disables its
+board. The companion never substitutes the C3 image for an S3 reader.
+
+The app checks an offer when preparing it for a connected reader and again
+against fresh status before uploading a prepared file. An unknown lineage or
+unreadable version blocks the transfer. For current readers, beta numbers must
+increase and a stable build can replace a prerelease of the same number.
+The app applies the numbering reset only to the early lineage 1 builds above
+and to unlabelled `1.6.6`, `1.7.0-beta.1` through `.4` and `1.7.0-dev-*`.
+
+CrossPoint 1.3.0 or later uses a separate SD copy with explicit approval and
+read-back verification. On either path the user confirms on the reader.
+An SD receipt proves publication. To confirm installation automatically, the
+app requires the same device ID, model and exact target version in a live
+Pocket Daily status response. If the old firmware supplied no ID, check the
+version on the original reader. See the companion's `docs/OOBE.md` and
+`docs/TRANSFERS.md`.
 
 ## Supported update scope for 1.0.0
 
