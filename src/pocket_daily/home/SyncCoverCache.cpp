@@ -14,17 +14,45 @@
 
 namespace PocketDaily::Home::SyncCover {
 bool Source::read(HalFile& file) {
-  return file && file.read(this, sizeof(*this)) == sizeof(*this) && magic == 0x31594450 && validDimensions() &&
-         bytes == file.size() && bytes >= sizeof(*this) + 3u * height && bytes <= sizeof(*this) + (width + 2u) * height;
+  return file && file.read(this, sizeof(*this)) == sizeof(*this) && validHeader() && bytes == file.size();
+}
+
+size_t readPiece(char* panel, size_t capacity, unsigned slot, uint32_t offset, uint8_t* bytes) {
+  const bool index = slot == slotCount;
+  if (slot > slotCount || (index && offset)) return 0;
+  const size_t end = strlen(panel);
+  if (end + 4 > capacity) return 0;
+  bytes[0] = 0;
+  if (!strstr(panel, "/fit2_")) return index ? 1 : 0;
+  Directory info{};
+  memcpy(panel + end, ".g1", 4);
+  {
+    auto file = Storage.open(panel);
+    if (!info.source.read(file)) return index ? 1 : 0;
+  }
+  panel[end + 1] = 'm';
+  for (unsigned i = 0; i < slotCount; ++i) {
+    if (!index && slot != i) continue;
+    panel[end + 2] = char('0' + i);
+    auto file = Storage.open(panel);
+    Mask mask{};
+    if (!file || file.read(&mask, sizeof(mask)) != sizeof(mask) || !mask.matches(info.source) ||
+        mask.bytes() != file.size())
+      continue;
+    if (index) {
+      info.masks[i] = mask;
+      continue;
+    }
+    if (offset >= mask.bytes() || !file.seek(offset)) return 0;
+    const size_t count = std::min<size_t>(4096, mask.bytes() - offset);
+    return file.read(bytes, count) == int(count) ? count : 0;
+  }
+  if (!index) return 0;
+  memcpy(bytes, &info, sizeof(info));
+  return sizeof(info);
 }
 
 namespace {
-constexpr unsigned slotCount = 4;
-struct Mask {
-  uint32_t signature, dimensions, sequence, checksum;
-};
-static_assert(sizeof(Mask) == 16);
-
 // Transfer several sectors together. The decoder needs no seek or row index.
 class Input {
   HalFile& file;
@@ -194,11 +222,12 @@ uint32_t draw(const GfxRenderer& r, const std::string& panel, int x, int y, int 
   auto file = Storage.open(source.c_str());
   Source src;
   if (!src.read(file)) return 0;
-  const int w = std::max(1, std::min(width - 4, (height - 4) * src.width / src.height));
-  const int h = std::max(1, std::min(height - 4, (width - 4) * src.height / src.width));
+  const uint32_t fitted = src.fittedSize(width, height);
+  if (!fitted) return 0;
+  const int w = int(fitted >> 16), h = int(fitted & 65535u);
   const Box box{x + (width - w) / 2, y + (height - h) / 2, w, h};
   // Version and bind the mask to both source geometry and decoded pixels.
-  const uint32_t key = 0x314d4450u ^ src.signature ^ (uint32_t(src.width) << 16) ^ src.height;
+  const uint32_t key = src.maskKey();
   Mask mask{key, box.size(), 1, key ^ box.size()};
   unsigned slot = 0;
   if (lookup(r, panel, box, mask, slot)) {

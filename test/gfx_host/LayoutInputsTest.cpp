@@ -17,6 +17,7 @@
 #include "host/HostHome.h"
 #include "pocket_daily/ContentChecksum.h"
 #include "pocket_daily/home/GlanceFormat.h"
+#include "pocket_daily/home/SyncCoverCache.h"
 #include "pocket_daily/preview/LayoutInputs.h"
 
 namespace {
@@ -709,6 +710,35 @@ TEST(LayoutInputs, SchemaSixDrawsTheReadersOwnClockStyleAndHeaderTime) {
   EXPECT_FALSE(Preview::validLayoutInputs(in));
 }
 
+TEST(LayoutInputs, SyncMasksValidateSourceGeometryAndAllRowsBeforeUse) {
+  using namespace Home::SyncCover;
+  Source source;
+  source.width = 480;
+  source.height = 800;
+  source.bytes = 2500;
+  ASSERT_EQ(source.fittedSize(337, 527), (313u << 16) | 523u);
+  ASSERT_EQ(source.fittedSize(4, 527), 0u);
+  Mask mask{source.maskKey(), source.fittedSize(337, 527), 1, 0};
+  std::vector<uint8_t> record(sizeof(Source) + mask.bytes(), 0x82);
+  mask.checksum = update(mask.signature ^ mask.dimensions, record.data() + 32, record.size() - 32);
+  memcpy(record.data(), &source, sizeof(source));
+  memcpy(record.data() + sizeof(source), &mask, sizeof(mask));
+  EXPECT_EQ(pdui_sync_cover_size(record.data(), 32), record.size());
+  EXPECT_EQ(pdui_sync_cover_size(record.data(), record.size()), record.size());
+  EXPECT_EQ(pdui_sync_cover_size(record.data(), record.size() - 1), 0u);
+  EXPECT_EQ(pdui_sync_cover_size(record.data(), 31), 0u);
+  for (auto offset : {size_t(0), size_t(12), size_t(16), size_t(22), size_t(24), size_t(28), record.size() - 1}) {
+    record[offset] ^= 1;
+    EXPECT_EQ(pdui_sync_cover_size(record.data(), record.size()), 0u);
+    record[offset] ^= 1;
+  }
+  mask.dimensions = 0xffffffff;
+  memcpy(record.data() + sizeof(source), &mask, sizeof(mask));
+  EXPECT_EQ(pdui_sync_cover_size(record.data(), 32), 0u);
+  source.width = 0;
+  EXPECT_FALSE(source.validHeader());
+}
+
 TEST(LayoutInputs, SchemaFiveBindsFourDifferentCoversAndDatedAgenda) {
   Context c;
   auto in = sample();
@@ -772,8 +802,20 @@ TEST(LayoutInputs, SchemaFiveBindsFourDifferentCoversAndDatedAgenda) {
   ASSERT_EQ(pdui_set_home_selection(c.value, 3, 0), PDUI_OK);
   ASSERT_EQ(pdui_render_reader_home(c.value, &p, bytes.data(), bytes.size(), ""), PDUI_OK);
   EXPECT_NE(first, c.pixels());
+  // Reading List uses the same indexed artwork as the shelf, including in Sync.
+  p.home_items[0] = 12;
+  ASSERT_EQ(pdui_render_reader_home(c.value, &p, bytes.data(), bytes.size(), ""), PDUI_OK);
+  const auto list = c.pixels();
   ASSERT_EQ(pdui_set_recent_cover(c.value, 1, art[2].data(), art[2].size()), PDUI_OK);
   EXPECT_EQ(pdui_render_reader_home(c.value, &p, bytes.data(), bytes.size(), ""), PDUI_INVALID_IMAGE);
+  p.home_items[0] = 11;
+  EXPECT_EQ(pdui_render_reader_home(c.value, &p, bytes.data(), bytes.size(), ""), PDUI_INVALID_IMAGE);
+  auto swapped = in;
+  swapped.recentCovers[1] = in.recentCovers[2];
+  const auto newBytes = encode(swapped);
+  p.home_items[0] = 12;
+  ASSERT_EQ(pdui_render_reader_home(c.value, &p, newBytes.data(), newBytes.size(), ""), PDUI_OK);
+  EXPECT_NE(list, c.pixels());
   p.home_items[0] = 13;
   ASSERT_EQ(pdui_set_home_selection(c.value, 0, 20261113), PDUI_OK);
   ASSERT_EQ(pdui_render_reader_home(c.value, &p, bytes.data(), bytes.size(), ""), PDUI_OK);

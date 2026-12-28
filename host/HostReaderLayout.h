@@ -1,10 +1,18 @@
 #pragma once
 #include "HostHome.h"
+#include "pocket_daily/home/SyncCoverCache.h"
 #include "pocket_daily/preview/LayoutInputs.h"
 namespace PocketUIHost {
+struct SyncCoverImage {
+  PocketDaily::Preview::LayoutInputs::Cover asset;
+  PocketDaily::Home::SyncCover::Source source;
+  PocketDaily::Home::SyncCover::Mask mask;
+  std::vector<uint8_t> rows;
+};
 struct RecentCovers {
   const uint8_t* bytes[4]{};
   size_t sizes[4]{};
+  const std::vector<SyncCoverImage>* sync = nullptr;
 };
 bool renderReaderLayout(GfxRenderer& renderer, const PocketDaily::Preview::LayoutInputs& inputs,
                         const PocketDaily::DailyProfile::Profile& profile, const UserCards& cards, bool brief,

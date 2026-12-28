@@ -83,6 +83,7 @@ String buildStatusJson(const StatusInputs& in) {
   if (in.screenPresentation) doc["screenPresentation"] = 1;
   if (in.layoutInputs && isSyncProfile(in.profile)) {
     doc["layoutInputs"] = 2;
+    doc["syncCoverMasks"] = 1;
     doc["homeInterfaces"] = gpio.hasTouchPanel() ? 10 : 7;
     doc["homeNavigation"] = 1;
     doc["agenda"] = 1;

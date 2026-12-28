@@ -23,9 +23,31 @@ struct DrawContext {
   bool wholeCover = false;
 };
 
+// Sync quantizes after reducing the source to its final slot. A panel BMP
+// cannot recover those pixels. Only reuse a mask for this asset and exact fit.
+bool drawSyncCover(const DrawContext& context, GfxRenderer& r, const Preview::LayoutInputs::Cover& cover, int x, int y,
+                   int w, int h) {
+  if (!context.recent || !context.recent->sync || !cover.size) return false;
+  for (const auto& image : *context.recent->sync) {
+    const auto& mask = image.mask;
+    if (cover.key != image.asset.key || cover.size != image.asset.size || cover.crc != image.asset.crc ||
+        image.source.fittedSize(w, h) != mask.dimensions)
+      continue;
+    const int left = x + (w - mask.width()) / 2, top = y + (h - mask.height()) / 2;
+    for (int dy = 0; dy < mask.height(); ++dy) {
+      const auto* row = image.rows.data() + dy * mask.stride();
+      for (int dx = 0; dx < mask.width(); ++dx)
+        r.drawPixel(left + dx, top + dy, (row[dx / 8] & (128u >> (dx & 7))) != 0);
+    }
+    return true;
+  }
+  return false;
+}
+
 bool fitCover(void* value, GfxRenderer& r, int x, int y, int w, int h) {
   if (w <= 12 || h <= 18) return false;
   auto& d = *static_cast<DrawContext*>(value);
+  if (drawSyncCover(d, r, {d.inputs.coverKey, d.inputs.coverSize, d.inputs.coverCrc}, x, y, w, h)) return true;
   if (d.coverSize) {
     HalFile file({d.cover, d.coverSize});
     Bitmap bitmap(file);
@@ -102,6 +124,7 @@ bool renderReaderLayout(GfxRenderer& renderer, const PocketDaily::Preview::Layou
   env.drawRecentCover = [](void* value, GfxRenderer& r, unsigned index, int x, int y, int w, int h) {
     auto& d = *static_cast<DrawContext*>(value);
     if (!d.recent || index >= 4 || !d.recent->sizes[index] || w <= 4 || h <= 4) return false;
+    if (drawSyncCover(d, r, d.inputs.recentCovers[index], x, y, w, h)) return true;
     HalFile file({d.recent->bytes[index], d.recent->sizes[index]});
     Bitmap bitmap(file);
     if (bitmap.parseHeaders() != BmpReaderError::Ok || bitmap.getWidth() <= 0 || bitmap.getHeight() <= 0 ||

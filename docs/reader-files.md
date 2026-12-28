@@ -157,7 +157,7 @@ SdFat's entry iterator: exceptionally sparse/damaged directories still require
 hardware timing validation. Reboot/SD removal during a delete may leave cleanup
 incomplete; refresh the folder to establish whether the file remains.
 
-## Reader file download (agreed and implemented 2026-10-01; hardware pending)
+## Reader file download
 
 Purpose: a book that exists only on the reader can be added to the app Library
 on an explicit user action ("Add to Library"). Never automatic or in the
@@ -167,12 +167,12 @@ rules in `ReaderFilesPolicy.h` (`downloadableReaderFile`, `parseByteCount`,
 `planDownloadPiece`, `downloadPieceLimit`, `readDownloadPiece`); host tests in
 `test/hal_storage` (`ReaderFilesPolicy.*`, including a reassembly test over both
 piece limits that fails if a piece is read from the wrong offset) and the
-route guard in `scripts/test_sync_routes.py`. The HTTP layer itself (status
-codes, headers) is only checked on a device. Not yet run on X3/X4.
-The app accepted it unchanged (2026-10-01): it gates listing/delete/storage on
-`readerFiles >= 1` and download on `readerFiles >= 2`, restarts from offset 0
-at most once on `409`, and tests pieces, backoff, restart, `416` and size
-mismatch against a fake server.
+route guard in `scripts/test_sync_routes.py`. On 2026-12-27 the signed Mac
+and iPhone apps read back generated EPUBs over Same Wi-Fi on X3 and the
+original X4. The Mac also checked X4 Pro, EEGOREAD A4 and Sticky. Error
+classification and retry boundaries have separate deterministic tests.
+Listing, deletion and storage require `readerFiles >= 1`. Book downloads
+require version 2 or later. Version 3 adds user images.
 
 Matching first, without new firmware: `GET /api/pocket/v1/reading` (recent
 EPUBs with partial-MD5 `document`) gives exact matches; `GET /files` name+size
@@ -194,18 +194,17 @@ recent books, so the listing stays a cheap directory walk.
   app advances `offset` by the bytes received and must not assume a fixed size.
   No `Range` header and no whole-file stream: on the X3, a single long HTTP
   readback stopped after 8192 of 16384 bytes (`docs/TRANSFER_BENCHMARK.md`).
-  Bounded pieces follow the existing bounded-response pattern, but this route
-  still needs device acceptance; an interrupted download resumes
-  from the last offset by design.
-- Only `.epub`, `.txt`, `.md` (case-insensitive) outside hidden, dot and
-  reserved system paths, the same rules as the listing. XTC, firmware and
-  everything else: `403`.
-- `400` malformed query (missing/non-decimal `offset` or `size`), `404` missing
-  path or a directory, `409` `deviceID` mismatch, size mismatch (the file
-  changed: restart from 0) or busy (upload stream, presentation), `416`
-  `offset >= size`, `503` below the diagnostics heap floor (10 KiB free); back
-  off (0.5 s doubling to 4 s) and retry the same offset. Expect frequent `503`
-  on an X3 Direct session; prefer Same Wi-Fi in the UI.
+  Bounded pieces follow the existing bounded-response pattern. The client
+  can retry a busy request at the same offset.
+- The book formats are EPUB, TXT and Markdown. Version 3 adds PNG, JPEG and
+  BMP. Hidden and reserved paths, XTC and firmware are refused with `403`.
+- A malformed request returns `400`, a missing file or directory `404` and an
+  offset outside the file `416`. The app treats a `503` or an exact `409`
+  body of `Reader is drawing; retry the download` as busy. It retries the
+  same offset with a delay starting at 0.5 s and doubling to 4 s, for up
+  to 12 retries. `Reader identity mismatch` stops the download. All other
+  `409` responses, including a size change or another writer, invalidate the
+  current prefix. The client can restart once at zero.
 - Integrity: the app requires `sum(pieces) == size`; for EPUBs it may compare
   its own partial MD5 with `/reading`'s `document` when present. The reader
   does not hash whole files. The size check cannot detect wrong content

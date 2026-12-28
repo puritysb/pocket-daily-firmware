@@ -195,11 +195,15 @@ Nearby Sync uses a versioned, interruption-safe bulk API:
   published book or firmware remains intact in every case. Older firmware
   still falls back to its advertised HTTP upload capability.
 - A `.bin` is always published as `/update.bin`; transport never flashes it.
-  Before publication, the Apple companion requires an ESP32-C3 application
-  image with valid segment bounds, XOR checksum, optional appended SHA-256, and
-  both the `CrossPoint version:` and `PocketNearbySync` product markers. Release
-  builds must retain those stable markers. The existing on-device validator and
-  explicit user confirmation remain the installation boundary.
+  The Apple companion checks chip, target board, segment bounds, XOR checksum,
+  any appended SHA-256 and both product markers. The shared X3/original X4
+  image uses ESP32-C3. ESP32-S3 requires the matching board tag. Keep
+  `PocketNearbySync` and the literal `CrossPoint version: ` prefix in the image.
+  The SD confirmation scanner and app compare a complete NUL-terminated
+  token of 1 to 160 ASCII bytes in `[A-Za-z0-9._+-]`. A prefix of a longer
+  developer build name cannot identify the running image. Build and deployment
+  tools also check the expected release or developer version format.
+  Installation still requires on-device validation and user confirmation.
 - A verified commit of `/update.bin` arms a one-shot 16-byte marker in
   RTC_NOINIT memory (size + CRC-32, magic and check word;
   `src/pocket_daily/staged_firmware.h`, `StagedFirmwareStore`). Every boot
@@ -235,11 +239,14 @@ retained log ring, stack memory, and an allocation-free RTC breadcrumb for BLE
 initialization, connection, passkey, authentication, handoff, and shutdown
 checkpoints.
 
-Every HTTP profile exposes `GET /api/pocket/v1/crash-report?offset=N`;
-`/api/status` advertises `crashReportAvailable` and `crashReportBytes`. Each
-request returns at most 1 KiB (160 bytes when the transient batch cannot be
-allocated) and then yields to the physical-button loop. (The saved screen
-preview that used the same pattern was removed 2026-10-01.)
+Every HTTP profile exposes `GET /api/pocket/v1/crash-report?offset=N`.
+Each read reuses at most 1 KiB of the staging buffer. The handler returns
+404 for no file, 416 at or beyond EOF and 503 when memory is low.
+Sync skips automatic SD diagnostics. With `diagnosticsAffordable: false`,
+`crashReportAvailable: false` and a zero size do not rule out a report.
+After a suspected crash, explicitly check this read-only endpoint. Compare
+the reported version, file hash and history with the pre-test baseline.
+An unchanged older report can survive a successful update.
 Under the same gate, `/api/status` also reports the last failed EPUB chapter
 build as `lastBuildError` (docs/build-failure-log.md) and the reader's recorded
 page-turn timings as `readerPerf` (docs/reader-perf.md).

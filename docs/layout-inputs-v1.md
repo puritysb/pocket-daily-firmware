@@ -136,7 +136,7 @@ Agenda write/storage semantics are defined in [pocket-agenda-v1.md](pocket-agend
 resolves the currently configured shelf entry, keeping the existing identity,
 key/size, chunk and admission checks. Omitting `book` retains the open-book
 cover behavior. Stored recent-book paths may contain `thumb_[HEIGHT].bmp`.
-The shared resolver first chooses a nonempty full `cover.bmp` within 128 KiB,
+The shared resolver prefers a verified full-panel `fit2_*.bmp`, then a nonempty full `cover.bmp` within 128 KiB,
 then checks the 576-pixel Home thumbnail and the active theme's cover height,
 falling back to the library's 192-pixel thumbnail. Direct EPUB opens also
 prepare Home and library thumbnails from loaded metadata when missing.
@@ -149,6 +149,25 @@ path; a template string is never treated as an existing bitmap filename.
 The app checks the complete cover CRC against its descriptor;
 a shelf change during retrieval rejects stale assets instead of showing another
 book's art. Neither endpoint accepts arbitrary filesystem paths.
+
+On readers advertising `syncCoverMasks: 1`, the same request with `mask=info`
+and offset zero returns one zero byte when there is no Sync source. Otherwise
+it returns 80 bytes, the 16-byte [grayscale source header](file-formats.md#fitted-covers)
+and four 16-byte mask headers in slot order. All fields are little-endian.
+A zero mask header marks an empty or stale slot. Use `mask=0` through `mask=3`
+to read the complete mask file (including its header) in pieces of at most
+4096 bytes, starting at offset zero. The original key, BMP size, book selection
+and device ID are required for every request. This path only reads cached data.
+It never creates a mask, opens an EPUB or retains a frame.
+
+For each candidate, prepend the source header and call `pdui_sync_cover_size`
+on the 32-byte header and on the entire record. The header must match the
+directory. Check the source signature binding and the checksum of the complete rows.
+Clear previous records with `pdui_add_sync_cover(context, NULL, NULL, 0)`.
+Attach accepted records with the matching PDLI descriptor. The host draws a
+mask only for the same key, BMP size, CRC and fitted dimensions in Sync.
+Ordinary Home and sleep renders still use their own BMPs. A missing mask keeps
+the previous BMP or title fallback. A changed file invalidates this refresh.
 
 Additive ABI 1 calls expose each descriptor and copy bounded cover assets into
 the host context. Set all four slots for each new snapshot, clearing unused

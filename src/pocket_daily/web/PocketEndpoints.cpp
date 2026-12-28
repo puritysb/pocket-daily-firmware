@@ -57,6 +57,7 @@ extern uint8_t _rtc_probe_start[], _rtc_probe_end[], _rtc_force_slow_end[];
 #include "pocket_daily/boot/TrialReader.h"
 #include "pocket_daily/clippings/ClippingFile.h"
 #include "pocket_daily/home/HomeCover.h"
+#include "pocket_daily/home/SyncCoverCache.h"
 #include "pocket_daily/live_studio/DevTrace.h"
 #include "pocket_daily/live_studio/HeapMap.h"
 #include "pocket_daily/live_studio/NetHealth.h"
@@ -477,15 +478,36 @@ void handleLayoutCover(WebServer& server, const RouteDeps& d) {
     return;
   }
   HalFile file = Storage.open(path);
-  if (!file || file.size() != size || offset >= size || !file.seek(offset)) {
+  if (!file || file.size() != size) {
     server.send(409, "text/plain", "Book cover changed");
     return;
   }
-  const size_t count = std::min<size_t>(4096, size - offset);
+  size_t count = 0;
   uint8_t* bytes = firmware_flash::sharedStagingBuffer();
-  if (file.read(bytes, count) != static_cast<int>(count)) {
-    server.send(500, "text/plain", "Cover read failed");
-    return;
+  if (server.hasArg("mask")) {
+    file.close();
+    const String mask = server.arg("mask");
+    constexpr unsigned slots = Home::SyncCover::slotCount;
+    if (mask != "info" && (mask.length() != 1 || mask[0] < '0' || mask[0] >= '0' + int(slots))) {
+      server.send(400, "text/plain", "Invalid mask slot");
+      return;
+    }
+    const unsigned slot = mask == "info" ? slots : unsigned(mask[0] - '0');
+    count = Home::SyncCover::readPiece(path, sizeof(path), slot, offset, bytes);
+    if (!count) {
+      server.send(409, "text/plain", "Book cover changed");
+      return;
+    }
+  } else {
+    if (offset >= size || !file.seek(offset)) {
+      server.send(409, "text/plain", "Book cover changed");
+      return;
+    }
+    count = std::min<size_t>(4096, size - offset);
+    if (file.read(bytes, count) != static_cast<int>(count)) {
+      server.send(500, "text/plain", "Cover read failed");
+      return;
+    }
   }
   server.sendHeader("Cache-Control", "no-store");
   server.setContentLength(count);

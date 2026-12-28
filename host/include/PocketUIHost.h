@@ -161,6 +161,13 @@ int32_t pdui_get_layout_asset_info(const uint8_t* snapshot, size_t size, pdui_la
 int32_t pdui_get_recent_cover_info(const uint8_t* snapshot, size_t size, uint32_t index,
                                    pdui_layout_asset_info* output) PDUI_NOEXCEPT;
 int32_t pdui_set_recent_cover(pdui_context* context, uint32_t index, const uint8_t* bytes, size_t size) PDUI_NOEXCEPT;
+// A Sync cover is the 16-byte source header followed by a 16-byte mask header
+// and its packed rows. Return the total size for a header or a complete verified
+// record, zero on error. The optional records are only used for matching Sync
+// layouts. Pass null/null/0 to discard all masks before a new snapshot.
+size_t pdui_sync_cover_size(const uint8_t* bytes, size_t size) PDUI_NOEXCEPT;
+int32_t pdui_add_sync_cover(pdui_context* context, const pdui_layout_asset_info* asset, const uint8_t* bytes,
+                            size_t size) PDUI_NOEXCEPT;
 // Connected snapshot header layout advertised by homeInterfaces >= 5.
 int32_t pdui_set_template_headers(pdui_context* context, uint32_t enabled) PDUI_NOEXCEPT;
 // Select the presentation advertised by a connected reader. Offline samples use the current layout.

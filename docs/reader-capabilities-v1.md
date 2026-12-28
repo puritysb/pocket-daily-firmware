@@ -55,6 +55,15 @@ its one staging buffer and acknowledges once per window.
 
 ## Evidence
 
-Host tests cover parsing, limits and windows. Simulators cover the endpoints on every
-model. The light, tilt, battery and 32 KiB window have not been measured on physical
-readers; there is no X4 Classic or A4 Lite unit to test.
+Host tests cover parsing, limits and windows. Simulators cover the endpoints on
+every model. On 2026-12-27 the Mac Debug app checked three physical S3 readers
+on Same Wi-Fi with board-specific `ba1b4dfa` development builds ending in
+`-wee58365e`. X4 Pro and A4 Frontlight saved brightness, warmth, power and
+restore-on-wake separately. Sticky saved both tilt directions. The app read
+each change back and restored the prior settings. All three reported battery
+and power, accepted an original TrueType font, negotiated 32 KiB and returned
+every byte of a 512 KiB test book. The app repository records the image hashes
+and results in `docs/RELEASE_VERIFICATION.md`.
+
+These checks do not measure light output, tilt gestures, wake behavior or
+battery accuracy. X4 Classic and A4 Lite still need physical testing.

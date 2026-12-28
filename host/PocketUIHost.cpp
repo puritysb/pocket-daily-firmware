@@ -95,6 +95,7 @@ struct pdui_context {
   GfxRenderer renderer;
   PocketUIHost::UserCards cards;
   std::vector<uint8_t> recentCovers[4];
+  std::vector<PocketUIHost::SyncCoverImage> syncCovers;
   uint32_t interfaceRevision = 0;
   bool classicKeys = false;
   bool moreKey = false;
@@ -526,10 +527,8 @@ int32_t renderReaderLayout(pdui_context* context, const pdui_profile* profile, c
     if (!PocketDaily::DailyProfile::valid(parsed)) return PDUI_INVALID_ARGUMENT;
   }
   PocketUIHost::RecentCovers recent;
-  if (!brief && in.schema >= 5 &&
-      (parsed.shows(PocketDaily::DailyProfile::HomeItem::ReadingShelf) ||
-       parsed.shows(PocketDaily::DailyProfile::HomeItem::ReadingDashboard) ||
-       (parsed.usesCustomWidgets() && parsed.showsWidget(PocketDaily::DailyProfile::HomeWidget::Book)))) {
+  if (!actual) recent.sync = &context->syncCovers;
+  if (!brief && in.schema >= 5 && parsed.usesRecentBooks()) {
     for (unsigned i = 0; i < 4; ++i) {
       const auto& bytes = context->recentCovers[i];
       const auto& expected = in.recentCovers[i];
@@ -622,6 +621,50 @@ int32_t pdui_set_recent_cover(pdui_context* context, uint32_t index, const uint8
         bitmap.getWidth() > 2048 || bitmap.getHeight() > 2048)
       return PDUI_INVALID_IMAGE;
     context->recentCovers[index].assign(bytes, bytes + size);
+    return PDUI_OK;
+  } catch (const std::bad_alloc&) {
+    return PDUI_OUT_OF_MEMORY;
+  } catch (...) {
+    return PDUI_INTERNAL_ERROR;
+  }
+}
+
+size_t pdui_sync_cover_size(const uint8_t* bytes, size_t size) noexcept {
+  using namespace PocketDaily::Home::SyncCover;
+  constexpr size_t header = sizeof(Source) + sizeof(Mask);
+  if (!bytes || size < header) return 0;
+  Source source;
+  Mask mask;
+  memcpy(&source, bytes, sizeof(source));
+  memcpy(&mask, bytes + sizeof(source), sizeof(mask));
+  if (!mask.matches(source)) return 0;
+  const size_t total = sizeof(source) + mask.bytes();
+  if (size == header) return total;
+  if (size != total || update(mask.signature ^ mask.dimensions, bytes + header, size - header) != mask.checksum)
+    return 0;
+  return total;
+}
+
+int32_t pdui_add_sync_cover(pdui_context* context, const pdui_layout_asset_info* asset, const uint8_t* bytes,
+                            size_t size) noexcept {
+  if (!context) return PDUI_INVALID_ARGUMENT;
+  try {
+    const std::lock_guard<std::mutex> lock(renderMutex);
+    context->frameValid = false;
+    if (!asset && !bytes && !size) {
+      context->syncCovers.clear();
+      return PDUI_OK;
+    }
+    if (!asset || !asset->key || !asset->size || asset->size > 131072 ||
+        context->syncCovers.size() >= 5 * PocketDaily::Home::SyncCover::slotCount)
+      return PDUI_INVALID_ARGUMENT;
+    if (!size || pdui_sync_cover_size(bytes, size) != size) return PDUI_INVALID_IMAGE;
+    PocketUIHost::SyncCoverImage image;
+    image.asset = {asset->key, asset->size, asset->crc};
+    memcpy(&image.source, bytes, sizeof(image.source));
+    memcpy(&image.mask, bytes + sizeof(image.source), sizeof(image.mask));
+    image.rows.assign(bytes + sizeof(image.source) + sizeof(image.mask), bytes + size);
+    context->syncCovers.push_back(std::move(image));
     return PDUI_OK;
   } catch (const std::bad_alloc&) {
     return PDUI_OUT_OF_MEMORY;
