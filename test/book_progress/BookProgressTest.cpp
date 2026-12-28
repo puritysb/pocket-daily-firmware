@@ -5,6 +5,7 @@
 
 #include "activities/reader/ReaderProgressCodec.h"
 #include "activities/reader/TxtPageIndex.h"
+#include "util/BookCacheIdentity.h"
 #include "util/BookProgress.h"
 
 namespace {
@@ -49,6 +50,21 @@ TEST_F(BookProgress, ReadsBothEpubSizesTheReaderWrites) {
   position.bookPercent = 38;
   saveEpub(position);
   EXPECT_EQ(loadBookProgress(EPUB), 38);
+}
+
+TEST_F(BookProgress, ReplacingAnEpubHidesTheOldGridProgressWithoutWriting) {
+  ReaderProgressCodec::Position position;
+  position.bookPercent = 73;
+  saveEpub(position);
+  FakeSD::files[EPUB] = {'P', 'K'};
+  BookCacheIdentity::refresh(EPUB, "/.crosspoint/epub_1");
+  ASSERT_EQ(loadBookProgress(EPUB), 73);
+  FakeSD::files[EPUB].resize(100000, 'x');
+  const auto before = FakeSD::files;
+  FakeSD::bytesRead = 0;
+  EXPECT_EQ(loadBookProgress(EPUB), -1);
+  EXPECT_LT(FakeSD::bytesRead, 128u);
+  EXPECT_EQ(FakeSD::files, before);
 }
 
 TEST_F(BookProgress, EstimatesAnEpubWithoutASavedPercentage) {

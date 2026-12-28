@@ -14,10 +14,12 @@
 #include <cstdio>
 #include <cstring>
 
+#include "FittedCover.h"
 #include "GrayRows.h"
 #include "RecentBooksStore.h"
 #include "SyncCoverCache.h"
 #include "pocket_daily/home/HomeInputs.h"
+#include "util/BookCacheIdentity.h"
 
 namespace PocketDaily::Home {
 namespace {
@@ -54,6 +56,8 @@ int panelHeight() { return std::max(display.getDisplayWidth(), display.getDispla
 std::string fittedPath(const std::string& book, int width, int height) {
   const bool epub = FsHelpers::hasEpubExtension(book);
   if (!epub && !FsHelpers::hasXtcExtension(book)) return {};
+  // A stale panel also invalidates fitted slots and the grayscale Sync source.
+  if (epub && BookCacheIdentity::isEpubReplaced(book)) return {};
   char name[96];
   snprintf(name, sizeof(name), "/.crosspoint/%s_%zu/fit2_%dx%d.bmp", epub ? "epub" : "xtc",
            std::hash<std::string>{}(book), width, height);
@@ -66,16 +70,7 @@ bool complete(const std::string& path, int width, int height) {
   auto file = Storage.open(path.c_str());
   uint8_t header[34];
   if (!file || file.read(header, sizeof(header)) != sizeof(header)) return false;
-  auto readLE32 = [&](int i) {
-    return uint32_t(header[i]) | uint32_t(header[i + 1]) << 8 | uint32_t(header[i + 2]) << 16 |
-           uint32_t(header[i + 3]) << 24;
-  };
-  const uint32_t w = readLE32(18), h = 0u - readLE32(22);
-  if (!w || !h || w > uint32_t(width) || h > uint32_t(height)) return false;
-  if (w + 1 < uint32_t(width) && h + 1 < uint32_t(height)) return false;
-  const uint32_t bytes = 62 + ((w + 31) / 32) * 4 * h;
-  return header[0] == 'B' && header[1] == 'M' && readLE32(10) == 62 && readLE32(26) == 0x10001 && readLE32(30) == 0 &&
-         file.size() == bytes && readLE32(2) == bytes;
+  return FittedCover::complete(header, file.size(), width, height);
 }
 
 bool convert(const std::string& book, const std::string& output, int width, int height, Epub* loaded,

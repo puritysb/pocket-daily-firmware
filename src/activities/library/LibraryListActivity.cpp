@@ -30,6 +30,7 @@
 #include "fontIds.h"
 #include "pocket_daily/home/HomeCover.h"
 #include "pocket_daily/home/ShelfCover.h"
+#include "util/BookCacheIdentity.h"
 #include "util/BookCacheUtils.h"
 #include "util/BookProgress.h"
 #ifdef ENABLE_DEV_REMOTE_FLASH
@@ -118,22 +119,24 @@ void LibraryListActivity::onEnter() {
 #endif
     if (RECENT_BOOKS.pruneMissing()) RECENT_BOOKS.saveToFile();
 
-  // Rebuild when the index is missing, invalid, or was built with the other
-  // metadata mode. Otherwise entering the screen stays instant.
   const bool readMetadata = SETTINGS.libraryUseMetadata != 0;
-  const bool rebuildNeeded = library::isLibraryIndexDirty() || !index.open(library::libraryIndexPath()) ||
-                             index.header().metadataEnabled != readMetadata;
+  bool rebuildNeeded = library::isLibraryIndexDirty() || !index.open(library::libraryIndexPath()) ||
+                       index.header().metadataEnabled != readMetadata;
+  if (!rebuildNeeded) {
+    resolvePinned();
+    rebuildNeeded = hasStalePinnedRecord();
+  }
   if (rebuildNeeded) {
     index.close();
     GUI.drawPopup(renderer, tr(STR_LIBRARY_REBUILDING));
     rebuildIndex();
     if (!index.open(library::libraryIndexPath())) LOG_ERR("LIB", "cannot open library index");
+    resolvePinned();
   }
   degraded = index.isOpen() && index.ranksDegraded();
   if (index.isOpen() && index.dedupDegraded()) {
     LOG_ERR("LIB", "index was built without duplicate detection");
   }
-  resolvePinned();
   if (showingCovers() && listCount() > 0) activeNav().selected = 1;
   // Metadata can contain scripts absent from the built-in UI faces. The
   // Library owns a single bounded glyph provider until exit; no reader font
@@ -210,17 +213,35 @@ bool LibraryListActivity::openedOnly() const {
 }
 
 // Store book behind a pinned entry; the ascending toggle reads the store backwards.
-const RecentBook* LibraryListActivity::storeBook(const int entry) const {
+const RecentBook* LibraryListActivity::storeBook(const int entry, std::string* title, std::string* author) const {
   const auto& books = RECENT_BOOKS.getBooks();
   const int count = std::min(static_cast<int>(books.size()), static_cast<int>(pinnedTotal));
   if (entry < 0 || entry >= count) return nullptr;
-  return &books[static_cast<size_t>(isDescending(sortOrder) ? entry : count - 1 - entry)];
+  const auto slot = static_cast<size_t>(isDescending(sortOrder) ? entry : count - 1 - entry);
+  const auto& book = books[slot];
+  // Keep the order and path. The old book's label must not reach a delete prompt either.
+  if (title) {
+    if (replacedPins[slot])
+      title->assign(book.path, book.path.find_last_of('/') + 1);
+    else
+      *title = book.title;
+  }
+  if (author) {
+    if (replacedPins[slot])
+      author->clear();
+    else
+      *author = book.author;
+  }
+  return &book;
 }
 
 void LibraryListActivity::resolvePinned() {
   const auto& books = RECENT_BOOKS.getBooks();
   pinnedTotal = static_cast<uint8_t>(std::min<size_t>(books.size(), RecentBooksStore::MAX_RECENT_BOOKS));
-  for (int i = 0; i < pinnedTotal; i++) pinnedAscRows[i] = 0xFFFF;
+  for (int i = 0; i < pinnedTotal; i++) {
+    pinnedAscRows[i] = 0xFFFF;
+    replacedPins[i] = BookCacheIdentity::isEpubReplaced(books[static_cast<size_t>(i)].path);
+  }
   if (pinnedTotal > 0 && index.isOpen()) {
     library::BookIdentity identities[RecentBooksStore::MAX_RECENT_BOOKS];
     for (int i = 0; i < pinnedTotal; i++) {
@@ -229,6 +250,8 @@ void LibraryListActivity::resolvePinned() {
       // Size is only a lookup prefilter; 0 (stat failed, e.g. the index handle
       // is the card's one open reader) falls back to hash-only matching.
       identities[i].fileSize = 0;
+      // A replaced book can have a different size under exactly the same path.
+      if (replacedPins[i]) continue;
       HalFile file;
       if (Storage.openFileForRead("LIB", path.c_str(), file)) {
         identities[i].fileSize = static_cast<uint32_t>(file.fileSize());
@@ -242,6 +265,23 @@ void LibraryListActivity::resolvePinned() {
     }
   }
   refreshOverlap();
+}
+
+// Copying a replacement directly to the card bypasses the normal dirty flag.
+// Once the index reflects this copy, leave it alone even if the EPUB hasn't opened yet.
+bool LibraryListActivity::hasStalePinnedRecord() {
+  const auto& books = RECENT_BOOKS.getBooks();
+  for (int i = 0; i < pinnedTotal; ++i) {
+    if (!replacedPins[i] || pinnedAscRows[i] == UINT16_MAX) continue;
+    const uint16_t ordinal = index.ordinalForRow(library::SortOrder::RecentAsc, pinnedAscRows[i]);
+    library::ClixRecord row{};
+    if (ordinal == UINT16_MAX || !index.readRecord(ordinal, row)) continue;
+    const auto& path = books[static_cast<size_t>(i)].path;
+    HalFile file;
+    if (!Storage.openFileForRead("LIB", path.c_str(), file)) continue;
+    if (file.size() != row.fileSize || file.modificationTime() != row.modificationTime) return true;
+  }
+  return false;
 }
 
 void LibraryListActivity::refreshOverlap() {
@@ -330,10 +370,9 @@ void LibraryListActivity::showRecentBookOptions(const int entry) {
   std::string title;
   const bool isStoreRow = entry < pinnedCount();
   if (isStoreRow) {
-    const RecentBook* book = storeBook(entry);
+    const RecentBook* book = storeBook(entry, &title);
     if (!book) return;
     path = book->path;
-    title = book->title;
   } else {
     if (!index.isOpen()) return;
     const uint16_t ordinal = index.ordinalForRow(sortOrder, static_cast<uint16_t>(rowFor(entry)));
@@ -383,8 +422,9 @@ void LibraryListActivity::showRecentBookOptions(const int entry) {
 void LibraryListActivity::swipeDelete(const int entry) {
   activeNav().selected = entry + 1;
   if (isRecentSort(sortOrder) && entry < pinnedCount()) {
-    const RecentBook* book = storeBook(entry);
-    if (book) promptDeleteBookByPath(book->path, book->title);
+    std::string title;
+    const RecentBook* book = storeBook(entry, &title);
+    if (book) promptDeleteBookByPath(book->path, title);
   } else {
     promptDeleteBook(entry);
   }
@@ -825,10 +865,8 @@ bool LibraryListActivity::rowTextFor(const int entry, std::string& title, std::s
   author.clear();
   if (fileName) fileName->clear();
   if (entry < pinnedCount()) {
-    const RecentBook* book = storeBook(entry);
+    const RecentBook* book = storeBook(entry, &title, &author);
     if (!book) return false;
-    title = book->title;
-    author = book->author;
     if (fileName) *fileName = book->path;
     return true;
   }

@@ -56,6 +56,7 @@ extern uint8_t _rtc_probe_start[], _rtc_probe_end[], _rtc_force_slow_end[];
 #include "pocket_daily/boot/TrialLease.h"
 #include "pocket_daily/boot/TrialReader.h"
 #include "pocket_daily/clippings/ClippingFile.h"
+#include "pocket_daily/home/FittedCover.h"
 #include "pocket_daily/home/HomeCover.h"
 #include "pocket_daily/home/SyncCoverCache.h"
 #include "pocket_daily/live_studio/DevTrace.h"
@@ -484,7 +485,22 @@ void handleLayoutCover(WebServer& server, const RouteDeps& d) {
   }
   size_t count = 0;
   uint8_t* bytes = firmware_flash::sharedStagingBuffer();
-  if (server.hasArg("mask")) {
+  if (server.hasArg("home") || server.hasArg("fitWidth") || server.hasArg("fitHeight")) {
+    file.close();
+    const String mode = server.arg("home"), w = server.arg("fitWidth"), h = server.arg("fitHeight");
+    uint32_t width = 0, height = 0;
+    if (server.hasArg("mask") || (mode != "info" && mode != "bmp") || (mode == "info" && offset) ||
+        !parseGeneration({w.c_str(), w.length()}, width) || !parseGeneration({h.c_str(), h.length()}, height) ||
+        !Home::FittedCover::validBox(width, height)) {
+      server.send(400, "text/plain", "Invalid Home cover request");
+      return;
+    }
+    count = Home::readFittedCover(path, sizeof(path), width, height, mode == "info", offset, bytes);
+    if (!count) {
+      server.send(409, "text/plain", "Home cover changed");
+      return;
+    }
+  } else if (server.hasArg("mask")) {
     file.close();
     const String mask = server.arg("mask");
     constexpr unsigned slots = Home::SyncCover::slotCount;
@@ -1700,6 +1716,10 @@ void handleCommitUpload(WebServer& server, const RouteDeps& d, const bool queryO
 
   d.stream->noteCommitted(StagedFirmware::isPublishTarget(target.c_str()));
   clearBookCache(target.c_str());
+  // The recent list lives outside the cache. Keep the slot and its path, but
+  // never label a newly published book with the previous book's metadata.
+  if (hadTarget && bookReaderFile({target.c_str(), target.length()}))
+    RECENT_BOOKS.updateBook(target.c_str(), "", "", "");
   if (Articles::isPath(target.c_str())) {
     const auto marker = Articles::donePath(target.c_str());
     if (Storage.exists(marker.c_str()) && !Storage.remove(marker.c_str())) {

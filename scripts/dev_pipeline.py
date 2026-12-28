@@ -107,8 +107,8 @@ def check_ble_continuity(reading, run):
             raise RuntimeError('Bluetooth reading exchange evidence failed for ' + leg)
 
 
-STARTER_COLLECTIONS = ['everyday', 'ko-everyday', 'reading', 'ko-reading', 'focus', 'learning',
-                       'writing', 'ko-english-travel', 'ko-english-work', 'ko-japanese-basics',
+STARTER_COLLECTIONS = ['everyday', 'ko-everyday', 'ja-everyday', 'zh-everyday',
+                       'reading', 'ko-reading', 'focus', 'learning', 'writing', 'ko-english-travel', 'ko-english-work', 'ko-japanese-basics',
                        'ko-japanese-travel', 'ko-review']
 STARTER_PRESETS = [('Home', name) for name in ('quiet', 'daily', 'study', 'vocabulary')] + [
     ('Sleep', name) for name in ('quiet', 'daily', 'study')]
@@ -118,6 +118,9 @@ def check_x4_starters(record, layout_only=False):
     detail = record.get('x4StartersValidation', {})
     cards, collections, presets, captures = [detail.get(key, []) for key in ('cards', 'collections', 'presets', 'captures')]
     names = [c.get('name') for c in captures]
+    groups = [] if layout_only else STARTER_COLLECTIONS
+    card_count = 3 * len(groups)
+    frame_count = card_count + len(groups) + 2 * len(STARTER_PRESETS)
     expected = []
     for collection in collections:
         ids = collection.get('cards', [])
@@ -130,8 +133,8 @@ def check_x4_starters(record, layout_only=False):
     health_names = [c.get('card') for c in cards] + [f'preset-{scope.lower()}-{name}' for scope, name in STARTER_PRESETS]
     if (record.get('device') != 'X4' or detail.get('passed') is not True or detail.get('restored') is not True
             or detail.get('layoutPreviewParity') is not True or detail.get('layoutOnly') is not layout_only
-            or len(cards) != (0 if layout_only else 36) or len({c.get('card') for c in cards}) != (0 if layout_only else 36)
-            or [c.get('id') for c in collections] != ([] if layout_only else STARTER_COLLECTIONS)
+            or len(cards) != card_count or len({c.get('card') for c in cards}) != card_count
+            or [c.get('id') for c in collections] != groups
             or [(p.get('scope'), p.get('id')) for p in presets] != STARTER_PRESETS
             or any(c.get('pixelDifference') != 0 or c.get('readBack') is not True
                    or not isinstance(c.get('applySeconds'), (int, float)) or isinstance(c.get('applySeconds'), bool)
@@ -145,7 +148,7 @@ def check_x4_starters(record, layout_only=False):
                    or p.get('previewUsesReaderData') is not True
                    or p.get('previewPixelDifference') != 0 or p.get('retainedPreviewPixelDifference') != 0
                    or p.get('changeFromPrevious', 0) <= 500 and p.get('id') != 'quiet' for p in presets)
-            or names != expected or len(set(names)) != (14 if layout_only else 62)
+            or names != expected or len(set(names)) != frame_count
             or [item.get('case') for item in health] != health_names
             or any(type(item.get('freeHeap')) is not int or item['freeHeap'] < 16384
                    or type(item.get('uptime')) is not int or item['uptime'] < 0
@@ -229,6 +232,24 @@ def check_x4_continuity_bitmaps(destination, captures):
             raise RuntimeError('X4 continuity capture does not have native 480x800 dimensions')
 
 
+def check_home_dashboard(dashboard, version):
+    # Older app builds only supplied nativeRenderComparisons. New builds
+    # explicitly report whether the reader offers this optional profile.
+    if not isinstance(dashboard, dict):
+        raise RuntimeError('invalid Home dashboard evidence')
+    if dashboard.get('advertised') is False and len(dashboard) == 1:
+        return
+    generation = dashboard.get('generation')
+    retained = dashboard.get('retainedGeneration')
+    if (version < 4 or dashboard.get('advertised') is not True
+            or dashboard.get('rebootPersisted') is not True
+            or type(generation) is not int or not 0 <= generation <= 0xffffffff
+            or type(retained) is not int or retained != generation
+            or any(type(dashboard.get(k)) is not int or dashboard[k] != 0
+                   for k in ('pixelDifferences', 'retainedPixelDifferences'))):
+        raise RuntimeError('missing exact dashboard frames or retained generation after reboot')
+
+
 def check_home_interfaces(detail):
     if not isinstance(detail, dict):
         raise RuntimeError('invalid rich Home evidence')
@@ -238,6 +259,8 @@ def check_home_interfaces(detail):
     layouts = {'readingShelf', 'readingList', 'calendar'}
     if type(version) is not int or not 2 <= version <= 10:
         raise RuntimeError('unknown rich Home capability revision')
+    if 'dashboardReboot' in detail:
+        check_home_dashboard(detail['dashboardReboot'], version)
     # Capability revisions describe layout behavior. The PDLI wire format
     # is negotiated separately and version 6 adds reader clock fields.
     if version >= 3:
@@ -699,6 +722,16 @@ def check_interface_recovery(evidence):
         raise RuntimeError('requested owned inventory recovery was not proved')
 
 
+def check_staged_build(manifest, environment, version, payload):
+    """Bind the frozen developer image to the program build selected by this run."""
+    names = {'Environment': environment, 'Version': version, 'SHA-256': hashlib.sha256(payload).hexdigest()}
+    lines = manifest.decode('utf-8').splitlines()
+    for key, expected in names.items():
+        values = [line.partition(':')[2].strip() for line in lines if line.startswith(key + ':')]
+        if values != [expected]:
+            raise RuntimeError('staged image does not match the requested build: ' + key)
+
+
 def run(args, config, job):
     scope_error = rich_profile_recovery_argument_error(args) or interface_recovery_argument_error(args) or x4_continuity_argument_error(args) or install_only_argument_error(args)
     if scope_error:
@@ -762,7 +795,9 @@ def run(args, config, job):
         job.report['artifact'] = {'version': version, 'bytes': len(payload),
                                   'sha256': hashlib.sha256(payload).hexdigest()}
         if args.build_firmware:
-            shutil.copyfile(ROOT / 'firmware/LATEST_BUILD.txt', job.output / 'LATEST_BUILD.txt')
+            manifest = (ROOT / 'firmware/LATEST_BUILD.txt').read_bytes()
+            check_staged_build(manifest, args.build_firmware, version, payload)
+            (job.output / 'LATEST_BUILD.txt').write_bytes(manifest)
     if (args.standby or getattr(args, 'ble_continuity', False)) and 'ble-standby' not in version:
         raise RuntimeError('standby scenario requires the experimental ble_standby artifact')
     job.report['version'] = version
@@ -923,7 +958,7 @@ def main():
     parser.add_argument('--x4-recover-empty-revision', help='with --x4-starters, restore only a canonical empty revision already identified in prior-run evidence')
     parser.add_argument('--x4-recover-from', help='with --x4-starters, restore originals from a failed X4 app-sandbox recovery directory before retesting')
     parser.add_argument('--x4-sleep', action='store_true', help='actual X4 Home, USB-powered timer deep sleep/wake, exact preview and setting retention')
-    parser.add_argument('--x4-starters', action='store_true', help='physical X4 36 bundled cards, seven presets, preview captures and reboot persistence')
+    parser.add_argument('--x4-starters', action='store_true', help=f'physical X4: {3 * len(STARTER_COLLECTIONS)} bundled cards, seven presets, preview captures and reboot persistence')
     parser.add_argument('--x4-layout-only', action='store_true', help='with --x4-starters, only seven exact connected-preview/preset/reboot checks; no card timing matrix')
     parser.add_argument('--x4-continuity', action='store_true', help='standalone Mac/X4 HTTP reading continuity using the already installed explicit developer artifact')
     parser.add_argument('--x4-settings', action='store_true', help='physical X4 preferences, profile, card preview parity and reboot persistence')

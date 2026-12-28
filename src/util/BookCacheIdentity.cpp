@@ -1,10 +1,13 @@
 #include "BookCacheIdentity.h"
 
+#include <FsHelpers.h>
 #include <HalStorage.h>
 #include <Logging.h>
 
 #include <algorithm>
 #include <cstdint>
+#include <cstdio>
+#include <functional>
 
 namespace BookCacheIdentity {
 namespace {
@@ -45,24 +48,28 @@ bool digestBook(HalFile& file, uint32_t& digest) {
   return digestRange(file, 0, head, digest) && digestRange(file, size - tail, tail, digest);
 }
 
-bool loadRecord(const std::string& cachePath, Record& record) {
-  const std::string path = recordPath(cachePath);
-  if (!Storage.exists(path.c_str())) return false;
-  HalFile file = Storage.open(path.c_str(), O_RDONLY);
+bool loadRecord(const char* path, Record& record) {
+  if (!Storage.exists(path)) return false;
+  HalFile file = Storage.open(path, O_RDONLY);
   return file && file.size() == sizeof(record) && file.read(&record, sizeof(record)) == sizeof(record) &&
          record.magic == MAGIC;
 }
 
-// Fills `current` completely for every result except Same and Unreadable.
-Match compare(const std::string& path, const std::string& cachePath, Record& current) {
+enum class Purpose : uint8_t { Inspect, Refresh };
+
+// Home and Sync only inspect the cache. Avoid sampling an unrecorded book on every redraw.
+Match compare(const std::string& path, const char* source, Record& current, const Purpose purpose) {
+  Record saved;
+  const bool recorded = loadRecord(source, saved);
+  if (purpose == Purpose::Inspect && !recorded) return Match::Unrecorded;
+
   HalFile book = Storage.open(path.c_str(), O_RDONLY);
   if (!book || book.isDirectory()) return Match::Unreadable;
   current.magic = MAGIC;
   current.size = static_cast<uint32_t>(book.size());
   current.modified = book.modificationTime();
 
-  Record saved;
-  const bool recorded = loadRecord(cachePath, saved);
+  if (purpose == Purpose::Inspect && saved.size != current.size) return Match::Replaced;
   if (recorded && saved.size == current.size && saved.modified == current.modified) return Match::Same;
   if (!digestBook(book, current.digest)) return Match::Unreadable;
   if (!recorded) return Match::Unrecorded;
@@ -82,24 +89,35 @@ bool removeCache(const std::string& cachePath) {
 
 bool isReplaced(const std::string& path, const std::string& cachePath) {
   Record current;
-  return compare(path, cachePath, current) == Match::Replaced;
+  return compare(path, recordPath(cachePath).c_str(), current, Purpose::Inspect) == Match::Replaced;
 }
 
-void refresh(const std::string& path, const std::string& cachePath) {
+bool isEpubReplaced(const std::string& path) {
+  if (!FsHelpers::hasEpubExtension(path)) return false;
+  // Match Epub's device cache path without putting an Epub or a new string on the paint path.
+  char source[64];
+  snprintf(source, sizeof(source), "/.crosspoint/epub_%zu/source.bin", std::hash<std::string>{}(path));
   Record current;
-  const Match match = compare(path, cachePath, current);
-  if (match == Match::Same || match == Match::Unreadable) return;
+  return compare(path, source, current, Purpose::Inspect) == Match::Replaced;
+}
+
+bool refresh(const std::string& path, const std::string& cachePath) {
+  Record current;
+  const auto source = recordPath(cachePath);
+  const Match match = compare(path, source.c_str(), current, Purpose::Refresh);
+  if (match == Match::Same || match == Match::Unreadable) return false;
   if (match == Match::Replaced) {
     if (!removeCache(cachePath)) {
       LOG_ERR("BKID", "Could not remove the cache of a replaced book: %s", cachePath.c_str());
-      return;  // The old record stays, so the next open tries again.
+      return false;  // The old record stays, so the next open tries again.
     }
     LOG_INF("BKID", "Book was replaced; rebuilding its cache");
   }
   if (!Storage.exists(cachePath.c_str())) Storage.mkdir(cachePath.c_str());
-  HalFile file = Storage.open(recordPath(cachePath).c_str(), O_WRITE | O_CREAT | O_TRUNC);
+  HalFile file = Storage.open(source.c_str(), O_WRITE | O_CREAT | O_TRUNC);
   if (!file || file.write(&current, sizeof(current)) != sizeof(current))
     LOG_ERR("BKID", "Could not record the book for %s", cachePath.c_str());
+  return match == Match::Replaced;
 }
 
 }  // namespace BookCacheIdentity

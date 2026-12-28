@@ -169,6 +169,41 @@ mask only for the same key, BMP size, CRC and fitted dimensions in Sync.
 Ordinary Home and sleep renders still use their own BMPs. A missing mask keeps
 the previous BMP or title fallback. A changed file invalidates this refresh.
 
+For Sync Brief, pass `PDUI_SLEEP_FULL_SCREEN_COVER` to
+`pdui_render_reader_brief` when the reader advertises
+`fullScreenSleepCover` at revision 1 or higher. The separate
+`PDUI_SLEEP_BOOK_COVER` flag follows the setting. On these readers, turning
+off the full-screen cover in a reading-only layout keeps a small cover
+beside the reading progress. Multi-section layouts still honor the
+cover setting for inline art. Only the retained sleep image uses the
+wake cue and panel-fill options. Sync keeps the return hint.
+
+A reader with `homeCoverFits: 1` can supply the exact cached BMP used by ordinary
+Home. The converter resizes the source image before dithering. Resizing a
+dithered full-panel image again can change many pixels. Bind the snapshot,
+reader identity, saved profile generation and cover descriptors before measuring
+the layout. Render that Home once and read `pdui_get_home_cover_box` for each
+slot. Slot 0 is the open book and slots 1–4 correspond to `book=0..3`.
+Skip boxes with zero width or height. The box excludes the border. A 352 × 531
+box can contain a centered 352 × 528 bitmap.
+
+Send the same device ID, book selection, key and panel size to `layout-cover`
+with `home=info&fitWidth=W&fitHeight=H&offset=0`. Both dimensions must be
+1–2048. Omit `mask`. The reader resolves the current panel, then looks for an
+existing `fit2_WxH.bmp` in that book's cache. It never converts a book over HTTP.
+One zero byte means no fit is available. Otherwise the 28-byte header holds
+seven little-endian 32-bit values in order — panel key, panel byte count, panel
+CRC32, box width, box height, BMP byte count and BMP CRC32. Read `home=bmp` at
+successive offsets, up to 4096 bytes per request and 131072 bytes in total.
+Check all header fields and the complete BMP before reusing a cached record.
+Discard the refresh on a change or a short file.
+
+Use `pdui_set_home_cover` with the header followed by the top-down monochrome
+BMP. Pass null and zero for unused slots. Only ordinary Home uses a matching
+asset and box. Other sizes and older readers retain the panel fallback. Sync
+uses its own masks and sleep retains its full-panel cover. Editing an unsaved
+proposal never requests a new conversion or another file.
+
 Additive ABI 1 calls expose each descriptor and copy bounded cover assets into
 the host context. Set all four slots for each new snapshot, clearing unused
 slots with null/zero. Both Sync and ordinary Home renders validate the schema 5
@@ -180,6 +215,10 @@ int32_t pdui_get_recent_cover_info(const uint8_t *snapshot, size_t snapshot_size
 int32_t pdui_set_recent_cover(pdui_context *context, uint32_t index,
                             const uint8_t *bytes, size_t size);
 int32_t pdui_set_home_selection(pdui_context *context, uint32_t row, uint32_t date);
+int32_t pdui_get_home_cover_box(const pdui_context *context, uint32_t slot,
+                                uint32_t *width, uint32_t *height);
+int32_t pdui_set_home_cover(pdui_context *context, uint32_t slot,
+                            const uint8_t *bytes, size_t size);
 ```
 
 `row` indexes the expanded Home rows, including each selected book. `date` is

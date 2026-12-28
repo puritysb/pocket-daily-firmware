@@ -1,5 +1,6 @@
 #pragma once
 #include "HostHome.h"
+#include "pocket_daily/home/FittedCover.h"
 #include "pocket_daily/home/SyncCoverCache.h"
 #include "pocket_daily/preview/LayoutInputs.h"
 namespace PocketUIHost {
@@ -9,7 +10,13 @@ struct SyncCoverImage {
   PocketDaily::Home::SyncCover::Mask mask;
   std::vector<uint8_t> rows;
 };
+struct HomeCoverImage {
+  PocketDaily::Home::FittedCover record{};
+  std::vector<uint8_t> bmp;
+  uint32_t width = 0, height = 0;
+};
 struct RecentCovers {
+  HomeCoverImage* home = nullptr;
   const uint8_t* bytes[4]{};
   size_t sizes[4]{};
   const std::vector<SyncCoverImage>* sync = nullptr;

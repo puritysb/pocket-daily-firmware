@@ -39,7 +39,8 @@ void rollGlanceToToday(PocketDaily::AppGlance::Snapshot& snapshot, time_t now);
 
 // The open book's Home/Brief text: title and author from RECENT_BOOKS (the
 // file name when there is no title) and the whole-book percent from the
-// seventh byte of its progress.bin (-1 when absent). No allocation.
+// seventh byte of its progress.bin (-1 when absent). Show a replaced EPUB by
+// name until it opens. Do not reuse the previous book's metadata or cover.
 using OpenBook = BookSummary;
 inline constexpr size_t RECENT_PATH_BYTES = 256;
 // Resolves the cache template to a bounded existing full cover or themed thumbnail.
@@ -48,11 +49,11 @@ uint8_t readRecentBookEntries(const RecentBook* (&entries)[RECENT_CAP]);
 // Reads bounded metadata only; optional paths stay exact or the entry is omitted.
 uint8_t readRecentBooks(BookSummary (&books)[RECENT_CAP], char (*paths)[RECENT_PATH_BYTES] = nullptr,
                         char (*covers)[RECENT_PATH_BYTES] = nullptr);
-// Fills `out` (cleared first); returns the RECENT_BOOKS entry, or nullptr.
 // The book Continue Reading resumes: the open book, otherwise the most recent
 // book still on the card (what stock Home shows first). Empty when none.
 std::string continueReadingPath();
 const std::string* resolvePreviewBook(uint32_t key);
+// Returns the current metadata, or nullptr even for a valid path if it was replaced.
 const RecentBook* readOpenBook(OpenBook& out);
 
 // Draws the PBM image of one of the active companion cards fitted into the box

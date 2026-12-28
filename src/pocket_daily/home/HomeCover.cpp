@@ -11,6 +11,7 @@
 
 #include "components/UITheme.h"
 #include "pocket_daily/ContentChecksum.h"
+#include "pocket_daily/home/FittedCover.h"
 #include "pocket_daily/home/HomeInputs.h"
 namespace PocketDaily::Home {
 bool openBookCoverPath(char* path, size_t capacity) {
@@ -38,6 +39,35 @@ bool coverMetadataForPath(const char* path, uint32_t& key, uint32_t& size, uint3
   size = length;
   crc = ~sum;
   return key != 0;
+}
+// The HTTP reader owns one shared staging buffer. Recheck the source key
+// and length in the route and resolve the same local slot on every chunk.
+size_t readFittedCover(char* path, size_t capacity, uint32_t width, uint32_t height, bool info, uint32_t offset,
+                       uint8_t* out) {
+  if (!FittedCover::validBox(width, height) || (info && offset)) return 0;
+  FittedCover record{};
+  if (info && !coverMetadataForPath(path, record.key, record.panelBytes, record.panelCrc)) return 0;
+  out[0] = 0;
+  if (!FittedCover::select(path, capacity, width, height)) return info ? 1 : 0;
+  auto file = Storage.open(path);
+  if (!file) return info ? 1 : 0;
+  const uint32_t size = file.size();
+  if (!size || size > 131072) return 0;
+  if (info) {
+    uint8_t header[34];
+    if (file.read(header, sizeof(header)) != sizeof(header) || !FittedCover::complete(header, size, width, height))
+      return 0;
+    file.close();
+    uint32_t unusedKey = 0;
+    if (!coverMetadataForPath(path, unusedKey, record.bytes, record.crc) || record.bytes != size) return 0;
+    record.width = width;
+    record.height = height;
+    memcpy(out, &record, sizeof(record));
+    return sizeof(record);
+  }
+  if (offset >= size || !file.seek(offset)) return 0;
+  const size_t count = std::min<size_t>(4096, size - offset);
+  return file.read(out, count) == static_cast<int>(count) ? count : 0;
 }
 bool recentBookCoverPath(unsigned index, char* path, size_t capacity) {
   if (capacity) path[0] = 0;

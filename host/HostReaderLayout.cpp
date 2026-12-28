@@ -44,26 +44,48 @@ bool drawSyncCover(const DrawContext& context, GfxRenderer& r, const Preview::La
   return false;
 }
 
+// The reader converts a source JPEG/PNG directly at the final Home size.
+// Only that exact cached BMP can replace the already quantized panel image.
+bool drawBitmapCover(DrawContext& d, GfxRenderer& r, unsigned slot, const Preview::LayoutInputs::Cover& asset,
+                     const uint8_t* data, size_t size, int x, int y, int w, int h) {
+  if (!size) return false;
+  bool fitted = false;
+  if (d.recent && d.recent->home) {
+    auto& image = d.recent->home[slot];
+    image.width = w - 4;
+    image.height = h - 4;
+    const auto& fit = image.record;
+    if (!image.bmp.empty() && fit.key == asset.key && fit.panelBytes == asset.size && fit.panelCrc == asset.crc &&
+        fit.width == image.width && fit.height == image.height) {
+      data = image.bmp.data();
+      size = image.bmp.size();
+      fitted = true;
+    }
+  }
+  HalFile file({data, size});
+  Bitmap bitmap(file);
+  if (bitmap.parseHeaders() != BmpReaderError::Ok || bitmap.getWidth() <= 0 || bitmap.getHeight() <= 0 ||
+      bitmap.getWidth() > 2048 || bitmap.getHeight() > 2048) {
+    d.failed = true;
+    return false;
+  }
+  const float scale = fitted ? 1.0f : std::min(float(w - 4) / bitmap.getWidth(), float(h - 4) / bitmap.getHeight());
+  const int dw = std::max(1, int(bitmap.getWidth() * scale)), dh = std::max(1, int(bitmap.getHeight() * scale));
+  const int ax = x + (w - dw) / 2, ay = y + (h - dh) / 2;
+  if (!r.drawBitmap(bitmap, ax, ay, dw, dh, 0, 0, true)) {
+    d.failed = true;
+    return false;
+  }
+  if (!slot) r.drawRect(ax, ay, dw, dh, 2, true);
+  return true;
+}
+
 bool fitCover(void* value, GfxRenderer& r, int x, int y, int w, int h) {
   if (w <= 12 || h <= 18) return false;
   auto& d = *static_cast<DrawContext*>(value);
-  if (drawSyncCover(d, r, {d.inputs.coverKey, d.inputs.coverSize, d.inputs.coverCrc}, x, y, w, h)) return true;
-  if (d.coverSize) {
-    HalFile file({d.cover, d.coverSize});
-    Bitmap bitmap(file);
-    if (bitmap.parseHeaders() != BmpReaderError::Ok || bitmap.getWidth() <= 0 || bitmap.getHeight() <= 0 ||
-        bitmap.getWidth() > 2048 || bitmap.getHeight() > 2048) {
-      d.failed = true;
-      return false;
-    }
-    const float scale = std::min(float(w - 4) / bitmap.getWidth(), float(h - 4) / bitmap.getHeight());
-    const int dw = std::max(1, int(bitmap.getWidth() * scale)), dh = std::max(1, int(bitmap.getHeight() * scale));
-    const int ax = x + (w - dw) / 2, ay = y + (h - dh) / 2;
-    r.drawBitmap(bitmap, ax, ay, dw, dh, 0, 0, true);
-    r.drawRect(ax, ay, dw, dh, 2, true);
-    return true;
-  }
-  return false;  // the shared renderer draws the title card
+  const Preview::LayoutInputs::Cover asset{d.inputs.coverKey, d.inputs.coverSize, d.inputs.coverCrc};
+  if (drawSyncCover(d, r, asset, x, y, w, h)) return true;
+  return drawBitmapCover(d, r, 0, asset, d.cover, d.coverSize, x, y, w, h);
 }
 }  // namespace
 
@@ -125,17 +147,8 @@ bool renderReaderLayout(GfxRenderer& renderer, const PocketDaily::Preview::Layou
     auto& d = *static_cast<DrawContext*>(value);
     if (!d.recent || index >= 4 || !d.recent->sizes[index] || w <= 4 || h <= 4) return false;
     if (drawSyncCover(d, r, d.inputs.recentCovers[index], x, y, w, h)) return true;
-    HalFile file({d.recent->bytes[index], d.recent->sizes[index]});
-    Bitmap bitmap(file);
-    if (bitmap.parseHeaders() != BmpReaderError::Ok || bitmap.getWidth() <= 0 || bitmap.getHeight() <= 0 ||
-        bitmap.getWidth() > 2048 || bitmap.getHeight() > 2048) {
-      d.failed = true;
-      return false;
-    }
-    const float scale = std::min(float(w - 4) / bitmap.getWidth(), float(h - 4) / bitmap.getHeight());
-    const int dw = std::max(1, int(bitmap.getWidth() * scale)), dh = std::max(1, int(bitmap.getHeight() * scale));
-    r.drawBitmap(bitmap, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh, 0, 0, true);
-    return true;
+    return drawBitmapCover(d, r, index + 1, d.inputs.recentCovers[index], d.recent->bytes[index],
+                           d.recent->sizes[index], x, y, w, h);
   };
   env.drawCardImage = [](void* value, GfxRenderer& r, const char* id, int x, int y, int w, int h) {
     auto& d = *static_cast<DrawContext*>(value);
@@ -148,7 +161,8 @@ bool renderReaderLayout(GfxRenderer& renderer, const PocketDaily::Preview::Layou
     Home::BriefView view;
     view.isSleep = true;
     if (actual && wakeIndicator) view.contentTopInset = PowerWakeCue::portraitContentTop(wakeCue);
-    view.fullScreenCover = actual && fullScreenCover;
+    // Sync uses the same reading-progress layout, with its own status line and cached mask.
+    view.fullScreenCover = fullScreenCover;
     view.sleepCover = sleepCover;
     view.glance = &in.glance.glance;
     view.reading = reading;

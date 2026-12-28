@@ -16,6 +16,16 @@ matrix and `scripts/verify_reader_interface.py` aggregate entry point. This flag
 does not imply `--flash`, and no normal app or reader menu input is needed during
 the run after the initial enrollment/permissions prerequisites are met.
 
+On macOS the run checks native Home layouts on readers with a shelf and
+dated agenda. A reader that advertises `readingDashboard` and Home interface
+revision 4 or later gets one additional reboot after the shelf check. The
+app checks the saved profile and generation, then presents it without a
+second save. Both full frames, including the clock, must match their own
+live inputs. The two clock readings may differ across the reboot. The
+`dashboardReboot` receipt records both differences and generations or
+explicitly marks the layout unavailable. The runner still reads old reports
+without this field.
+
 ## First setup
 
 Use a development firmware with the existing remote-flash endpoint. Connect the
@@ -133,6 +143,12 @@ isolated `ble_standby` SDK. `--checks` runs the full firmware host suite, pipeli
 upload and route tests, strict pinned cppcheck and default firmware build.
 `--build-firmware` includes these gates. Run `./bin/clang-format-fix` and inspect
 the diff before a C++ iteration; the pipeline does not rewrite source formatting.
+
+A C3 program build also selects the SD copy on a cache hit. Check the
+environment, version and SHA-256 in `firmware/LATEST_BUILD.txt` against
+`firmware/update.bin`. When `--build-firmware` is set, the runner compares
+all three with the frozen candidate before any upload. A mismatch stops the
+run. S3 images stay in their board-specific output directories.
 
 To use an already built artifact:
 
@@ -312,7 +328,7 @@ latch power-off, physical power-button wake and optical panel quality remain
 separate physical checks. The X3 screen suite below remains X3-specific.
 
 `run --app <checkout> --screen-suite` runs the companion-owned physical X3
-Home/Brief/card/EPUB/sleep tests (13 captures), exports BMP/PNG evidence through XCTest attachments with hashes,
+Home/Brief/card/EPUB/sleep tests (15 captures), exports BMP/PNG evidence through XCTest attachments with hashes,
 and runs the app-owned local Vision OCR checks. The runner does not read the app's
 sandbox directory. Missing/ambiguous attachments, hash mismatches or failed text/
 layout anchors fail the run. This is distinct from
@@ -477,8 +493,11 @@ bound changes an SD-size check, not parser allocation or production behavior.
 Native captures retain the user's reading orientation. The Mac runs offline OCR
 with explicit quarter-turn orientations and tests each independently against the
 exact source prefix; it does not concatenate candidates or accept approximate
-text. Sleep verification also requires zero body-pixel difference between the
-selected Brief and the actual deep-sleep frame (power/wake header/footer excluded).
+text. On X3 the companion renders the selected Brief from the verified
+Sync inputs again, this time with the actual sleep layout and wake cue. The
+body must match that rendering and stay unchanged as the reader wakes.
+The full sleep frame must also match its own captured inputs. Sync uses
+a different top inset on interface revision 7.
 Omit `--standby` for a short run; `--screen-suite` still performs its bounded timer
 sleep and automatic network return.
 
@@ -624,10 +643,12 @@ validator refuses to treat that reduced run as four-rotation acceptance.
 ### Bundled card and preset acceptance on X4
 
 `--x4-starters --app <checkout> --config build/dev-pipeline-x4.json` runs the
-app's real catalog: 36 card pixel comparisons, 12 three-card collection reboots
-and seven Home/Sleep preset reboots. It rejects missing or mismatched cases,
-restoration failures and stale captures, and exports/hash-checks 62 native
-480×800 PNGs. The app's 36 card previews and 14 connected layout previews are
+app's full catalog with 42 card pixel comparisons, 14 three-card collection
+reboots and seven Home/Sleep preset reboots. The first four groups are the
+English, Korean, Japanese and Simplified Chinese everyday sets. The runner
+requires the same order as the app and rejects incomplete older reports.
+It checks restoration and hashes 70 native 480×800 PNGs against the export.
+The app's 42 card previews and 14 connected layout previews are
 XCTest attachments. Home and Sync Brief must use verified reader snapshot
 inputs and match the complete device frame before and after each reboot;
 sample data cannot pass. Each card records shipping Apply/read-back/presentation

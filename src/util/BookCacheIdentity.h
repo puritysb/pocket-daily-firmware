@@ -11,8 +11,12 @@ namespace BookCacheIdentity {
 // Reads only. A cache without a record is trusted: older firmware never wrote one.
 bool isReplaced(const std::string& path, const std::string& cachePath);
 
+// Read-only check for a device EPUB before the reader has opened it. Other formats return false.
+bool isEpubReplaced(const std::string& path);
+
 // Call before opening a book. Removes the cache of a replaced book, then records the
 // current one. The same book copied again, with only a new date, keeps its cache.
-void refresh(const std::string& path, const std::string& cachePath);
+// Returns true only when this call discarded a previous book's cache.
+bool refresh(const std::string& path, const std::string& cachePath);
 
 }  // namespace BookCacheIdentity

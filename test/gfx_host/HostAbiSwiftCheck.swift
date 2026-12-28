@@ -14,6 +14,9 @@ let created = font.withUnsafeBytes { bytes in
 precondition(created == PDUI_OK && context != nil)
 defer { pdui_destroy(context) }
 precondition(pdui_abi_version() == 1)
+var fitWidth: UInt32 = 0, fitHeight: UInt32 = 0
+precondition(pdui_set_home_cover(context, 0, nil, 0) == PDUI_OK)
+precondition(pdui_get_home_cover_box(context, 0, &fitWidth, &fitHeight) == PDUI_NO_FRAME)
 
 func setText<T>(_ text: String, _ field: inout T) {
     let bytes = Array(text.utf8) + [0]

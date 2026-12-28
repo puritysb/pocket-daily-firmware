@@ -184,7 +184,8 @@ class LibraryListActivity final : public UiTabListActivity {
   int pinnedCount() const;
   // Setting: the Recent tab lists opened books only.
   bool openedOnly() const;
-  const RecentBook* storeBook(int entry) const;
+  const RecentBook* storeBook(int entry, std::string* title = nullptr, std::string* author = nullptr) const;
+  bool hasStalePinnedRecord();
   // Re-match the store against the index (chunked scan). Call whenever the
   // index or the store changes.
   void resolvePinned();
@@ -234,6 +235,8 @@ class LibraryListActivity final : public UiTabListActivity {
   // ascending, so unpinned entries map to sort rows with a <=10-step walk.
   uint16_t pinnedAscRows[RecentBooksStore::MAX_RECENT_BOOKS] = {};
   uint16_t overlapRows[RecentBooksStore::MAX_RECENT_BOOKS] = {};
+  // One read per pin at entry, never per repaint. Indexed in store order, even on ascending lists.
+  bool replacedPins[RecentBooksStore::MAX_RECENT_BOOKS] = {};
   uint8_t pinnedTotal = 0;
   uint8_t overlapCount = 0;
 

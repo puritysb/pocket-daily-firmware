@@ -1,5 +1,6 @@
 """Prove that Sync draws the final box from gray rows on isolated simulator cards."""
 from contextlib import ExitStack
+import io
 import json
 import os
 from pathlib import Path
@@ -9,11 +10,13 @@ import struct
 import subprocess
 import tempfile
 import time
+import zipfile
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 from build import FW, MODELS
 from check_cover_sizes import chart, epub
+from check_home_widgets import replay
 
 
 def free_port():
@@ -27,6 +30,108 @@ def free_port():
         except OSError:
             continue
     raise RuntimeError("No free simulator ports")
+
+
+def save_position(path, cache):
+    original = path.read_bytes()
+    stamp = int(path.stat().st_mtime)
+    progress = cache / "progress.bin"
+    record = cache / "source.bin"
+    assert not record.exists() and not progress.exists()
+    progress.write_bytes(bytes([2, 0, 3, 0, 50, 0, 73]))
+    digest = 2166136261
+    for byte in original[:4096] + original[max(4096, len(original) - 65536):]:
+        digest = ((digest ^ byte) * 16777619) & 0xffffffff
+    record.write_bytes(struct.pack("<4I", 0x31494250, len(original), stamp, digest))
+    return progress, record
+
+
+def replace_epub(path):
+    original = path.read_bytes()
+    with zipfile.ZipFile(io.BytesIO(original)) as src, zipfile.ZipFile(path, "w") as dst:
+        for info in src.infolist():
+            data = src.read(info)
+            if info.filename in ("book.opf", "book.xhtml"):
+                data = data.replace(b"Chart", b"Second book")
+            dst.writestr(info, data)
+    assert path.stat().st_size != len(original)
+
+
+def check_recent_replacement(root, binary, cache_name):
+    # Same book on a fresh card and a card with a stale index must look alike,
+    # including the title in the delete prompt. Do not confirm deletion.
+    frames = []
+    for stale in (False, True):
+        folder = root / ("old" if stale else "fresh")
+        sd = folder / "sd"
+        meta = sd / ".crosspoint"
+        cache = meta / cache_name
+        cache.mkdir(parents=True)
+        path = sd / "chart.epub"
+        epub(path, chart(), "png")
+        settings = dict(startupApp=1, libraryView=1, libraryUseMetadata=1, clickSleepDefaults=1, longPressMenuOrder=1)
+        (meta / "settings.json").write_text(json.dumps(settings))
+        book = dict(path="/chart.epub", title="Obsolete guide" if stale else "chart.epub",
+                    author="Previous Writer" if stale else "", coverBmpPath="")
+        recent = meta / "recent.json"
+        recent.write_text(json.dumps(dict(books=[book])))
+        if stale:
+            replay(folder, binary, ["LEFT", "SHOT:original.bmp"])
+            assert b"Chart" in (meta / "library.idx").read_bytes()
+            saved = save_position(path, cache)
+        else:
+            saved = ()
+        before = {p: p.read_bytes() for p in (recent, *saved)}
+        replace_epub(path)
+        new_book = path.read_bytes()
+        replay(folder, binary, ["LEFT", "SHOT:list.bmp", "DOWN", "ENTER:1250", "SHOT:hold.bmp",
+                                "SHOT:hold.bmp", "SHOT:hold.bmp", "SHOT:menu.bmp", "DOWN", "DOWN",
+                                "ENTER", "SHOT:delete.bmp"])
+        log = (folder / "run.log").read_text()
+        assert "Entering activity: Confirmation" in log
+        assert path.read_bytes() == new_book and all(p.read_bytes() == data for p, data in before.items())
+        frames.append([(folder / name).read_bytes() for name in ("list.bmp", "delete.bmp")])
+        assert b"Second book" in (meta / "library.idx").read_bytes()
+        if stale:
+            # The old source record stays until the book opens. It must not force
+            # a second index rebuild on the next visit.
+            index = meta / "library.idx"
+            stamp = index.stat().st_mtime_ns
+            replay(folder, binary, ["LEFT", "SHOT:again.bmp"])
+            assert index.stat().st_mtime_ns == stamp
+            assert (folder / "again.bmp").read_bytes() == frames[-1][0]
+    assert frames[0] == frames[1], "Stale title, author, duplicate row or delete prompt"
+    print("x4 Recent list and deletion label passed", flush=True)
+
+
+def check_book_replacement(path, source, api, paint):
+    # Swap the EPUB in place, bypassing the companion's cache eviction.
+    original = path.read_bytes()
+    stamp = int(path.stat().st_mtime)
+    progress, record = save_position(path, source.parent)
+    saved = {p: p.read_bytes() for p in (progress, record, source)}
+    old = b"\x05\x00Chart\x02\x00QA"
+    missing = b"\x0a\x00chart.epub\x00\x00\xff\x01"
+
+    def snapshot():
+        return api("layout-inputs", schema=5, maxSchema=6)
+
+    try:
+        before = snapshot()
+        assert before.count(old) == 2, before.count(old)
+        replace_epub(path)
+        replaced = snapshot()
+        assert old not in replaced and replaced.count(missing) == 2, (replaced.count(old), replaced.count(missing))
+        assert paint("readingShelf")[0] == (0, 0)
+        assert paint("reading", surface="brief")[0] == (0, 0)
+        assert all(p.read_bytes() == value for p, value in saved.items())
+        assert before.count(old + b"\x49\x01") == 2
+    finally:
+        path.write_bytes(original)
+        os.utime(path, (stamp, stamp))
+        progress.unlink()
+        record.unlink()
+    assert snapshot().count(old) == 2
 
 
 def check(folder, model):
@@ -50,6 +155,10 @@ def check(folder, model):
         data = None if body is None else json.dumps(body).encode()
         request = Request(f"http://127.0.0.1:{port}" + path, data, {"Content-Type": "application/json"})
         with urlopen(request, timeout=10) as response:
+            if name == "layout-inputs":
+                data = response.read(8193)
+                assert 0 < len(data) <= 8192 and data.startswith(b"PDLI")
+                return data
             result = json.load(response)
             assert result.get("deviceID", identity) == identity
             return result
@@ -112,6 +221,7 @@ def check(folder, model):
             cover, preview = paint("reading", surface="brief")
             assert cover[1] > big[1] and cover[1] > 600, (model, cover)
             assert paint("reading", hit=True, surface="brief") == (cover, preview)
+            check_book_replacement(sd / "chart.epub", source, api, paint)
             source.write_bytes(data[:20])
             assert paint("readingShelf")[0] == (0, 0)
             print(model, big, small, "passed", flush=True)
@@ -122,6 +232,9 @@ def check(folder, model):
             except subprocess.TimeoutExpired:
                 proc.kill()
                 proc.wait()
+
+    if model == "x4":
+        check_recent_replacement(folder / "library", FW / ".pio/build" / target / "program", source.parent.name)
 
 
 if __name__ == "__main__":

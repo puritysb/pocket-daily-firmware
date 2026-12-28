@@ -16,6 +16,7 @@
 #include "fontIds.h"
 #include "host/HostHome.h"
 #include "pocket_daily/ContentChecksum.h"
+#include "pocket_daily/home/FittedCover.h"
 #include "pocket_daily/home/GlanceFormat.h"
 #include "pocket_daily/home/SyncCoverCache.h"
 #include "pocket_daily/preview/LayoutInputs.h"
@@ -506,6 +507,131 @@ TEST(LayoutInputs, DeviceSchemaAndAsleepWakeAreDistinctFromSync) {
   EXPECT_EQ(Preview::encodeLayoutInputs(in, nullptr, Preview::MAX_BYTES), 0u);
 }
 
+TEST(LayoutInputs, SyncBriefUsesTheAdvertisedReadingProgressLayoutAndKeepsItsOwnStatus) {
+  Context c;
+  auto in = sample();
+  in.schema = 2;
+  strcpy(in.labels[20], "Sleeping");
+  strcpy(in.labels[21], "WAKE");
+  const auto bytes = encode(in);
+  ASSERT_EQ(pdui_set_interface_revision(c.value, 7), PDUI_OK);
+  auto p = profile();
+  p.sleep_count = 1;
+  const auto sync = [&](uint32_t options) {
+    return pdui_render_reader_brief(c.value, &p, bytes.data(), bytes.size(), "", options);
+  };
+  ASSERT_EQ(sync(0), PDUI_OK);
+  const auto compact = c.pixels();
+  ASSERT_EQ(sync(PDUI_SLEEP_BOOK_COVER), PDUI_OK);
+  const auto progress = c.pixels();
+  EXPECT_NE(compact, progress);
+  ASSERT_EQ(sync(PDUI_SLEEP_FULL_SCREEN_COVER), PDUI_OK);
+  EXPECT_EQ(c.pixels(), progress);
+  ASSERT_EQ(sync(PDUI_SLEEP_FULL_SCREEN_COVER | PDUI_SLEEP_BOOK_COVER), PDUI_OK);
+  EXPECT_EQ(c.pixels(), progress);  // No matching full-size Sync mask.
+  ASSERT_EQ(pdui_render_reader_device(c.value, &p, bytes.data(), bytes.size(), "", 1, PDUI_SLEEP_FULL_SCREEN_COVER,
+                                      nullptr, 0),
+            PDUI_OK);
+  EXPECT_NE(c.pixels(), progress);
+  p.sleep_count = 2;
+  ASSERT_EQ(sync(0), PDUI_OK);
+  const auto multiple = c.pixels();
+  ASSERT_EQ(sync(PDUI_SLEEP_FULL_SCREEN_COVER), PDUI_OK);
+  EXPECT_EQ(c.pixels(), multiple);
+  for (uint32_t bit : {PDUI_SLEEP_WAKE_INDICATOR, PDUI_COVER_FILL_AND_BATTERY, PDUI_COVER_WHOLE}) {
+    EXPECT_EQ(sync(PDUI_SLEEP_FULL_SCREEN_COVER | bit), PDUI_INVALID_ARGUMENT);
+    pdui_frame_info frame{};
+    EXPECT_EQ(pdui_get_frame_info(c.value, &frame), PDUI_NO_FRAME);
+  }
+}
+
+TEST(LayoutInputs, FittedCoverSelectionUsesOnlyTheExistingPanelDirectory) {
+  char panel[96] = "/.crosspoint/epub_123/fit2_528x792.bmp";
+  EXPECT_FALSE(Home::FittedCover::select(panel, sizeof(panel), 0, 528));
+  EXPECT_FALSE(Home::FittedCover::select(panel, sizeof(panel), 352, 2049));
+  EXPECT_FALSE(Home::FittedCover::select(panel, 8, 352, 528));
+  ASSERT_TRUE(Home::FittedCover::select(panel, sizeof(panel), 352, 528));
+  EXPECT_STREQ(panel, "/.crosspoint/epub_123/fit2_352x528.bmp");
+  char thumbnail[96] = "/.crosspoint/epub_123/thumb_576.bmp";
+  EXPECT_FALSE(Home::FittedCover::select(thumbnail, sizeof(thumbnail), 352, 528));
+  EXPECT_STREQ(thumbnail, "/.crosspoint/epub_123/thumb_576.bmp");
+}
+
+std::vector<uint8_t> homeRecord(const Preview::LayoutInputs::Cover& panel, uint32_t width, uint32_t height) {
+  Home::FittedCover fit{panel.key, panel.size, panel.crc, width, height, 62 + ((width + 31) / 32) * 4 * height, 0};
+  std::vector<uint8_t> record(sizeof(fit) + fit.bytes);
+  auto* bmp = record.data() + sizeof(fit);
+  const auto put = [&](size_t at, uint32_t value) {
+    for (unsigned i = 0; i < 4; ++i) bmp[at + i] = value >> (i * 8);
+  };
+  bmp[0] = 'B';
+  bmp[1] = 'M';
+  put(2, fit.bytes);
+  put(10, 62);
+  put(14, 40);
+  put(18, width);
+  put(22, 0u - height);
+  bmp[26] = 1;
+  bmp[28] = 1;
+  put(34, fit.bytes - 62);
+  put(46, 2);
+  bmp[58] = bmp[59] = bmp[60] = 255;
+  fit.crc = ~Content::contentCrcUpdate(UINT32_MAX, bmp, fit.bytes);
+  memcpy(record.data(), &fit, sizeof(fit));
+  return record;
+}
+
+TEST(LayoutInputs, HomeFitRequiresMatchingBookAndBoxAndCannotLeakIntoSyncOrSleep) {
+  Context c;
+  auto in = sample();
+  in.schema = 2;
+  const auto p = profile();
+  auto source = homeRecord({1, 1, 1}, 32, 32);
+  const auto* bmp = source.data() + sizeof(Home::FittedCover);
+  in.coverSize = source.size() - sizeof(Home::FittedCover);
+  std::fill(source.begin() + sizeof(Home::FittedCover) + 62, source.end(), 255);
+  in.coverKey = 42;
+  in.coverCrc = ~Content::contentCrcUpdate(UINT32_MAX, bmp, in.coverSize);
+  const auto bytes = encode(in);
+  auto actual = [&](unsigned surface) {
+    EXPECT_EQ(pdui_render_reader_device(c.value, &p, bytes.data(), bytes.size(), "", surface, PDUI_SLEEP_BOOK_COVER,
+                                        bmp, in.coverSize),
+              PDUI_OK);
+    return c.pixels();
+  };
+  const auto sync = render(c, in);
+  const auto sleep = actual(1);
+  const auto panel = actual(0);
+  uint32_t width = 0, height = 0;
+  ASSERT_EQ(pdui_get_home_cover_box(c.value, 0, &width, &height), PDUI_OK);
+  ASSERT_GT(width, 0u);
+  ASSERT_GT(height, 0u);
+  const Preview::LayoutInputs::Cover asset{in.coverKey, in.coverSize, in.coverCrc};
+  auto record = homeRecord(asset, width, height);
+  ASSERT_EQ(pdui_set_home_cover(c.value, 0, record.data(), record.size()), PDUI_OK);
+  EXPECT_NE(actual(0), panel);
+  EXPECT_EQ(actual(1), sleep);
+  EXPECT_EQ(render(c, in), sync);
+  uint32_t w = 1, h = 1;
+  EXPECT_EQ(pdui_get_home_cover_box(c.value, 0, &w, &h), PDUI_OK);
+  EXPECT_EQ(w | h, 0u);
+  EXPECT_EQ(pdui_get_home_cover_box(c.value, 5, &w, &h), PDUI_INVALID_ARGUMENT);
+  for (const auto offset : {0, 4, 8, 12, 16}) {
+    auto stale = record;
+    stale[offset] += 1;
+    ASSERT_EQ(pdui_set_home_cover(c.value, 0, stale.data(), stale.size()), PDUI_OK);
+    EXPECT_EQ(actual(0), panel);
+  }
+  EXPECT_EQ(pdui_set_home_cover(c.value, 5, record.data(), record.size()), PDUI_INVALID_ARGUMENT);
+  EXPECT_EQ(pdui_set_home_cover(c.value, 0, record.data(), record.size() - 1), PDUI_INVALID_IMAGE);
+  EXPECT_EQ(pdui_set_home_cover(c.value, 0, record.data(), sizeof(Home::FittedCover)), PDUI_INVALID_IMAGE);
+  record.back() ^= 1;
+  EXPECT_EQ(pdui_set_home_cover(c.value, 0, record.data(), record.size()), PDUI_INVALID_IMAGE);
+  EXPECT_EQ(pdui_get_home_cover_box(c.value, 0, &w, &h), PDUI_NO_FRAME);
+  EXPECT_EQ(pdui_set_home_cover(c.value, 0, nullptr, 0), PDUI_OK);
+  EXPECT_EQ(actual(0), panel);
+}
+
 TEST(LayoutInputs, DeviceCoverRasterChangesPixelsAndChangedBytesCannotPublish) {
   Context c;
   auto in = sample();
@@ -802,6 +928,27 @@ TEST(LayoutInputs, SchemaFiveBindsFourDifferentCoversAndDatedAgenda) {
   ASSERT_EQ(pdui_set_home_selection(c.value, 3, 0), PDUI_OK);
   ASSERT_EQ(pdui_render_reader_home(c.value, &p, bytes.data(), bytes.size(), ""), PDUI_OK);
   EXPECT_NE(first, c.pixels());
+  // The selected shelf has its own four indices. No open-book fit is implied.
+  auto shelf = [&] {
+    EXPECT_EQ(pdui_render_reader_device(c.value, &p, bytes.data(), bytes.size(), "", 0, 0, nullptr, 0), PDUI_OK);
+    return c.pixels();
+  };
+  const auto ordinary = shelf();
+  uint32_t width = 0, height = 0;
+  ASSERT_EQ(pdui_get_home_cover_box(c.value, 0, &width, &height), PDUI_OK);
+  EXPECT_EQ(width | height, 0u);
+  unsigned used = 0;
+  for (unsigned slot = 1; slot <= 4; ++slot) {
+    ASSERT_EQ(pdui_get_home_cover_box(c.value, slot, &width, &height), PDUI_OK);
+    if (!width) continue;
+    const auto record = homeRecord(in.recentCovers[slot - 1], width, height);
+    ASSERT_EQ(pdui_set_home_cover(c.value, slot, record.data(), record.size()), PDUI_OK);
+    EXPECT_NE(ordinary, shelf());
+    ASSERT_EQ(pdui_set_home_cover(c.value, slot, nullptr, 0), PDUI_OK);
+    EXPECT_EQ(ordinary, shelf());
+    ++used;
+  }
+  EXPECT_GT(used, 0u);
   // Reading List uses the same indexed artwork as the shelf, including in Sync.
   p.home_items[0] = 12;
   ASSERT_EQ(pdui_render_reader_home(c.value, &p, bytes.data(), bytes.size(), ""), PDUI_OK);

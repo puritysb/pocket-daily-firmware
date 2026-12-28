@@ -30,6 +30,7 @@
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "pocket_daily/home/ShelfCover.h"
+#include "util/BookCacheIdentity.h"
 #include "util/BookProgress.h"
 
 int HomeActivity::getMenuItemCount() const {
@@ -113,7 +114,7 @@ static bool gridCoverFailed(const std::string& path) {
 
 void HomeActivity::resolveGridCoverPaths() {
   for (auto& book : recentBooks) {
-    if (gridCoverFailed(book.path)) {
+    if (gridCoverFailed(book.path) || BookCacheIdentity::isEpubReplaced(book.path)) {
       book.coverBmpPath.clear();
       continue;
     }
@@ -148,7 +149,7 @@ void HomeActivity::resolveGridCoverPaths() {
 }
 
 void HomeActivity::loadGridCover(RecentBook& book, int height, bool& showingLoading, Rect& popupRect) {
-  if (gridCoverFailed(book.path)) {
+  if (gridCoverFailed(book.path) || BookCacheIdentity::isEpubReplaced(book.path)) {
     book.coverBmpPath.clear();
     return;
   }
@@ -256,8 +257,15 @@ void HomeActivity::onEnter() {
   }
   loadRecentBooks(coverGridUi ? CoverGridHomeUi::MAX_BOOKS : metrics.homeRecentBooksCount);
   hasContinueReading = !recentBooks.empty();
+  if (coverGridUi) fillCoverGridFromLibrary();
+  // Only the display copy changes. Opening the EPUB rebuilds its cache and updates recents.
+  for (auto& book : recentBooks) {
+    if (!BookCacheIdentity::isEpubReplaced(book.path)) continue;
+    book.title = book.path.substr(book.path.find_last_of('/') + 1);
+    book.author.clear();
+    book.coverBmpPath.clear();
+  }
   if (coverGridUi) {
-    fillCoverGridFromLibrary();
     resolveGridCoverPaths();
     const HomeMenuItem slot = slotItem();
     coverGridUi->begin(recentBooks,

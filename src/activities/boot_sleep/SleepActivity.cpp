@@ -30,6 +30,7 @@
 #include "fontIds.h"
 #include "images/Logo120.h"
 #include "images/MoonIcon.h"
+#include "util/BookCacheIdentity.h"
 #include "util/PowerWakeCue.h"
 #include "util/SleepRefresh.h"
 #include "util/UiCjkFont.h"
@@ -834,7 +835,7 @@ void SleepActivity::renderCoverSleepScreen() const {
       break;
   }
 
-  if (APP_STATE.openEpubPath.empty()) {
+  if (APP_STATE.openEpubPath.empty() || BookCacheIdentity::isEpubReplaced(APP_STATE.openEpubPath)) {
     return (this->*renderNoCoverSleepScreen)();
   }
 

@@ -12,6 +12,7 @@
 
 #include "activities/reader/ReaderProgressCodec.h"
 #include "activities/reader/TxtPageIndex.h"
+#include "util/BookCacheIdentity.h"
 
 namespace {
 uint32_t readLe32(const uint8_t* p) {
@@ -30,6 +31,7 @@ int loadBookProgress(const std::string& path) {
       return -1;
     }
     HalFile file;
+    if (BookCacheIdentity::isReplaced(path, epub->getCachePath())) return -1;
     if (!Storage.openFileForRead("HOME", epub->getCachePath() + "/progress.bin", file)) return -1;
     const int size = file.read(data, sizeof(data));
     file.close();

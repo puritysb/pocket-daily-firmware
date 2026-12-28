@@ -402,6 +402,18 @@ class SyncRoutesTest(unittest.TestCase):
         self.assertNotIn("clearBookCache", handler)
         self.assertNotIn("Storage.remove", handler)
 
+    def test_replacement_resets_old_book_metadata_after_publication_only(self):
+        root = Path(__file__).resolve().parents[1]
+        source = (root / "src/pocket_daily/web/PocketEndpoints.cpp").read_text()
+        handler = source[source.index("void handleCommitUpload("):source.index("void handleContentFile(")]
+        success = handler.index("d.stream->noteCommitted(")
+        self.assertLess(handler.index("if (queryOnly || published)"), success)
+        self.assertLess(handler.index("if (!renameStorageFile(staging, target))"), success)
+        self.assertLess(success, handler.index("clearBookCache(target.c_str())"))
+        self.assertLess(success, handler.index("RECENT_BOOKS.updateBook"))
+        self.assertRegex(handler, r'if \(hadTarget && bookReaderFile\([^\n]+\)\s+RECENT_BOOKS\.updateBook\(target\.c_str\(\), "", "", ""\)')
+        self.assertNotIn("RECENT_BOOKS.removeByPath", handler)
+
     def test_live_frame_capture_is_not_part_of_the_firmware(self):
         # The companion dropped reader-screen capture on 2026-09-25; the render
         # loop publishes no frames and the status/push channel stays.

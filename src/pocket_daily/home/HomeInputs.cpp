@@ -21,6 +21,7 @@
 #include "pocket_daily/PocketReadingShelf.h"
 #include "pocket_daily/home/GlanceFormat.h"
 #include "pocket_daily/home/ShelfCover.h"
+#include "util/BookCacheIdentity.h"
 
 namespace PocketDaily::Home {
 namespace {
@@ -125,45 +126,49 @@ std::string continueReadingPath() {
   return {};
 }
 
-const RecentBook* readOpenBook(OpenBook& out) {
-  out.clear();
-  const std::string openPath = continueReadingPath();
-  if (openPath.empty()) return nullptr;
-
+namespace {
+// A replacement is still a valid choice for Continue Reading. Until the reader
+// opens it, expose the file name only and do not publish the old cache.
+const RecentBook* readSummary(BookSummary& out, const std::string& path, const RecentBook* recent) {
   out.valid = true;
-  out.pathKey = bookKey(openPath.c_str());
-  const RecentBook* found = nullptr;
-  for (const auto& book : RECENT_BOOKS.getBooks()) {
-    if (book.path != openPath) continue;
-    copyBookText(out.title, book.title.c_str());
-    copyBookText(out.author, book.author.c_str());
-    found = &book;
-    break;
+  out.pathKey = bookKey(path.c_str());
+  const bool replaced = BookCacheIdentity::isEpubReplaced(path);
+  if (recent && !replaced) {
+    copyBookText(out.title, recent->title.c_str());
+    copyBookText(out.author, recent->author.c_str());
   }
   if (!out.title[0]) {
-    const char* path = openPath.c_str();
-    const char* slash = strrchr(path, '/');
-    copyBookText(out.title, slash ? slash + 1 : path);
+    const char* slash = strrchr(path.c_str(), '/');
+    copyBookText(out.title, slash ? slash + 1 : path.c_str());
   }
 
-  // The seventh progress byte is a backwards-compatible whole-book percent.
-  // Read it once per paint through HalStorage; older six-byte files simply keep
-  // percent=-1 and still resume at their exact local spine/page position.
-  if (!FsHelpers::hasEpubExtension(openPath)) return found;
+  if (replaced) return nullptr;
+  if (!FsHelpers::hasEpubExtension(path)) return recent;
+  // Six-byte legacy progress records have no whole-book percentage.
   char progressPath[64];
-  snprintf(progressPath, sizeof(progressPath), "/.crosspoint/epub_%u/progress.bin",
-           (unsigned)std::hash<std::string>{}(openPath));
-  HalFile progressFile;
-  if (!Storage.openFileForRead("POCKET", progressPath, progressFile)) return found;
-  uint8_t progressData[7];
-  if (progressFile.read(progressData, sizeof(progressData)) == (int)sizeof(progressData) && progressData[6] <= 100)
-    out.percent = (int8_t)progressData[6];
-  return found;
+  snprintf(progressPath, sizeof(progressPath), "/.crosspoint/epub_%zu/progress.bin", std::hash<std::string>{}(path));
+  HalFile file;
+  uint8_t bytes[7];
+  if (Storage.openFileForRead("POCKET", progressPath, file) && file.read(bytes, sizeof(bytes)) == sizeof(bytes) &&
+      bytes[6] <= 100)
+    out.percent = static_cast<int8_t>(bytes[6]);
+  return recent;
+}
+}  // namespace
+
+const RecentBook* readOpenBook(OpenBook& out) {
+  out.clear();
+  const std::string path = continueReadingPath();
+  if (path.empty()) return nullptr;
+  for (const auto& book : RECENT_BOOKS.getBooks())
+    if (book.path == path) return readSummary(out, path, &book);
+  return readSummary(out, path, nullptr);
 }
 
 bool resolveBookCoverPath(const RecentBook& book, char* path, const size_t capacity) {
   if (!path || !capacity) return false;
   path[0] = 0;
+  if (BookCacheIdentity::isEpubReplaced(book.path)) return false;
   const auto accept = [&](const std::string& candidate) {
     if (candidate.empty() || candidate.size() >= capacity) return false;
     HalFile file;
@@ -241,25 +246,9 @@ uint8_t readRecentBooks(BookSummary (&books)[RECENT_CAP], char (*paths)[RECENT_P
   const auto entryCount = readRecentBookEntries(entries);
   for (uint8_t i = 0; i < entryCount; ++i) {
     const auto& recent = *entries[i];
-    auto& book = books[count];
-    book.valid = true;
-    book.pathKey = bookKey(recent.path.c_str());
-    const char* slash = strrchr(recent.path.c_str(), '/');
-    copyBookText(book.title, recent.title.empty() ? (slash ? slash + 1 : recent.path.c_str()) : recent.title.c_str());
-    copyBookText(book.author, recent.author.c_str());
+    const auto* current = readSummary(books[count], recent.path, &recent);
     if (paths) memcpy(paths[count], recent.path.c_str(), recent.path.size() + 1);
-    // Preserve the exact cache association; never substitute another book's art.
-    if (covers) resolveBookCoverPath(recent, covers[count], RECENT_PATH_BYTES);
-    if (FsHelpers::hasEpubExtension(recent.path)) {
-      char progressPath[64];
-      snprintf(progressPath, sizeof(progressPath), "/.crosspoint/epub_%u/progress.bin",
-               static_cast<unsigned>(std::hash<std::string>{}(recent.path)));
-      HalFile file;
-      uint8_t bytes[7];
-      if (Storage.openFileForRead("POCKET", progressPath, file) && file.read(bytes, sizeof(bytes)) == sizeof(bytes) &&
-          bytes[6] <= 100)
-        book.percent = static_cast<int8_t>(bytes[6]);
-    }
+    if (covers && current) resolveBookCoverPath(*current, covers[count], RECENT_PATH_BYTES);
     ++count;
   }
   return count;

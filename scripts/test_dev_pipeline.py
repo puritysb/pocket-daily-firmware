@@ -15,6 +15,19 @@ import dev_pipeline as pipeline
 
 
 class PipelineTest(unittest.TestCase):
+    def test_generated_image_is_bound_to_build_environment_version_and_complete_bytes(self):
+        image = b"frozen desktop build"
+        version = "1.7.0-dev-main-1234"
+        manifest = (f"Environment:  default\nVersion:      {version}\n"
+                    f"SHA-256:      {hashlib.sha256(image).hexdigest()}\n").encode()
+        pipeline.check_staged_build(manifest, 'default', version, image)
+        for args in [(manifest, 'ble_standby', version, image), (manifest, 'default', version + 'x', image),
+                     (manifest, 'default', version, image + b'!'), (b'', 'default', version, image),
+                     (manifest + b'Environment:  default\n', 'default', version, image)]:
+            with self.subTest(args=args), self.assertRaises(RuntimeError):
+                pipeline.check_staged_build(*args)
+
+
     def test_x4_settings_requires_all_orientations_pixels_and_reboot(self):
         import copy
         evidence = {'device': 'X4', 'x4SettingsValidation': {
@@ -73,7 +86,16 @@ class PipelineTest(unittest.TestCase):
             health=[dict(case=name, freeHeap=30000, uptime=60, crashReportAvailable=False) for name in
                     [c['card'] for c in cards] + [f'preset-{scope.lower()}-{name}' for scope, name in pipeline.STARTER_PRESETS]],
             captures=[dict(name=n, width=480, height=800, sha256='a'*64) for n in names]))
+        self.assertEqual([group['id'] for group in groups[:4]],
+                         ['everyday', 'ko-everyday', 'ja-everyday', 'zh-everyday'])
+        self.assertEqual((len(groups), len(cards), len(names)), (14, 42, 70))
         pipeline.check_x4_starters(evidence)
+        # A coherent report from the old 12-collection catalog still lacks two languages.
+        old = copy.deepcopy(evidence)['x4StartersValidation']
+        for section, begin, end in [('collections', 2, 4), ('cards', 6, 12), ('health', 6, 12), ('captures', 8, 16)]:
+            del old[section][begin:end]
+        with self.assertRaises(RuntimeError):
+            pipeline.check_x4_starters(dict(device='X4', x4StartersValidation=old))
         faults = {
             'cards': [('pixelDifference', 1), ('readBack', False), ('card', 'unrelated'), ('collection', 'unknown'), ('applySeconds', float('nan')), ('applySeconds', 0), ('applySeconds', True)],
             'collections': [('rebootPersisted', False), ('retainedPixelDifference', 1), ('cards', ['one'])],
@@ -340,6 +362,38 @@ class PipelineTest(unittest.TestCase):
         for invalid in [1, 11, True, '7', None]:
             with self.assertRaises(RuntimeError):
                 pipeline.check_home_interfaces(dict(detail, homeInterfaceVersion=invalid))
+
+    def test_dashboard_compares_each_live_clock_at_the_same_saved_generation(self):
+        detail = {'bookCount': 2, 'downloadedCoverCount': 1, 'snapshotSchema': 6,
+                  'homeInterfaceVersion': 4, 'datedAgendaReadback': True, 'orderedShelfReadback': True,
+                  'originalRecordsAndReadingRestored': True, 'nativeRenderComparisons': [
+                      {'layout': name, 'pixelDifferences': 0} for name in [
+                          'readingShelf', 'readingList', 'calendar', 'readingShelfClock',
+                          'readingShelfAgenda', 'readingShelfWeather']]}
+        receipt = {'advertised': True, 'rebootPersisted': True, 'generation': 1, 'retainedGeneration': 1,
+                   'pixelDifferences': 0, 'retainedPixelDifferences': 0}
+        def check(value, revision=4):
+            pipeline.check_home_interfaces(dict(detail, dashboardReboot=value, homeInterfaceVersion=revision))
+
+        check(receipt)
+        check({'advertised': False}, 3)
+        for bad in [None, [], {}, True, dict(receipt, advertised=False), dict(receipt, advertised=1),
+                    dict(receipt, rebootPersisted=1), dict(receipt, retainedGeneration=2),
+                    dict(receipt, generation=True), dict(receipt, retainedGeneration=True)]:
+            with self.assertRaises(RuntimeError):
+                check(bad)
+        with self.assertRaises(RuntimeError):
+            check(receipt, 3)
+        for generation in [-1, 0x100000000]:
+            with self.assertRaises(RuntimeError):
+                check(dict(receipt, generation=generation, retainedGeneration=generation))
+        for key in receipt:
+            with self.assertRaises(RuntimeError):
+                check({k: v for k, v in receipt.items() if k != key})
+        for key in ('pixelDifferences', 'retainedPixelDifferences'):
+            for bad in (1, False, '0'):
+                with self.assertRaises(RuntimeError):
+                    check(dict(receipt, **{key: bad}))
 
     def test_interface_run_ids_reserve_capture_and_reboot_offsets(self):
         args = SimpleNamespace(interface_suite=True)

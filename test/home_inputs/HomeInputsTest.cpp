@@ -12,6 +12,7 @@
 #include "pocket_daily/TextValidation.h"
 #include "pocket_daily/home/GrayRows.h"
 #include "pocket_daily/home/HomeInputs.h"
+#include "util/BookCacheIdentity.h"
 namespace PocketDaily::Home {
 const RecentBook* suggestionFixture = nullptr;
 std::string panelCoverPath(const std::string& book) { return book + ".panel"; }
@@ -115,8 +116,7 @@ TEST_F(HomeInputsTest, KoreanFilenameFallbackAlsoStopsAtACompleteSyllable) {
 TEST_F(HomeInputsTest, ShortTextAndStoredProgressArePreserved) {
   open("한강의 책", "한강");
   char path[64];
-  snprintf(path, sizeof(path), "/.crosspoint/epub_%u/progress.bin",
-           static_cast<unsigned>(std::hash<std::string>{}(APP_STATE.openEpubPath)));
+  snprintf(path, sizeof(path), "/.crosspoint/epub_%zu/progress.bin", std::hash<std::string>{}(APP_STATE.openEpubPath));
   FakeSD::files[path] = {0, 0, 0, 0, 0, 0, 42};
   OpenBook book{};
   ASSERT_NE(readOpenBook(book), nullptr);
@@ -134,6 +134,75 @@ TEST_F(HomeInputsTest, EmptyReadingStateClearsBothFields) {
   expectText(book.author, "");
   EXPECT_FALSE(book.valid);
   EXPECT_EQ(book.percent, -1);
+}
+
+TEST_F(HomeInputsTest, ReplacedEpubKeepsItsPathWithoutThePreviousBookOnHomeOrSync) {
+  using namespace PocketDaily::Home;
+  open("Old title", "Old author");
+  const auto& path = APP_STATE.openEpubPath;
+  const auto cache = "/.crosspoint/epub_" + std::to_string(std::hash<std::string>{}(path));
+  FakeSD::modified[path] = 10;
+  BookCacheIdentity::refresh(path, cache);
+  FakeSD::files[path + ".panel"] = {1, 2};
+  FakeSD::files[cache + "/progress.bin"] = {2, 0, 3, 0, 50, 0, 73};
+
+  OpenBook book{};
+  ASSERT_NE(readOpenBook(book), nullptr);
+  ASSERT_EQ(book.percent, 73);
+  const auto key = book.pathKey;
+  FakeSD::modified[path] = 11;
+  FakeSD::files[path] = {'Q', 'K'};
+  const auto before = FakeSD::files;
+  ASSERT_TRUE(BookCacheIdentity::isReplaced(path, cache));
+  EXPECT_EQ(readOpenBook(book), nullptr);
+  EXPECT_TRUE(book.valid);
+  EXPECT_EQ(book.pathKey, key);
+  expectText(book.title, "reading.epub");
+  expectText(book.author, "");
+  EXPECT_EQ(book.percent, -1);
+  EXPECT_EQ(resolvePreviewBook(key), &path);
+
+  BookSummary books[RECENT_CAP];
+  char paths[RECENT_CAP][RECENT_PATH_BYTES], covers[RECENT_CAP][RECENT_PATH_BYTES];
+  ASSERT_EQ(readRecentBooks(books, paths, covers), 1);
+  EXPECT_EQ(books[0].pathKey, key);
+  expectText(books[0].title, "reading.epub");
+  expectText(books[0].author, "");
+  EXPECT_EQ(books[0].percent, -1);
+  EXPECT_STREQ(paths[0], path.c_str());
+  EXPECT_STREQ(covers[0], "");
+  EXPECT_FALSE(resolveBookCoverPath(RECENT_BOOKS.books.front(), covers[0], sizeof(covers[0])));
+  EXPECT_STREQ(covers[0], "");
+  EXPECT_EQ(FakeSD::files, before);
+}
+
+TEST_F(HomeInputsTest, UnrecordedAndRecopiedBooksKeepTheirArtTextAndProgress) {
+  using namespace PocketDaily::Home;
+  open("Same title", "Same author");
+  const auto& path = APP_STATE.openEpubPath;
+  const auto cache = "/.crosspoint/epub_" + std::to_string(std::hash<std::string>{}(path));
+  FakeSD::files[path].resize(100000, 'a');
+  FakeSD::modified[path] = 20;
+  FakeSD::files[path + ".panel"] = {1, 2};
+  FakeSD::files[cache + "/progress.bin"] = {0, 0, 0, 0, 1, 0, 19};
+  for (int i = 0; i < 3; ++i) {
+    if (i == 1) BookCacheIdentity::refresh(path, cache);
+    if (i == 2) FakeSD::modified[path] = 21;
+    const auto before = FakeSD::files;
+    FakeSD::bytesRead = 0;
+    OpenBook book{};
+    EXPECT_EQ(readOpenBook(book), &RECENT_BOOKS.books.front());
+    expectText(book.title, "Same title");
+    expectText(book.author, "Same author");
+    EXPECT_EQ(book.percent, 19);
+    BookSummary books[RECENT_CAP];
+    char covers[RECENT_CAP][RECENT_PATH_BYTES];
+    ASSERT_EQ(readRecentBooks(books, nullptr, covers), 1);
+    EXPECT_EQ(books[0].percent, 19);
+    EXPECT_EQ(std::string(covers[0]), path + ".panel");
+    EXPECT_EQ(FakeSD::files, before);
+    if (i < 2) EXPECT_LT(FakeSD::bytesRead, 256u);
+  }
 }
 }  // namespace
 
@@ -177,8 +246,7 @@ TEST_F(HomeInputsTest, RecentShelfKeepsPathsAndProgressAlignedAndOmitsMissingBoo
     const auto path = "/Books/" + std::to_string(i) + ".epub";
     RECENT_BOOKS.books.push_back({path, "Book " + std::to_string(i), "Author " + std::to_string(i), ""});
     FakeSD::files[path] = {'P', 'K'};
-    const auto progress =
-        "/.crosspoint/epub_" + std::to_string(static_cast<unsigned>(std::hash<std::string>{}(path))) + "/progress.bin";
+    const auto progress = "/.crosspoint/epub_" + std::to_string(std::hash<std::string>{}(path)) + "/progress.bin";
     FakeSD::files[progress] = {0, 0, 0, 0, 0, 0, static_cast<uint8_t>(11 + i * 17)};
   }
   PocketDaily::Home::BookSummary books[PocketDaily::Home::RECENT_CAP];

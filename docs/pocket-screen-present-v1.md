@@ -1,21 +1,24 @@
 # Home and Sleep presentation in Sync — contract v1
 
-Status: **implemented locally 2026-09-26; hardware acceptance pending.** Revised after
-tracing the device renderer (cover column, daily word, fonts). Contract between this repository and the
-companion app (`pocket-daily`). The app ships without it and detects it only
-through the status flag below. Nothing here changes existing routes.
-Local checks and remaining physical acceptance are recorded in
-[`history/SCREEN_PRESENTATION_HANDOFF.md`](history/SCREEN_PRESENTATION_HANDOFF.md).
+The firmware exposes this interface through `screenPresentation: 1`.
+The companion also supports readers without the flag. Earlier local checks
+and the original physical test plan are in the
+[September hand-off](history/SCREEN_PRESENTATION_HANDOFF.md).
+
+On 2026-12-28, the signed Mac companion 1.8.1 (48) read the saved Home
+profile back on X3 and original X4. Auto-save left the presentation idle.
+A separate preview request reached `rendered` for the same generation
+on each reader. Both used `1.7.0-dev-main-e7d25f8f-waf4c1b04` on Same Wi-Fi.
+The tests checked the receipt, then restored the original settings. They
+did not measure optical refresh, physical buttons or a Direct connection.
 
 ## Why
 
-The companion's Apply saves the profile (`docs/pocket-profile-v1.md`), reader
-preferences and My cards while the reader stays in Sync. Cards can already be
-shown on the panel without leaving Sync (`docs/content-display.md`). A saved
-profile takes effect only when Pocket Daily next paints, which is after the user
-leaves Sync, so the user edits Home or Sleep without seeing the reader's own
-frame until the session ends. This contract lets the app ask the reader to draw
-the saved Home or Daily Brief inside the Sync session, like a card page.
+The companion can save a profile while the reader stays in Sync.
+A successful save confirms storage. The reader displays the new profile
+when it next paints Pocket Daily. To see the result before leaving Sync,
+the user can request a preview of Home or Daily Brief. Card presentation
+uses the separate [content display protocol](content-display.md).
 
 ## Route
 
@@ -114,10 +117,11 @@ the routes. Both routes check `deviceID` first (409 on mismatch), accept only
 
 ## Companion behaviour
 
-- After an Apply that saved the profile, the app asks for the surface the user
-  is editing (Home, or the Daily Brief when that is the sleep mode), then
-  follows the receipt with reads only. Its status says the screen is shown
-  only after `rendered` for that generation.
+- Saving an edit leaves screen presentation idle. **Preview on Reader**
+  requests the saved Home or Daily Brief, when that is the selected sleep
+  mode. The app checks the reader identity, surface and saved generation.
+  After the first request it only reads the receipt. It reports success
+  once that generation reaches `rendered`.
 - Without `screenPresentation` the app says Home and Sleep show when the user
   leaves Sync. Card pages keep using content presentation.
 - Button and reading preferences need no presentation: the reader applies
@@ -129,7 +133,7 @@ the routes. Both routes check `deviceID` first (409 on mismatch), accept only
   shared slot with content presentation, fault injection for load, memory,
   font coverage and paint failures (no display call on failure, no retry,
   fonts and writer gate released).
-- X3 on same Wi-Fi: three consecutive Applies in one session each reach
+- On X3 using Same Wi-Fi, three consecutive previews in one session must each reach
   `rendered` with the heap and block samples recorded. Back from Daily Brief
   returns to Sync and card presentation still works. From the Home preview,
   Home exits Sync. Measure a separate 30-minute idle period for lasting heap

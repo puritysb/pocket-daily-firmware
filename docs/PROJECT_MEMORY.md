@@ -1,5 +1,9 @@
 # Pocket Daily Firmware Project Memory
 
+2026-12-28. On [EPUB replacement](file-formats.md#sourcebin), keep the reader path and hide old text, progress and cover art before first open. Home and Sync inspect the existing identity record without deleting the cache. Legacy entries have no reliable identity.
+
+2026-12-28. With `homeCoverFits: 1`, the [layout preview](layout-inputs-v1.md) reads the same cached size as ordinary Home. Render the saved profile to determine the box and match the panel descriptor and both CRCs. Keep Sync masks and sleep covers separate. The X4 starter run covers 14 groups and 42 cards, including the Japanese and Chinese everyday groups.
+
 2026-12-27. Keep the complete 1–160 byte version token across scanner chunks and the companion validator. The [font settings route](reader-fonts-v1.md#routes-companion-profile) validates both indices before saving. Settings serialization walks the shared board filter without duplicating the menu. X3 `wd84e3c31` aborted in `getSettingsList` during `CrossPointSettings::toJson` (local `build/reader-app-20261227/X3-fault-pre4.decoded`). Check [explicit diagnostics](nearby-sync-v1.md#crash-diagnostics) even when Sync advertises no report.
 
 2026-12-15. [Fitted covers](file-formats.md#fitted-covers) use independent panel and slot BMPs built from the source. Sync losslessly repacks legacy grayscale rows on SD before Wi-Fi starts and caches up to four final-size dithered masks per book and panel. [Presentation receipts](pocket-screen-present-v1.md) report the last cover’s file sizes and mask reuse. With `syncCoverMasks: 1`, the [layout preview](layout-inputs-v1.md) can read the same masks. Migrate on use and keep old thumbnails for fallback. Do not clear the book cache to update covers.

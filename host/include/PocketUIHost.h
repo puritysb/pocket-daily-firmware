@@ -146,8 +146,9 @@ int32_t pdui_get_layout_inputs_info(const uint8_t* snapshot, size_t snapshot_siz
                                     pdui_layout_inputs_info* output) PDUI_NOEXCEPT;
 int32_t pdui_render_reader_home(pdui_context* context, const pdui_profile* profile, const uint8_t* snapshot,
                                 size_t snapshot_size, const char* cards_revision) PDUI_NOEXCEPT;
-// options is 0 or PDUI_SLEEP_BOOK_COVER. WAKE is intentionally invalid: the
-// canonical Sync Brief says sleep preview, with its radio still on.
+// Pass PDUI_SLEEP_FULL_SCREEN_COVER when the reader advertises that layout,
+// independently of the user's PDUI_SLEEP_BOOK_COVER preference. Only those two
+// bits are valid. Sync keeps its preview status and never paints a wake cue.
 int32_t pdui_render_reader_brief(pdui_context* context, const pdui_profile* profile, const uint8_t* snapshot,
                                  size_t snapshot_size, const char* cards_revision, uint32_t options) PDUI_NOEXCEPT;
 // Schema2 immutable existing book cover; no paths exposed. CRC is over BMP bytes.
@@ -168,6 +169,13 @@ int32_t pdui_set_recent_cover(pdui_context* context, uint32_t index, const uint8
 size_t pdui_sync_cover_size(const uint8_t* bytes, size_t size) PDUI_NOEXCEPT;
 int32_t pdui_add_sync_cover(pdui_context* context, const pdui_layout_asset_info* asset, const uint8_t* bytes,
                             size_t size) PDUI_NOEXCEPT;
+// After an ordinary reader Home render, query its drawable box for the open
+// book (slot 0) or shelf (1..4). Zero dimensions mean no image was requested.
+// Set a verified 28-byte Home header plus BMP for that slot, or null/0 to clear.
+// Sync and sleep never use these images. A different asset or box falls back.
+int32_t pdui_get_home_cover_box(const pdui_context* context, uint32_t slot, uint32_t* width,
+                                uint32_t* height) PDUI_NOEXCEPT;
+int32_t pdui_set_home_cover(pdui_context* context, uint32_t slot, const uint8_t* bytes, size_t size) PDUI_NOEXCEPT;
 // Connected snapshot header layout advertised by homeInterfaces >= 5.
 int32_t pdui_set_template_headers(pdui_context* context, uint32_t enabled) PDUI_NOEXCEPT;
 // Select the presentation advertised by a connected reader. Offline samples use the current layout.

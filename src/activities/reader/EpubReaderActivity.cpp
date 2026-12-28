@@ -13,6 +13,7 @@
 #include <HalGPIO.h>
 #include <HalStorage.h>
 #include <I18n.h>
+#include <LibraryBuilder.h>
 #include <Logging.h>
 #include <Memory.h>
 #include <ScriptFamily.h>
@@ -223,7 +224,8 @@ bool EpubReaderActivity::loadBook() {
     return false;
   }
 
-  BookCacheIdentity::refresh(bookPath, loadedEpub->getCachePath());
+  // Opening directly from Home can consume the replacement record before Library sees it.
+  if (BookCacheIdentity::refresh(bookPath, loadedEpub->getCachePath())) library::markLibraryIndexDirty();
   const bool uncached = !Storage.exists((loadedEpub->getCachePath() + "/book.bin").c_str());
   if (uncached) {
     disableFastInitialRefresh();

@@ -96,6 +96,10 @@ struct pdui_context {
   PocketUIHost::UserCards cards;
   std::vector<uint8_t> recentCovers[4];
   std::vector<PocketUIHost::SyncCoverImage> syncCovers;
+  PocketUIHost::HomeCoverImage homeCovers[5];
+  void clearCoverBoxes() {
+    for (auto& image : homeCovers) image.width = image.height = 0;
+  }
   uint32_t interfaceRevision = 0;
   bool classicKeys = false;
   bool moreKey = false;
@@ -270,6 +274,7 @@ int32_t pdui_render_content(pdui_context* context, const uint8_t* cardBytes, siz
     if (!renderContentPage(context->renderer, cardBytes ? &card : nullptr, page, painter))
       return imageContext.failed ? PDUI_INVALID_IMAGE : PDUI_RENDER_FAILED;
     if (context->activeFont().boundedReadFailed() || !context->panel.guardsIntact()) return PDUI_RENDER_FAILED;
+    context->clearCoverBoxes();
     context->frameValid = true;
     return PDUI_OK;
   } catch (const std::bad_alloc&) {
@@ -390,6 +395,7 @@ int32_t pdui_render_home(pdui_context* context, const pdui_profile* profile, uin
     sampleEnv.batteryPercent = 67;
     PocketDaily::Home::renderHome(context->renderer, view, sampleEnv);
     if (context->activeFont().boundedReadFailed() || !context->panel.guardsIntact()) return PDUI_RENDER_FAILED;
+    context->clearCoverBoxes();
     context->frameValid = true;
     return PDUI_OK;
   } catch (const std::bad_alloc&) {
@@ -442,6 +448,7 @@ int32_t pdui_render_sleep_brief(pdui_context* context, const pdui_profile* profi
     PocketDaily::Home::renderBrief(context->renderer, view, env);
     if (options & PDUI_SLEEP_WAKE_INDICATOR) PowerWakeCue::draw(context->renderer, wakeCue, "WAKE");
     if (context->activeFont().boundedReadFailed() || !context->panel.guardsIntact()) return PDUI_RENDER_FAILED;
+    context->clearCoverBoxes();
     context->frameValid = true;
     return PDUI_OK;
   } catch (const std::bad_alloc&) {
@@ -505,7 +512,7 @@ int32_t renderReaderLayout(pdui_context* context, const pdui_profile* profile, c
       context->cards.size() != in.cardCount ||
       (options &
        ~(actual ? (PDUI_SLEEP_ALL | PDUI_SLEEP_FULL_SCREEN_COVER | PDUI_COVER_FILL_AND_BATTERY | PDUI_COVER_WHOLE)
-                : PDUI_SLEEP_BOOK_COVER)) ||
+                : (PDUI_SLEEP_BOOK_COVER | PDUI_SLEEP_FULL_SCREEN_COVER))) ||
       context->renderer.getOrientation() != GfxRenderer::Orientation::Portrait ||
       context->panel.getDisplayWidth() != in.physicalWidth || context->panel.getDisplayHeight() != in.physicalHeight ||
       (brief && parsed.sleepMode != PocketDaily::DailyProfile::SleepMode::Brief))
@@ -527,6 +534,8 @@ int32_t renderReaderLayout(pdui_context* context, const pdui_profile* profile, c
     if (!PocketDaily::DailyProfile::valid(parsed)) return PDUI_INVALID_ARGUMENT;
   }
   PocketUIHost::RecentCovers recent;
+  context->clearCoverBoxes();
+  if (actual && !brief) recent.home = context->homeCovers;
   if (!actual) recent.sync = &context->syncCovers;
   if (!brief && in.schema >= 5 && parsed.usesRecentBooks()) {
     for (unsigned i = 0; i < 4; ++i) {
@@ -621,6 +630,41 @@ int32_t pdui_set_recent_cover(pdui_context* context, uint32_t index, const uint8
         bitmap.getWidth() > 2048 || bitmap.getHeight() > 2048)
       return PDUI_INVALID_IMAGE;
     context->recentCovers[index].assign(bytes, bytes + size);
+    return PDUI_OK;
+  } catch (const std::bad_alloc&) {
+    return PDUI_OUT_OF_MEMORY;
+  } catch (...) {
+    return PDUI_INTERNAL_ERROR;
+  }
+}
+
+int32_t pdui_get_home_cover_box(const pdui_context* context, uint32_t slot, uint32_t* width,
+                                uint32_t* height) noexcept {
+  if (!context || slot >= 5 || !width || !height) return PDUI_INVALID_ARGUMENT;
+  *width = *height = 0;
+  if (!context->frameValid) return PDUI_NO_FRAME;
+  *width = context->homeCovers[slot].width;
+  *height = context->homeCovers[slot].height;
+  return PDUI_OK;
+}
+
+int32_t pdui_set_home_cover(pdui_context* context, uint32_t slot, const uint8_t* bytes, size_t size) noexcept {
+  if (!context || slot >= 5 || (bytes == nullptr) != (size == 0)) return PDUI_INVALID_ARGUMENT;
+  try {
+    const std::lock_guard<std::mutex> lock(renderMutex);
+    context->frameValid = false;
+    auto& image = context->homeCovers[slot];
+    image.bmp.clear();
+    if (!size) return PDUI_OK;
+    auto& fit = image.record;
+    if (size <= sizeof(fit) || size > 131072 + sizeof(fit)) return PDUI_INVALID_IMAGE;
+    memcpy(&fit, bytes, sizeof(fit));
+    const auto* bmp = bytes + sizeof(fit);
+    if (!fit.key || !fit.panelBytes || fit.panelBytes > 131072 || fit.bytes != size - sizeof(fit) ||
+        !fit.complete(bmp, fit.bytes, fit.width, fit.height) ||
+        ~PocketDaily::Content::contentCrcUpdate(UINT32_MAX, bmp, fit.bytes) != fit.crc)
+      return PDUI_INVALID_IMAGE;
+    image.bmp.assign(bmp, bmp + fit.bytes);
     return PDUI_OK;
   } catch (const std::bad_alloc&) {
     return PDUI_OUT_OF_MEMORY;

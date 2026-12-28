@@ -19,11 +19,13 @@ The staging directory is gitignored.
 import configparser
 import datetime
 import glob
+import hashlib
 import os
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 
 STAGING_DIR_NAME = "firmware"
 MAX_VERSIONED_COPIES = 5
@@ -98,7 +100,7 @@ def prune_versioned_copies(staging_dir, prefix):
 
 
 def write_manifest(manifest_path, version, env_name, branch, sha, date_str, file_size, versioned_name,
-                   learning_pack_size, world_font_size, symbols_font_size):
+                   learning_pack_size, world_font_size, symbols_font_size, image_sha256):
     lines = [
         "Pocket Daily Firmware Staging",
         "=============================",
@@ -110,6 +112,7 @@ def write_manifest(manifest_path, version, env_name, branch, sha, date_str, file
         f"Built:        {date_str}",
         f"File size:    {file_size:,} bytes ({file_size / 1024:.0f} KB)",
         f"File:         {versioned_name}",
+        f"SHA-256:      {image_sha256}",
         f"Learning:     jp-n3-ko.pdl ({learning_pack_size:,} bytes)",
         f"World font:   PocketSansWorld_12.cpfont ({world_font_size:,} bytes)",
         f"Symbols font: PocketSymbols_12.cpfont ({symbols_font_size:,} bytes, glyph fallback)",
@@ -127,6 +130,18 @@ def write_manifest(manifest_path, version, env_name, branch, sha, date_str, file
         f.write("\n".join(lines))
 
 
+def publish_update(source, destination):
+    """A failed copy must leave the previous complete image readable."""
+    with tempfile.NamedTemporaryFile(dir=os.path.dirname(destination), prefix=".update-", delete=False) as tmp:
+        path = tmp.name
+    try:
+        shutil.copy2(source, path)
+        os.replace(path, destination)
+    finally:
+        if os.path.exists(path):
+            os.unlink(path)
+
+
 def stage(source, target, env):
     """PlatformIO post-action callback: copy the built .bin to the staging dir."""
     project_dir = env["PROJECT_DIR"]
@@ -138,8 +153,7 @@ def stage(source, target, env):
     firmware_bin = str(target[0])
 
     if not os.path.isfile(firmware_bin):
-        print("stage_firmware: build artifact not found, skipping", file=sys.stderr)
-        return
+        raise FileNotFoundError(f"selected firmware image is missing: {firmware_bin}")
 
     staging_dir = os.path.join(project_dir, STAGING_DIR_NAME)
     os.makedirs(staging_dir, exist_ok=True)
@@ -154,10 +168,6 @@ def stage(source, target, env):
     versioned_name = f"{prefix}-{sha}-{date_compact}.bin"
     versioned_path = os.path.join(staging_dir, versioned_name)
     update_path = os.path.join(staging_dir, "update.bin")
-
-    shutil.copy2(firmware_bin, update_path)
-    shutil.copy2(firmware_bin, versioned_path)
-    prune_versioned_copies(staging_dir, prefix)
 
     # The complete study corpus belongs on SD, not in the already 83%-full OTA
     # application slot. Rebuild it from the reviewed source on every successful
@@ -192,17 +202,22 @@ def stage(source, target, env):
         shutil.copy2(source_path, os.path.join(symbols_output_dir, name))
     symbols_font_size = os.path.getsize(os.path.join(symbols_output_dir, SYMBOLS_FONT_FILES[0]))
 
-    file_size = os.path.getsize(update_path)
+    # Do not publish a candidate when a required SD asset could not be built.
+    publish_update(firmware_bin, versioned_path)
+    file_size = os.path.getsize(versioned_path)
+    with open(versioned_path, "rb") as image:
+        image_sha256 = hashlib.sha256(image.read()).hexdigest()
+    publish_update(versioned_path, update_path)
+    prune_versioned_copies(staging_dir, prefix)
     manifest_path = os.path.join(staging_dir, "LATEST_BUILD.txt")
     write_manifest(manifest_path, version, env_name, branch, sha, date_str, file_size, versioned_name,
-                   learning_pack_size, world_font_size, symbols_font_size)
+                   learning_pack_size, world_font_size, symbols_font_size, image_sha256)
 
     extra_dir = get_custom_staging_dir(env)
     extra_msg = ""
     if extra_dir:
         try:
             os.makedirs(extra_dir, exist_ok=True)
-            shutil.copy2(update_path, os.path.join(extra_dir, "update.bin"))
             mounted_pack = os.path.join(extra_dir, LEARNING_PACK_RELATIVE)
             os.makedirs(os.path.dirname(mounted_pack), exist_ok=True)
             shutil.copy2(learning_output, mounted_pack)
@@ -215,6 +230,7 @@ def stage(source, target, env):
             os.makedirs(mounted_symbols, exist_ok=True)
             for name in SYMBOLS_FONT_FILES:
                 shutil.copy2(os.path.join(symbols_output_dir, name), os.path.join(mounted_symbols, name))
+            publish_update(update_path, os.path.join(extra_dir, "update.bin"))
             extra_msg = f"\n  → also copied to {extra_dir}/"
         except OSError as e:
             print(f"stage_firmware: could not copy to {extra_dir}: {e}", file=sys.stderr)
@@ -227,9 +243,32 @@ def stage(source, target, env):
     print(f"  {versioned_name}")
 
 
+def stage_program(source, target, env):
+    """A cached C3 image may follow a build from another environment."""
+    image = env.subst("$BUILD_DIR/${PROGNAME}.bin")
+    if not any(os.path.abspath(str(node)) == os.path.abspath(image) for node in source):
+        raise ValueError("buildprog did not select the expected firmware image")
+    stage([], [image], env)
+
+
+def register_staging(env, targets):
+    if env.BoardConfig().get("build.mcu") != "esp32c3":
+        return
+    if not targets or "buildprog" in targets:
+        # Run once per program build, even when SCons reuses the ELF and BIN.
+        program = env.Alias("buildprog")
+        env.AlwaysBuild(program)
+        env.AddPostAction(program, stage_program)
+    else:
+        # Preserve direct binary and upload targets without staging filesystem builds.
+        env.AddPostAction("$BUILD_DIR/${PROGNAME}.bin", stage)
+
+
 # PlatformIO/SCons entry point.
 try:
     Import("env")  # noqa: F821  -- provided by PlatformIO at script load
-    env.AddPostAction("$BUILD_DIR/${PROGNAME}.bin", stage)
 except NameError:
     pass
+else:
+    from SCons.Script import COMMAND_LINE_TARGETS
+    register_staging(env, COMMAND_LINE_TARGETS)

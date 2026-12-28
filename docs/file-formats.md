@@ -142,6 +142,25 @@ modification date and time, and FNV-1a of the book's first 4 KiB and last 64 KiB
 or digest no longer matches the book, the whole folder is removed, including the reading
 position. A changed date alone only updates the record.
 
+Before the next open, the Home and Sync views keep the EPUB path but suppress
+the previous title, author, percentage and artwork when the record identifies
+a different book. The sleep screen uses its no-cover fallback. These checks
+leave the cache and reading history on disk untouched. Older caches without
+a valid record are trusted. A matching size and FAT timestamp skips sampling,
+so this check cannot distinguish every external edit. The digest samples the
+ends of the file and is not an integrity check for a transfer.
+
+Library keeps a replaced EPUB in its previous Recent slot and shows the file
+name until it is opened. The options and delete prompts use the same label.
+A size change must not display a second copy of that path from the index.
+If an indexed Recent file no longer matches the recorded size or modification
+time, Library refreshes that index on entry. Opening a replacement directly
+from Home also invalidates the index when the old cache is discarded.
+
+A companion upload clears the cache after publication. When it replaces
+a book, the reader also resets the displayed metadata in its existing recent
+entry, preserving its path and list position. Reopening fills in the new metadata.
+
 ## `section.bin`
 
 ### Version 79
