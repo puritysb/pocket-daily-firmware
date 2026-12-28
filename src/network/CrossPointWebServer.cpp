@@ -39,6 +39,7 @@
 #include "pocket_daily/direct_session.h"
 #include "pocket_daily/live_studio/DevTrace.h"
 #include "pocket_daily/upload_stream_protocol.h"
+#include "pocket_daily/web/PreferencesUpdate.h"
 #include "util/BookCacheUtils.h"
 #include "util/FirmwareIdentity.h"
 #include "util/TaskWatchdog.h"
@@ -2507,19 +2508,30 @@ void CrossPointWebServer::handleCompanionFontSettings() {
     server->send(409, "text/plain", "Reader is busy");
     return;
   }
-  JsonDocument doc;
-  if (deserializeJson(doc, server->arg("plain")) || !doc.is<JsonObject>() || doc.as<JsonObject>().size() == 0) {
-    server->send(400, "text/plain", "Invalid JSON");
-    return;
-  }
-  for (const JsonPair entry : doc.as<JsonObject>()) {
-    const char* key = entry.key().c_str();
-    if (strcmp(key, "fontFamily") != 0 && strcmp(key, "fontSize") != 0) {
+  using namespace PocketDaily::Web;
+  ReaderFontOptions options;
+  {
+    const String body = server->arg("plain");
+    if (!parseReaderFontOptions(body.c_str(), body.length(), options)) {
       server->send(400, "text/plain", "Only reader font settings");
       return;
     }
   }
-  handlePostSettings();
+  const auto& registry = sdFontSystem.registry();
+  // Match the option labels the client saw before either setting changes.
+  const auto sizes =
+      options.size < 0 ? std::vector<uint8_t>{} : readerFontPointSizes(&registry, SETTINGS.sdFontFamilyName);
+  const auto result = applyReaderFontOptions(options, SETTINGS, registry.getFamilies(), sizes);
+  if (result == FontResult::Invalid) {
+    server->send(400, "text/plain", "Invalid reader font option");
+    return;
+  }
+  if (result == FontResult::SaveFailed) {
+    server->send(503, "text/plain", "Could not save reader font settings");
+    return;
+  }
+  const int applied = (options.family >= 0) + (options.size >= 0);
+  server->send(200, "text/plain", String("Applied ") + String(applied) + " setting(s)");
 }
 
 void CrossPointWebServer::handleFontDelete() {

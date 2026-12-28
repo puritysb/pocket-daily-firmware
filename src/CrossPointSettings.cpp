@@ -94,8 +94,8 @@ void CrossPointSettings::toJson(JsonDocument& doc) const {
   const CrossPointSettings& s = *this;
   doc["languageAlignmentV1"] = true;
 
-  for (const auto& info : getSettingsList()) {
-    if (!info.key) continue;
+  for (const auto& info : getBaseSettingsList()) {
+    if (!info.key || !settingAvailable(info)) continue;
     // Dynamic entries (KOReader etc.) are stored in their own files — skip.
     if (!info.valuePtr && !info.stringOffset) continue;
 
@@ -113,6 +113,12 @@ void CrossPointSettings::toJson(JsonDocument& doc) const {
     }
   }
 
+  // Only Home key boards append these static fields to the base menu.
+  if (BoardConfig::hasHomeKey()) {
+    for (size_t i = 0; i < std::size(home_button::FIELDS); ++i) {
+      doc[home_button::KEYS[i]] = s.*home_button::FIELDS[i];
+    }
+  }
   // Dynamic shortcut rows have no valuePtr. Persist the wire IDs, not UI slots.
   doc["longPressMenuFunction"] = longPressMenuFunction;
   doc["shortPwrBtn"] = shortPwrBtn;

@@ -809,6 +809,10 @@
       "upstream": "27a43c7fa28fdf9b059a865303dd09ec29131a52",
       "reason": "Ported the 2.1.0 changes. The fork adds only fitted (uncropped) covers and an optional gray-row output for the synced cover cache."
     },
+    "lib/Serialization/PersistableStore.cpp": {
+      "upstream": "bf1e1c4f0dd37123fb9562ed07956675768844ef",
+      "reason": "Keep the 2.1.0 short-write and password checks. Reject an overflowed JSON document before serialization because a partial settings object can serialize to its measured length."
+    },
     "lib/Txt/TxtToHtml.cpp": {
       "upstream": "65e7ed7b9c6e0a62835b55dd3bdcdccb7fde828a",
       "reason": "Remains removed per scripts/crosspoint.json policy (clippings sync, BLE remote, GIF, BmpToBmp, TxtToHtml, upstream SettingsList/browser plugin web UI)."

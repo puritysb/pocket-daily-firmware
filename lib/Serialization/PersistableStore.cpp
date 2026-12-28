@@ -8,6 +8,11 @@
 #include <limits>
 
 bool PersistableStoreBase::writeDocToFile(const char* path, const JsonDocument& doc) {
+  // A partial document can serialize successfully and still lose settings.
+  if (doc.overflowed()) {
+    LOG_ERR("PERSIST", "Out of memory building %s", path);
+    return false;
+  }
   Storage.mkdir("/.crosspoint");
   String json;
   serializeJson(doc, json);

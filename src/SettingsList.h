@@ -600,6 +600,43 @@ inline const std::vector<SettingInfo>& getBaseSettingsList() {
   return baseList;
 }
 
+// Share the exact board filtering between the UI and the streaming settings
+// serializer. A save must not allocate a second copy of the entire menu on C3.
+inline bool settingAvailable(const SettingInfo& setting) {
+  switch (setting.nameId) {
+    case StrId::STR_RESTORE_LIGHT_ON_WAKE:
+    case StrId::STR_BRIGHTNESS:
+    case StrId::STR_FRONTLIGHT:
+      return Frontlight.present();
+    case StrId::STR_WARMTH:
+      return Frontlight.present() && Frontlight.hasColorTemperature();
+    case StrId::STR_TILT_PAGE_TURN:
+      return halTiltSensor.isAvailable();
+    case StrId::STR_CLOCK:
+    case StrId::STR_CLOCK_FORMAT:
+    case StrId::STR_TIMEZONE:
+    case StrId::STR_CLOCK_DST:
+    case StrId::STR_CLOCK_IN_HEADER:
+    case StrId::STR_CLOCK_SYNCED:
+      return halClock.isAvailable();
+    case StrId::STR_SUNLIGHT_FADING_FIX:
+      return CrossPointSettings::fadingFixSupported();
+    case StrId::STR_LONG_PRESS_MENU:
+    case StrId::STR_FRONT_BTN_FOLLOW_ORIENTATION:
+    case StrId::STR_BACK_SHORT_TO_FILE_BROWSER:
+      return !BoardConfig::hasTouch();
+    case StrId::STR_TOUCH_READER_CONTROLS:
+    case StrId::STR_NEXT_PAGE_GESTURE:
+    case StrId::STR_PREV_PAGE_GESTURE:
+      return BoardConfig::hasTouch();
+    case StrId::STR_SHOW_READER_MENU:
+      // Only the capacitive Home key keeps the menu reachable without a tap.
+      return BoardConfig::hasHomeKey();
+    default:
+      return true;
+  }
+}
+
 // When an SdCardFontRegistry is supplied AND has SD card fonts installed, the
 // font-family entry is replaced in a per-call copy with a registry-aware
 // version. This is still used by device UI and POST /api/settings, where the
@@ -607,64 +644,7 @@ inline const std::vector<SettingInfo>& getBaseSettingsList() {
 inline std::vector<SettingInfo> getSettingsList(const SdCardFontRegistry* registry = nullptr,
                                                 const std::vector<DictionaryEntry>* dictionaries = nullptr) {
   std::vector<SettingInfo> v = getBaseSettingsList();
-  // Runtime hardware probes (frontlight, IMU, RTC) run after initial settings
-  // load, so hide unavailable rows here while keeping their persisted keys in
-  // getBaseSettingsList().
-  v.erase(std::remove_if(v.begin(), v.end(),
-                         [](const SettingInfo& s) {
-                           switch (s.nameId) {
-                             case StrId::STR_RESTORE_LIGHT_ON_WAKE:
-                             case StrId::STR_BRIGHTNESS:
-                             case StrId::STR_FRONTLIGHT:
-                               return !Frontlight.present();
-                             case StrId::STR_WARMTH:
-                               return !Frontlight.present() || !Frontlight.hasColorTemperature();
-                             case StrId::STR_TILT_PAGE_TURN:
-                               return !halTiltSensor.isAvailable();
-                             case StrId::STR_CLOCK:
-                             case StrId::STR_CLOCK_FORMAT:
-                             case StrId::STR_TIMEZONE:
-                             case StrId::STR_CLOCK_DST:
-                             case StrId::STR_CLOCK_IN_HEADER:
-                             case StrId::STR_CLOCK_SYNCED:
-                               return !halClock.isAvailable();
-                             case StrId::STR_SUNLIGHT_FADING_FIX:
-                               return !CrossPointSettings::fadingFixSupported();
-                             case StrId::STR_LONG_PRESS_MENU:
-                               return BoardConfig::hasTouch();
-                             default:
-                               return false;
-                           }
-                         }),
-          v.end());
-  if (!BoardConfig::hasTouch()) {
-    // The reader menu style stays available on button boards (the toolbar
-    // chrome is button-navigable); only the touch controls are hidden.
-    v.erase(std::remove_if(v.begin(), v.end(),
-                           [](const SettingInfo& s) {
-                             return s.nameId == StrId::STR_TOUCH_READER_CONTROLS ||
-                                    s.nameId == StrId::STR_NEXT_PAGE_GESTURE ||
-                                    s.nameId == StrId::STR_PREV_PAGE_GESTURE;
-                           }),
-            v.end());
-  }
-  // The reader-menu gesture choice only makes sense where the menu stays
-  // reachable without the tap and the bottom edge is free (the capacitive
-  // Home key); everywhere else the bottom-edge up-swipe is Home and the
-  // center tap is the primary path, so the setting stays at its Tap default.
-  if (!BoardConfig::hasHomeKey()) {
-    v.erase(std::remove_if(v.begin(), v.end(),
-                           [](const SettingInfo& s) { return s.nameId == StrId::STR_SHOW_READER_MENU; }),
-            v.end());
-  }
-  if (BoardConfig::hasTouch()) {
-    v.erase(std::remove_if(v.begin(), v.end(),
-                           [](const SettingInfo& s) {
-                             return s.nameId == StrId::STR_FRONT_BTN_FOLLOW_ORIENTATION ||
-                                    s.nameId == StrId::STR_BACK_SHORT_TO_FILE_BROWSER;
-                           }),
-            v.end());
-  }
+  v.erase(std::remove_if(v.begin(), v.end(), [](const SettingInfo& s) { return !settingAvailable(s); }), v.end());
   if (CrossPointSettings::hasPowerDoubleClick()) {
     auto it =
         std::find_if(v.begin(), v.end(), [](const SettingInfo& s) { return s.nameId == StrId::STR_SHORT_PWR_BTN; });

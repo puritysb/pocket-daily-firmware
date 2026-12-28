@@ -9,6 +9,24 @@ from pathlib import Path
 
 
 class SyncRoutesTest(unittest.TestCase):
+    def test_companion_font_write_does_not_build_the_full_settings_menu(self):
+        root = Path(__file__).resolve().parents[1]
+        server = (root / "src/network/CrossPointWebServer.cpp").read_text()
+        handler = server.split("void CrossPointWebServer::handleCompanionFontSettings()", 1)[1].split("\n}", 1)[0]
+        self.assertNotIn("handlePostSettings(", handler)
+        self.assertNotIn("getSettingsList(", handler)
+        self.assertLess(handler.index("fileMutationBusy()"), handler.index("parseReaderFontOptions("))
+        self.assertLess(handler.index("parseReaderFontOptions("), handler.index("applyReaderFontOptions("))
+        self.assertIn("FontResult::SaveFailed", handler)
+        self.assertIn("server->send(503,", handler)
+        writer = (root / "src/CrossPointSettings.cpp").read_text().split("::toJson(", 1)[1].split("\n}", 1)[0]
+        self.assertNotIn("getSettingsList(", writer)
+        self.assertIn("getBaseSettingsList()", writer)
+        self.assertIn("settingAvailable(", writer)
+        self.assertIn("home_button::FIELDS", writer)
+        persistence = (root / "lib/Serialization/PersistableStore.cpp").read_text()
+        self.assertLess(persistence.index("doc.overflowed()"), persistence.index("Storage.writeFile("))
+
     def test_empty_articles_cleanup_is_dev_only_fixed_and_admitted(self):
         root = Path(__file__).resolve().parents[1]
         source = (root / 'src/pocket_daily/web/PocketEndpoints.cpp').read_text()

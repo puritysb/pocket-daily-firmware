@@ -271,3 +271,79 @@ TEST(PreferencesUpdate, LightAndTiltKeysNeedTheHardware) {
     EXPECT_FALSE(parsePreferences(bad.data(), bad.size(), all, u, error)) << bad;
   }
 }
+
+namespace {
+struct FontSettings {
+  static constexpr uint8_t BUILTIN_FONT_COUNT = 2;
+  uint8_t fontFamily = 1;
+  uint8_t fontPointSize = 16;
+  char sdFontFamilyName[32] = "";
+  unsigned saves = 0;
+  bool writable = true;
+  bool saveToFile() {
+    ++saves;
+    return writable;
+  }
+};
+struct Family {
+  std::string name;
+};
+const std::vector<Family> families{{"Alpha"}, {"Beta"}, {std::string(32, 'x')}, {""}, {std::string(31, 'z')}};
+const std::vector<uint8_t> sizes{12, 14, 16, 18};
+}  // namespace
+
+TEST(ReaderFontOptionsTest, RequiresKnownKeysAndExactOptionIndices) {
+  ReaderFontOptions options;
+  const std::string json = R"({"fontFamily":0,"fontSize":3})";
+  ASSERT_TRUE(parseReaderFontOptions(json.data(), json.size(), options));
+  EXPECT_EQ(options.family, 0);
+  EXPECT_EQ(options.size, 3);
+  for (const std::string bad :
+       {"", "{}", "[]", "{", R"({"fontFamily":true})", R"({"fontFamily":null})", R"({"fontFamily":"1"})",
+        R"({"fontSize":1.1})", R"({"fontSize":256})", R"({"fontFamily":-1})", R"({"fontFamily":2,"libraryView":1})"}) {
+    EXPECT_FALSE(parseReaderFontOptions(bad.data(), bad.size(), options)) << bad;
+    EXPECT_EQ(options.family, 0);
+    EXPECT_EQ(options.size, 3);
+  }
+  const auto padded = json + std::string(513 - json.size(), ' ');
+  EXPECT_FALSE(parseReaderFontOptions(padded.data(), padded.size(), options));
+  EXPECT_TRUE(parseReaderFontOptions(padded.data(), 512, options));
+  const std::string sizeOnly = R"({"fontSize":1})";
+  ASSERT_TRUE(parseReaderFontOptions(sizeOnly.data(), sizeOnly.size(), options));
+  EXPECT_EQ(options.family, -1);
+  EXPECT_EQ(options.size, 1);
+}
+
+TEST(ReaderFontOptionsTest, SelectsSDAndBuiltInWithNoRedundantWrites) {
+  FontSettings settings;
+  EXPECT_EQ(applyReaderFontOptions({3, 0}, settings, families, sizes), FontResult::Saved);
+  EXPECT_STREQ(settings.sdFontFamilyName, "Beta");
+  EXPECT_EQ(settings.fontFamily, 1);
+  EXPECT_EQ(settings.fontPointSize, 12);
+  EXPECT_EQ(applyReaderFontOptions({3, -1}, settings, families, {}), FontResult::Unchanged);
+  EXPECT_EQ(settings.saves, 1u);
+  EXPECT_EQ(applyReaderFontOptions({-1, 3}, settings, families, sizes), FontResult::Saved);
+  EXPECT_STREQ(settings.sdFontFamilyName, "Beta");
+  EXPECT_EQ(settings.fontPointSize, 18);
+  EXPECT_EQ(applyReaderFontOptions({6, -1}, settings, families, {}), FontResult::Saved);
+  EXPECT_EQ(strlen(settings.sdFontFamilyName), 31u);
+  EXPECT_EQ(applyReaderFontOptions({0, -1}, settings, families, {}), FontResult::Saved);
+  EXPECT_STREQ(settings.sdFontFamilyName, "");
+  EXPECT_EQ(settings.fontFamily, 0);
+  EXPECT_EQ(settings.saves, 4u);
+}
+
+TEST(ReaderFontOptionsTest, RejectsPartialUpdatesAndRestoresBothFieldsOnSaveFailure) {
+  FontSettings settings;
+  ASSERT_EQ(applyReaderFontOptions({2, -1}, settings, families, {}), FontResult::Saved);
+  for (const ReaderFontOptions request : {ReaderFontOptions{0, 4}, {4, 0}, {5, 0}, {7, 0}}) {
+    EXPECT_EQ(applyReaderFontOptions(request, settings, families, sizes), FontResult::Invalid);
+  }
+  EXPECT_EQ(settings.saves, 1u);
+  settings.writable = false;
+  EXPECT_EQ(applyReaderFontOptions({0, 3}, settings, families, sizes), FontResult::SaveFailed);
+  EXPECT_EQ(settings.saves, 2u);
+  EXPECT_STREQ(settings.sdFontFamilyName, "Alpha");
+  EXPECT_EQ(settings.fontFamily, 1);
+  EXPECT_EQ(settings.fontPointSize, 16);
+}

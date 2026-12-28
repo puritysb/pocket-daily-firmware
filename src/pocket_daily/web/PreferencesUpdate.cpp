@@ -30,6 +30,25 @@ bool readToggle(JsonVariantConst value, bool& has, uint8_t& out) {
 }
 }  // namespace
 
+bool parseReaderFontOptions(const char* json, const size_t length, ReaderFontOptions& out) {
+  if (!json || length == 0 || length > 512) return false;
+  JsonDocument doc;
+  if (deserializeJson(doc, json, length) || !doc.is<JsonObjectConst>() || doc.size() == 0) return false;
+  ReaderFontOptions parsed;
+  for (const JsonPairConst entry : doc.as<JsonObjectConst>()) {
+    if (!entry.value().is<uint8_t>()) return false;
+    if (entry.key() == "fontFamily") {
+      parsed.family = entry.value().as<int>();
+    } else if (entry.key() == "fontSize") {
+      parsed.size = entry.value().as<int>();
+    } else {
+      return false;
+    }
+  }
+  out = parsed;
+  return true;
+}
+
 bool parsePreferences(const char* json, const size_t length, const PreferenceLimits& limits, PreferencesUpdate& out,
                       const char*& error) {
   error = "Invalid preferences";
