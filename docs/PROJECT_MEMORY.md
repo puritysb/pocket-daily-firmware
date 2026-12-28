@@ -204,6 +204,7 @@ defer the base (`displayGrayscaleBase`) and mark book pages
   placement is independent of geometry and revision. Home, recent books and sleep share a signed progress range of −1 (unknown) through 100. Run the app's `scripts/verify_simulated_readers.py` against `scripts/simulator/build.py`.
   The simulator mirrors A4's 40px lower corner radius and 6px status offset. The wake separator ends at width minus one. Both were caught by lifecycle checks. Simulators pack the built-in fonts like reader images and report the mapped
   upload port. Their build checks directory cleanup, read/write errors and concurrent serial events used by WAIT. Hardware USB logging stays nonblocking.
+  S3 simulators and devices share the PSRAM and CFF flags. Each S3 simulator build uses its own FreeInkFont archive to render an OpenDyslexic CFF glyph. X3 and X4 retain the bitmap-only path.
   The [multilingual gallery](reader-fonts-v1.md) uses independent font clones where available. Use `--keep-bmp` for raw copies of verified PNGs.
 - Developer-update return: the origin marker routes a reboot back to Sync or the
   matching chooser (`docs/dev-update-return.md`).

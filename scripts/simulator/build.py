@@ -54,6 +54,18 @@ def check_storage(src, temp):
         raise RuntimeError(f"Simulator storage check failed ({result.returncode}): {result.stderr}")
 
 
+def check_vector_font(env, temp):
+    archives = list((FW / ".pio/build" / env).glob("lib*/libFreeInkFont.a"))
+    if len(archives) != 1:
+        raise RuntimeError(f"{env}: expected one FreeInkFont archive, found {len(archives)}")
+    probe = temp / "vector-font-check"
+    include = FW / "freeink-sdk/libs/font/FreeInkFont/third_party/freetype/include"
+    run("c++", "-std=c++20", "-Wall", "-Werror", "-I", include,
+        HERE / "check_vector_font.cpp", archives[0], "-o", probe)
+    run(probe, FW / "lib/EpdFont/builtinFonts/source/OpenDyslexic/OpenDyslexic-Regular.otf")
+    print(f"{env}: OpenType CFF glyph rendered")
+
+
 def prepare():
     WORK.mkdir(parents=True, exist_ok=True)
     source = WORK / "upstream"
@@ -94,3 +106,7 @@ if __name__ == "__main__":
     prepare()
     envs = ["simulator" if name == "x4" else "simulator_" + name for name in args.models]
     run(ROOT / "scripts/pio.sh", "run", "-j", "6", *[arg for env in envs for arg in ("-e", env)], cwd=FW)
+    with tempfile.TemporaryDirectory(dir=WORK) as temp:
+        for env in envs:
+            if env not in ("simulator", "simulator_x3"):
+                check_vector_font(env, Path(temp))
