@@ -549,7 +549,10 @@ TEST(LayoutInputs, FittedCoverSelectionUsesOnlyTheExistingPanelDirectory) {
   char panel[96] = "/.crosspoint/epub_123/fit2_528x792.bmp";
   EXPECT_FALSE(Home::FittedCover::select(panel, sizeof(panel), 0, 528));
   EXPECT_FALSE(Home::FittedCover::select(panel, sizeof(panel), 352, 2049));
-  EXPECT_FALSE(Home::FittedCover::select(panel, 8, 352, 528));
+  // A runtime value: GCC reports the unreachable snprintf for a constant this short.
+  volatile size_t shortCapacity = 8;
+  EXPECT_FALSE(Home::FittedCover::select(panel, shortCapacity, 352, 528));
+  EXPECT_STREQ(panel, "/.crosspoint/epub_123/fit2_528x792.bmp");
   ASSERT_TRUE(Home::FittedCover::select(panel, sizeof(panel), 352, 528));
   EXPECT_STREQ(panel, "/.crosspoint/epub_123/fit2_352x528.bmp");
   char thumbnail[96] = "/.crosspoint/epub_123/thumb_576.bmp";

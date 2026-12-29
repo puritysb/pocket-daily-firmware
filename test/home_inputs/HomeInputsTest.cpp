@@ -201,7 +201,9 @@ TEST_F(HomeInputsTest, UnrecordedAndRecopiedBooksKeepTheirArtTextAndProgress) {
     EXPECT_EQ(books[0].percent, 19);
     EXPECT_EQ(std::string(covers[0]), path + ".panel");
     EXPECT_EQ(FakeSD::files, before);
-    if (i < 2) EXPECT_LT(FakeSD::bytesRead, 256u);
+    if (i < 2) {
+      EXPECT_LT(FakeSD::bytesRead, 256u);
+    }
   }
 }
 }  // namespace
